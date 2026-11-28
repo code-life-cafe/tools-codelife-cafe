@@ -39,7 +39,7 @@ PDF→画像で書き出したスキャンページも手動で渡せるが、PD
 既存 `ImageDropzone` はファイル選択・ドロップ・画像貼り付けに対応。`image-common.ts` はJPEG/PNG/WebP、20MB、8192pxの検証とデコードを持つ。仕様を合わせて再利用し、他ツールの制限を変更しない。OCR用の総画素数検証は別に追加する。共有Dropzoneは複数入力の扱いとtextareaへの貼り付け干渉を確認し、必要なら本ツール側で入力経路を限定する。
 
 既存依存にOCRエンジンはない。画像AI配信の修正PR #451は別作業中なので、OCRから背景削除/音声文字起こしの配信コードを変更しない。
-元checkoutには無関係な未コミット変更が多数ある。ルートの `implementation_plan.md` や既存計画を上書きせず、承認後は最新mainの隔離checkoutで作業する。
+元checkoutには無関係な未コミット変更が多数ある。ルートの `implementation_plan.md`（2026-11-28に [docs/archive/](../archive/implementation_plan.md) へ移動） や既存計画を上書きせず、承認後は最新mainの隔離checkoutで作業する。
 
 ## 3. 初回リリース仕様
 

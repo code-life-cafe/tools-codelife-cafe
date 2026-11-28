@@ -40,7 +40,7 @@
 - GitHub上の2026-10-15確認時main: `d6a80f8d73399b183e6fc1243af3a9e0e13412cd`。当該SHAのcatalogにPDF結合・分割・圧縮・画像化はあり、PDFテキスト抽出・OCRの登録はない。公開PR一覧にも対象の重複PRはない。
 - `src/lib/pdf/render.ts`はPDF.js/Worker・CMap・標準フォントを同一オリジンで遅延ロードし、破損/暗号化、破棄を扱う。現状の公開sessionにはテキスト取得メソッドがない。既存の初期化経路を使い、テキスト取得を追加する最小の拡張を予定する。
 - PDF.js公式の [getTextContent / streamTextContent](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib-PDFPageProxy.html)と、既存worktreeの型定義（str、transform、hasEOL、dir）を確認済み。新ツールのブラウザ動作・認識品質は未検証。実装承認後の最初のスパイクで確認する。
-- ローカルmainは古く、別作業の未コミット変更が多数ある。`implementation_plan.md`を含む既存ファイルを上書きせず、本計画は独立ディレクトリに置く。実装時は最新mainから隔離checkoutを使い、重複ツール/PR・最新規約を再確認する。
+- ローカルmainは古く、別作業の未コミット変更が多数ある。`implementation_plan.md`（当時リポジトリ直下。2026-11-28に [docs/archive/](../archive/implementation_plan.md) へ移動）を含む既存ファイルを上書きせず、本計画は独立ディレクトリに置く。実装時は最新mainから隔離checkoutを使い、重複ツール/PR・最新規約を再確認する。
 
 ## 4. 初回リリースの仕様
 

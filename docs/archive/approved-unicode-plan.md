@@ -1,5 +1,7 @@
 # Unicode変換のWebMCP対応 実装計画
 
+> **歴史記録（2026-11-28にリポジトリ直下から `docs/archive/` へ移動、Issue #752）**: 本ファイルは2026-10以前の計画・検証記録で、現行の運用ルールの正本ではない。本文は当時のまま保持している（文中の「ルートの〜」は移動前の配置を指す）。現行ルールは [AGENTS.md](../../AGENTS.md) を参照し、開発の計画・状態は GitHub Issue/PR で管理する。
+
 2026-10-15 JST。状態: 承認用。実装担当Codex、独立レビュー担当agy（ユーザー指定）。
 Risk Class R3（WebMCP）。今回は調査・計画のみ。Productionの編集、PR作成、Merge/Deployは未実施。
 調査対象main: 116b26703f03d36b0fdb104bcf29f37ce93f6fd0。

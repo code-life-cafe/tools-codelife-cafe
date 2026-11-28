@@ -1,7 +1,7 @@
 # CSV extraction/sort WebMCP verification
 
 Risk: R3 (WebMCP). Maker: Codex. Independent reviewer: agy gemini-3.8-flash-high.
-Base: d6a80f8d73399b183e6fc1243af3a9e0e13412cd. Approval: approved-csv-query-plan.md.
+Base: d6a80f8d73399b183e6fc1243af3a9e0e13412cd. Approval: [approved-csv-query-plan.md](../../archive/approved-csv-query-plan.md).
 Notion AC: https://app.notion.com/p/3f1dfd36033681699144f366194196c5
 
 - query_csv: explicit physical columns and comparison type, one filter and stable sort, CSV/TSV; all processing local; UI/history not changed.

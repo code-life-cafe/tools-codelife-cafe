@@ -21,7 +21,7 @@
 - Codex自身の実行: `node --test tests/unit/json-csv-mcp.test.ts` 37/37 pass。
 - 元findingの再現に使った安全キー3件は、既存UIロジック（`csvToJson`）の出力と一致。
 - 行×列／長いヘッダーの増幅4ケースは、`Object.defineProperty` 0回（中間オブジェクト未生成）で拒否されることを確認。
-- `git diff --check` 成功。既存ドキュメント（`implementation_plan.md` / `walkthrough.md`）の既存本文が保持されていることを確認。
+- `git diff --check` 成功。既存ドキュメント（当時リポジトリ直下の `implementation_plan.md` / `walkthrough.md`。現在は `docs/archive/`）の既存本文が保持されていることを確認。
 
 ## ローカル検証（Maker実測）
 
@@ -36,7 +36,7 @@
 - 最新headの必須CI（lint / e2e）
 - main への Merge、本番 Deploy
 
-詳細は `implementation_plan.md` と `walkthrough.md` の JSON↔CSV セクションを参照。
+詳細は [archive/implementation_plan.md](archive/implementation_plan.md) と [archive/walkthrough.md](archive/walkthrough.md) の JSON↔CSV セクションを参照（2026-11-28にリポジトリ直下から移動、Issue #752）。
 
 ## コミット前フックの対応
 

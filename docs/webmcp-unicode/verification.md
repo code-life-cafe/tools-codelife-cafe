@@ -2,7 +2,7 @@
 
 ## Unicode変換 WebMCP（2026-10-15）
 
-- Risk R3。ユーザー承認済みapproved-unicode-plan.mdをACとし、Codex実装・agy独立レビュー。base:116b26703f03d36b0fdb104bcf29f37ce93f6fd0。
+- Risk R3。ユーザー承認済み[approved-unicode-plan.md](../archive/approved-unicode-plan.md)をACとし、Codex実装・agy独立レビュー。base:116b26703f03d36b0fdb104bcf29f37ce93f6fd0。
 - convert_unicode({text,action:encode|decode}) → {result}。最大20000コードポイント、成功JSON UTF-8 1MiB。UIと同じ空白前処理・既存純粋関数・固定日本語エラー。UI変更は登録/解除のみ。
 - manifest:既存17定義のJSON内容をすべて維持し18定義へ。共通型/SW/依存/CI/Analyticsは未変更。consequentialHintは既存型にないため宣言へ追加せず、実ブラウザ表示ではfalseだった。
 - build成功。lint成功（既存15warnings/1info、今回追加なし）。tsc --noEmit --pretty false --ignoreDeprecations 6.0成功。build後の全unit:1563/1563、関連PC/mobile E2E:78/78。初回の全unitはbuildと重なり中間dist参照で2件失敗したため、完成buildで全件再実行して成功。
