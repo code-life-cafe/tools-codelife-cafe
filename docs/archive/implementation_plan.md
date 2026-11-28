@@ -1,6 +1,6 @@
 # AI開発フロー整理の実装計画
 
-> **歴史記録（2026-10-27時点）**: 本ファイルは過去の計画と個別承認の履歴であり、現行の運用ルールの正本ではない。以下の本文は保持している。旧Notion Task Board前提・Codex主実装・旧例外などの記述は当時のもので、既存の承認を他の主体・範囲へ広げない。現行の運用ルールは[Notion「現行運用ルール」](https://app.notion.com/p/406dfd36033681abbafce47bac685278)と最新の[AGENTS.md](AGENTS.md)・[CLAUDE.md](CLAUDE.md)・[docs/ai-development-flow.md](docs/ai-development-flow.md)を参照する（開発状態はGitHub Issue/PRで管理）。
+> **歴史記録（2026-10-27時点。2026-11-28にリポジトリ直下から `docs/archive/` へ移動、Issue #752）**: 本ファイルは過去の計画と個別承認の履歴であり、現行の運用ルールの正本ではない。以下の本文は保持している。旧Notion Task Board前提・Codex主実装・旧例外などの記述は当時のもので、既存の承認を他の主体・範囲へ広げない。現行の運用ルールは[Notion「現行運用ルール」](https://app.notion.com/p/406dfd36033681abbafce47bac685278)と最新の[AGENTS.md](../../AGENTS.md)・[CLAUDE.md](../../CLAUDE.md)・[docs/ai-development-flow.md](../ai-development-flow.md)を参照する（開発状態はGitHub Issue/PRで管理）。
 
 旧正本（当時）: [Notion計画](https://app.notion.com/p/3dadfd3603368134963dfd657f36d562)（2026-09-17取得、現在はアーカイブ済み）。
 基点: `origin/main` / `674d787`。開始時の未コミット変更なし。
@@ -36,7 +36,7 @@ Workflow、依存、Agent framework、独自状態管理、既存権限、外部
 
 ## 2026-10-06: 業務向け3ツール拡充（承認済み）
 
-新しい計画は [第一弾の実装計画](docs/tool-expansion-plan.md) を参照。URLパラメータ解析・編集、ランダム並べ替え・グループ分け、ログ時間差分析を順次追加するR2計画。上記の過去計画は保持する。2026-10-06にユーザー承認済み。仕様に沿って実装と検証を進める。
+新しい計画は [第一弾の実装計画](../tool-expansion-plan.md) を参照。URLパラメータ解析・編集、ランダム並べ替え・グループ分け、ログ時間差分析を順次追加するR2計画。上記の過去計画は保持する。2026-10-06にユーザー承認済み。仕様に沿って実装と検証を進める。
 
 ---
 
