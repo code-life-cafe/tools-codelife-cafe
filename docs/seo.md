@@ -53,6 +53,8 @@ npm run build
 
 Pagesのディレクトリ型ページは末尾 `/` 付きで直接200を返します。canonical・OG URL・sitemap・旧URLの転送先は共通の正規化でこの表記に揃えます。カタログのhrefや既存内部リンクのslashなし表記はルート識別用として維持し、Pagesによる既存の308転送は変更しません。設定共有のクエリは転送時に保持しますがcanonicalからは除外します。
 
+sitemapの `lastmod` はビルド時刻ではなく、ページの内容（ページシェル・LP本文・ページから辿れるツール固有のUI・ロジック・Worker）の git 最終コミット日時です（`scripts/lib/sitemap-lastmod.mjs`、Issue #750）。共通レイアウト・UI部品・汎用関数・一覧（`catalog.ts`。トップページを除く）だけの変更では動きません。git 履歴が無い・shallow の環境では `lastmod` を省略します（CIは `fetch-depth: 0`）。`changefreq` と `priority` はGoogleが使わないため出力しません。
+
 ### 3.3 Schema Markup Validator での検証
 1. [Google Rich Results Test](https://search.google.com/test/rich-results) または [Schema Markup Validator](https://validator.schema.org/) を開きます。
 2. ビルドされた HTML または公開後の URL を入力し、エラーや警告が 0 件であることを確認します。
