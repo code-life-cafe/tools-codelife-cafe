@@ -107,7 +107,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 					disabled
 					className="flex items-center gap-1.5 rounded-lg border border-border bg-muted px-3 py-2 text-sm text-muted-foreground cursor-not-allowed shrink-0"
 					title="現在は日本（+81）のみ対応"
-					aria-label="国選択（日本固定）"
+					aria-label="+81 国選択（日本固定）"
 				>
 					<Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
 					+81

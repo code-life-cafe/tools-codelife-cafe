@@ -102,6 +102,14 @@ export default function UnixTime() {
 	const [nowCopied, setNowCopied] = useState(false);
 	const [nowCopyFailed, setNowCopyFailed] = useState(false);
 	const [batchText, setBatchText] = useState('');
+	// 表示中の文字列をボタンの名前に含める（WCAG 2.5.3 Label in Name）
+	const nowLabel = nowCopyFailed
+		? 'コピーに失敗しました'
+		: nowCopied
+			? 'コピーしました'
+			: nowSeconds === null
+				? '—'
+				: String(nowSeconds);
 
 	useEffect(() => {
 		setNowSeconds(Math.floor(Date.now() / 1000));
@@ -190,15 +198,9 @@ export default function UnixTime() {
 						onClick={handleCopyNow}
 						disabled={nowSeconds === null}
 						className={`font-mono font-semibold hover:underline disabled:cursor-default disabled:no-underline ${nowCopyFailed ? 'text-destructive' : 'text-foreground'}`}
-						aria-label="現在のUNIX秒をコピー"
+						aria-label={`${nowLabel}（現在のUNIX秒をコピー）`}
 					>
-						{nowCopyFailed
-							? 'コピーに失敗しました'
-							: nowCopied
-								? 'コピーしました'
-								: nowSeconds === null
-									? '—'
-									: nowSeconds}
+						{nowLabel}
 					</button>
 				</div>
 				<Button variant="outline" size="sm" onClick={handleNowClick}>
