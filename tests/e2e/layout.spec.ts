@@ -42,7 +42,7 @@ test.describe('Layout & Navigation', () => {
 	});
 
 	test('Cmd+K Search focuses search input', async ({ page }) => {
-		// SearchModal (client:load) のハイドレーションは beforeEach の page.goto 内で待機済み
+		// 検索の待ち受け（SearchLauncher）の登録は beforeEach の page.goto（client:load のハイドレーション待ち）までに済んでいる
 
 		// Press Ctrl+K
 		await page.keyboard.press('Control+k');
@@ -169,7 +169,7 @@ test.describe('Layout & Navigation', () => {
 		const header = page.locator('header');
 		await expect(header.getByText('接続確認中')).toHaveCount(0);
 		await expect(
-			header.getByRole('button', { name: 'オフラインモードの設定を開く' }),
+			header.getByRole('button', { name: 'オフラインモードを有効化' }),
 		).toBeVisible({ timeout: 10_000 });
 	});
 

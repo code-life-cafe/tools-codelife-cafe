@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { formatSql } from '../../src/lib/tools/sql-format.ts';
 import {
 	compactSql,
-	formatSql,
 	SQL_KEYWORDS,
 	type SqlFormatOptions,
 	type SqlFormatterSettings,

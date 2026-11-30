@@ -6,8 +6,13 @@ import { toolCatalog } from '@/lib/tools/catalog';
 import { searchTools } from '@/lib/tools/search';
 import { ToolIcon } from './ToolIcon';
 
-export default function SearchModal() {
-	const [isOpen, setIsOpen] = useState(false);
+type Props = {
+	/** 遅延読み込み直後に開いた状態で表示する（SearchLauncher から渡す） */
+	initialOpen?: boolean;
+};
+
+export default function SearchModal({ initialOpen = false }: Props) {
+	const [isOpen, setIsOpen] = useState(initialOpen);
 	const [query, setQuery] = useState('');
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement>(null);

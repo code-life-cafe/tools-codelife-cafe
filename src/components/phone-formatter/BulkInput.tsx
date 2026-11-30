@@ -8,7 +8,12 @@ import Papa from 'papaparse';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { parseCsvColumn, processBulk } from '@/lib/phone-formatter/bulk';
+import { parseCsvColumn } from '@/lib/phone-formatter/bulk';
+import {
+	loadPhoneParser,
+	PHONE_PARSER_LOAD_ERROR,
+	prefetchPhoneParser,
+} from '@/lib/phone-formatter/load';
 import type { BulkResult } from '@/lib/phone-formatter/types';
 import { validateCsvFile } from '@/lib/phone-formatter/validation';
 
@@ -52,6 +57,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 
 	// CSVファイル解析
 	const parseCsvFile = useCallback((file: File) => {
+		prefetchPhoneParser();
 		const validation = validateCsvFile(file);
 		if (!validation.valid) {
 			setCsvError(
@@ -123,6 +129,16 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 		setIsProcessing(true);
 
 		try {
+			// 解析ライブラリ（awesome-phonenumber）は最初の変換時に読み込む（#749）
+			let processBulk: Awaited<
+				ReturnType<typeof loadPhoneParser>
+			>['processBulk'];
+			try {
+				({ processBulk } = await loadPhoneParser());
+			} catch {
+				setError(PHONE_PARSER_LOAD_ERROR);
+				return;
+			}
 			let inputs: string[];
 
 			if (inputMode === 'text') {
@@ -161,7 +177,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 
 			// 100件超はチャンク処理（requestAnimationFrameでUIをブロックしない）
 			const CHUNK_SIZE = 500;
-			const allResults: ReturnType<typeof processBulk>['results'] = [];
+			const allResults: BulkResult['results'] = [];
 
 			setProgress({ current: 0, total: inputs.length });
 
@@ -242,6 +258,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 						<Textarea
 							value={textValue}
 							onChange={(e) => setTextValue(e.target.value)}
+							onFocus={prefetchPhoneParser}
 							placeholder={`1行に1つの電話番号を入力\n03-1234-5678\n090-1234-5678\n+81312345678`}
 							resize="vertical"
 							className="min-h-[200px] rounded-lg border-border bg-background px-4 py-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ring/20 placeholder:text-muted-foreground"

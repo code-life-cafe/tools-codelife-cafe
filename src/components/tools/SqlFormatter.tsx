@@ -27,8 +27,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { downloadBlob } from '@/lib/download';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
+import type { formatSql as FormatSql } from '@/lib/tools/sql-format';
 import {
-	formatSql,
 	type IndentStyle,
 	SQL_KEYWORDS,
 	type SqlDialect,
@@ -37,6 +37,25 @@ import {
 } from '@/lib/tools/sql-formatter';
 import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
+
+type FormatSqlFn = typeof FormatSql;
+
+let formatterPromise: Promise<FormatSqlFn> | null = null;
+
+/** sql-formatter を含む整形本体を遅延読み込みする（#749）。失敗時は次の操作で再試行できる */
+function loadFormatSql(): Promise<FormatSqlFn> {
+	formatterPromise ??= import('@/lib/tools/sql-format')
+		.then((m) => m.formatSql)
+		.catch((error: unknown) => {
+			formatterPromise = null;
+			throw error;
+		});
+	return formatterPromise;
+}
+
+function prefetchFormatSql() {
+	loadFormatSql().catch(() => {});
+}
 
 export default function SqlFormatter() {
 	const { trackRun, trackRunDebounced, trackSharedUrlOpen } =
@@ -75,11 +94,46 @@ export default function SqlFormatter() {
 	const [manualOutput, setManualOutput] = useState('');
 	const [manualError, setManualError] = useState<string | null>(null);
 
-	const { output, error } = useMemo(() => {
+	// 整形ライブラリは最初に整形が必要になった時点（自動整形で入力あり・整形ボタン）で読み込む
+	const [formatSql, setFormatSql] = useState<FormatSqlFn | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
+	const ensureFormatSql = useCallback(async (): Promise<FormatSqlFn | null> => {
+		try {
+			const fn = await loadFormatSql();
+			setFormatSql(() => fn);
+			setLoadFailed(false);
+			return fn;
+		} catch {
+			setLoadFailed(true);
+			return null;
+		}
+	}, []);
+	const needsFormatter = autoFormat && input.trim() !== '';
+	useEffect(() => {
+		if (needsFormatter && !formatSql) void ensureFormatSql();
+	}, [needsFormatter, formatSql, ensureFormatSql]);
+	const formatterLoading = needsFormatter && !formatSql && !loadFailed;
+
+	const { output, error } = useMemo((): {
+		output: string;
+		error?: string | null;
+	} => {
 		const opts: SqlFormatOptions = { dialect, indent, uppercase, compress };
-		if (autoFormat) return formatSql(input, opts);
+		if (autoFormat) {
+			if (!input.trim()) return { output: '' };
+			if (loadFailed)
+				return {
+					output: '',
+					error:
+						'整形機能を読み込めませんでした。通信状態を確認して、もう一度入力してください。',
+				};
+			if (!formatSql) return { output: '' };
+			return formatSql(input, opts);
+		}
 		return { output: manualOutput, error: manualError };
 	}, [
+		formatSql,
+		loadFailed,
 		input,
 		dialect,
 		indent,
@@ -90,16 +144,24 @@ export default function SqlFormatter() {
 		manualError,
 	]);
 
-	const handleFormat = useCallback(() => {
+	const handleFormat = useCallback(async () => {
 		const opts: SqlFormatOptions = { dialect, indent, uppercase, compress };
-		const res = formatSql(input, opts);
+		const format = await ensureFormatSql();
+		if (!format) {
+			setManualOutput('');
+			setManualError(
+				'整形機能を読み込めませんでした。通信状態を確認して、もう一度お試しください。',
+			);
+			return;
+		}
+		const res = format(input, opts);
 		setManualOutput(res.output);
 		setManualError(res.error || null);
 		// 整形が成功した（エラーなく出力が得られた）時点で実行を計測
 		if (res.output && !res.error) {
 			trackRun();
 		}
-	}, [input, dialect, indent, uppercase, compress, trackRun]);
+	}, [input, dialect, indent, uppercase, compress, trackRun, ensureFormatSql]);
 
 	useEffect(() => {
 		const params = new URLSearchParams(window.location.search);
@@ -476,7 +538,12 @@ export default function SqlFormatter() {
 						{/* Textarea（縦リサイズは外枠が担うため無効化） */}
 						<Textarea
 							value={input}
-							onChange={(e) => setInput(e.target.value)}
+							onChange={(e) => {
+								setInput(e.target.value);
+								// 読み込みに失敗していたら、入力し直した時点で再試行する
+								if (loadFailed && autoFormat) void ensureFormatSql();
+							}}
+							onFocus={prefetchFormatSql}
 							onScroll={handleScroll}
 							placeholder="SELECT * FROM users WHERE active = 1"
 							spellCheck={false}
@@ -545,11 +612,17 @@ export default function SqlFormatter() {
 						<div className="group/codeblock relative rounded-xl border shadow-sm h-[400px] min-h-[240px] max-h-[80dvh] resize-none md:resize-y overflow-auto bg-card flex items-center justify-center text-muted-foreground p-6 text-center">
 							<div>
 								<Code2 className="h-10 w-10 mx-auto mb-3 opacity-20" />
-								<p className="text-sm">
-									左側（または上）にSQLを入力すると
-									<br />
-									整形されたコードが表示されます
-								</p>
+								{formatterLoading ? (
+									<p className="text-sm" role="status">
+										整形機能を読み込んでいます…
+									</p>
+								) : (
+									<p className="text-sm">
+										左側（または上）にSQLを入力すると
+										<br />
+										整形されたコードが表示されます
+									</p>
+								)}
 							</div>
 							<span
 								aria-hidden="true"
