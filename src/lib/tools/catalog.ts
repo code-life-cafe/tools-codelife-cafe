@@ -569,7 +569,15 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'Fingerprint',
 		categories: ['開発ツール'],
 		categoryColor: 'border-l-chart-1',
-		keywords: ['ハッシュ', 'MD5', 'SHA-256', 'チェックサム', 'CRC32', '改ざん'],
+		keywords: [
+			'ハッシュ',
+			'MD5',
+			'SHA-256',
+			'チェックサム',
+			'CRC32',
+			'改ざん',
+			'bcrypt',
+		],
 		related: ['color', 'jwt-decoder', 'sql-formatter'],
 		llmsFull: {
 			useCase: '文字列のMD5/SHA-256/SHA-512ハッシュ値をブラウザ内で計算',

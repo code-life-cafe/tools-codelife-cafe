@@ -24,6 +24,13 @@ MIT ライセンスは影響を受けません。LGPL-3.0 の全文は上記リ�
 - **リポジトリ**: https://github.com/jamsinclair/jSquash
 - **推移的依存**: `wasm-feature-detect`（1.8.0, Apache-2.0）
 
+## bcryptjs
+
+- **用途**: bcrypt ハッシュの生成・照合。`/hash/` の「bcrypt ハッシュの生成・照合」欄を使った時のみロードされます。
+- **バージョン**: 3.0.3
+- **ライセンス**: BSD-3-Clause
+- **リポジトリ**: https://github.com/dcodeIO/bcrypt.js
+
 ## Whisper ONNX モデル（`/transcribe`）
 
 `/transcribe`（ローカル文字起こし）は、以下の ONNX 変換済み Whisper モデルを実行時に取得します。

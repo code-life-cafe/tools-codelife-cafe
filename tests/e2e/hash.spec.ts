@@ -175,7 +175,7 @@ test.describe('Hash Generator Tool', () => {
 		).toHaveText('ハッシュ値計算・確認ツール');
 		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
 			'content',
-			'ファイルやテキストのハッシュ値を計算・確認できる無料ツール。SHA-256・MD5・SHA-1・SHA-512・CRC32に対応し、配布元のハッシュ値と照合できます。秘密鍵を使うHMAC（HMAC-SHA256など）も計算できます。入力内容やファイルは外部に送信せず、ブラウザ内で処理します。',
+			'ファイルやテキストのハッシュ値を計算・確認できる無料ツール。SHA-256・MD5・SHA-1・SHA-512・CRC32に対応し、配布元のハッシュ値と照合できます。秘密鍵を使うHMAC（HMAC-SHA256など）の計算や、bcryptハッシュの生成・照合もできます。入力内容やファイルは外部に送信せず、ブラウザ内で処理します。',
 		);
 		await toolPage.expectSafetyBadge();
 	});
@@ -188,16 +188,20 @@ test.describe('Hash Generator Tool', () => {
 		const useCases = page.getByRole('region', {
 			name: 'こんなお困りごと・シーンでお使いいただけます',
 		});
-		await expect(useCases).not.toContainText('パスワード');
+		// パスワードの用途は、パスワード保存用の方式（bcrypt）に限って案内する（#472）
+		await expect(useCases).toContainText('bcryptハッシュを作りたい');
+		await expect(useCases).not.toContainText('SHA-256でパスワード');
 		await expect(useCases).not.toContainText('完全に同一');
 
 		const faq = page.getByRole('region', { name: 'よくある質問 (FAQ)' });
+		// bcrypt（#472）を追加したため、パスワード保存用ハッシュはbcrypt欄へ案内する
 		await expect(faq).toContainText(
-			'パスワード保存専用の処理には対応していません',
+			'「bcrypt ハッシュの生成・照合」欄でbcryptハッシュを作成できます',
 		);
 		await expect(faq).toContainText('パスワード保存には適しません');
 		await expect(faq).toContainText('Argon2id');
-		await expect(faq).toContainText('ソルトや計算コスト');
+		await expect(faq).toContainText('ソルトと計算コスト');
+		await expect(faq).toContainText('先頭72バイトまでしか使いません');
 		await expect(faq).toContainText('安全性や配布元の真正性は保証できません');
 		await expect(faq).toContainText('信頼できる配布元');
 		await expect(faq).toContainText('ファイルと期待値の両方が置き換えられると');
@@ -797,5 +801,89 @@ test.describe('Hash Generator Tool', () => {
 					.toBe(true);
 			});
 		}
+	});
+
+	test.describe('bcrypt', () => {
+		// OpenBSD / jBCrypt の公開テストベクタ（"U*U"）
+		const VECTOR =
+			'$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW';
+		const isBcryptChunk = (url: string) =>
+			new URL(url).pathname.startsWith('/_astro/bcryptjs.');
+
+		test('生成したハッシュを照合でき、ライブラリは欄を使うまで読み込まない', async ({
+			page,
+			createToolPage,
+		}) => {
+			const requested: string[] = [];
+			page.on('request', (request) => requested.push(request.url()));
+			await createToolPage('hash').goto();
+			const panel = page.getByTestId('bcrypt-panel');
+			await expect(panel).toBeVisible();
+			expect(requested.some(isBcryptChunk)).toBe(false);
+
+			await panel
+				.getByLabel('パスワード', { exact: true })
+				.fill('秘密のパスワード');
+			await panel.getByRole('combobox', { name: 'コスト' }).click();
+			await page.getByRole('option', { name: '4', exact: true }).click();
+			await panel.getByTestId('bcrypt-generate').click();
+			const result = panel.getByTestId('bcrypt-result');
+			await expect(result).toContainText(/\$2b\$04\$[./A-Za-z0-9]{53}/);
+			expect(requested.some(isBcryptChunk)).toBe(true);
+			const hash = (await result.locator('p').textContent())?.trim() ?? '';
+
+			const verifyResult = panel.getByTestId('bcrypt-verify-result');
+			await panel.getByLabel('照合するパスワード').fill('秘密のパスワード');
+			await panel.getByLabel('bcryptハッシュ').fill(hash);
+			await panel.getByTestId('bcrypt-verify').click();
+			await expect(verifyResult).toContainText('一致しました');
+
+			await panel.getByLabel('照合するパスワード').fill('違うパスワード');
+			await expect(verifyResult).not.toContainText('一致');
+			await panel.getByTestId('bcrypt-verify').click();
+			await expect(verifyResult).toContainText('一致しません');
+
+			// パスワード・ハッシュは保存しない（URL・localStorage）
+			expect(page.url()).not.toContain(encodeURIComponent('秘密'));
+			const stored = await page.evaluate(() => JSON.stringify(localStorage));
+			expect(stored).not.toContain('秘密');
+			expect(stored).not.toContain(hash);
+		});
+
+		test('既知のベクタ（$2a$）を照合でき、不正な形式はエラーを表示する', async ({
+			page,
+			createToolPage,
+		}) => {
+			await createToolPage('hash').goto();
+			const panel = page.getByTestId('bcrypt-panel');
+			await panel.getByLabel('照合するパスワード').fill('U*U');
+			await panel.getByLabel('bcryptハッシュ').fill('$2b$10$abc');
+			await expect(panel.getByTestId('bcrypt-hash-error')).toContainText(
+				'bcryptハッシュの形式ではありません',
+			);
+			await expect(panel.getByTestId('bcrypt-verify')).toBeDisabled();
+
+			await panel.getByLabel('bcryptハッシュ').fill(VECTOR);
+			await expect(panel.getByTestId('bcrypt-hash-error')).toHaveCount(0);
+			await panel.getByTestId('bcrypt-verify').click();
+			await expect(panel.getByTestId('bcrypt-verify-result')).toContainText(
+				'一致しました',
+			);
+		});
+
+		test('72バイトを超えるパスワードは警告する', async ({
+			page,
+			createToolPage,
+		}) => {
+			await createToolPage('hash').goto();
+			const panel = page.getByTestId('bcrypt-panel');
+			const field = panel.getByLabel('パスワード', { exact: true });
+			await field.fill('あ'.repeat(24));
+			await expect(panel.getByTestId('bcrypt-length-warning')).toHaveCount(0);
+			await field.fill('あ'.repeat(25));
+			await expect(panel.getByTestId('bcrypt-length-warning')).toContainText(
+				'72',
+			);
+		});
 	});
 });
