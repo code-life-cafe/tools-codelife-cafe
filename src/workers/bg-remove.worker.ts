@@ -1,6 +1,7 @@
 // bg-remove.worker.ts — 背景削除推論を Web Worker に隔離
 // Transformers.js v4 の background-removal パイプラインを使用
 import { env, pipeline } from '@huggingface/transformers';
+import { transformersOrtWasmPaths } from '../lib/transformers-ort.ts';
 
 // --- モデル配信設定 ---
 // Cloudflare R2 (models.tools.codelife.cafe) からモデルを配信。
@@ -18,6 +19,11 @@ if (wasmBackend) {
 	wasmBackend.numThreads = 1;
 	wasmBackend.simd = true;
 	wasmBackend.proxy = false;
+	// transformers.js は import 時に cdn.jsdelivr.net を既定値として書き込むため、
+	// 文字起こしと同じ同一オリジンの runtime（/vendor/onnx-wasm/<版>/）へ必ず上書きする。
+	wasmBackend.wasmPaths = transformersOrtWasmPaths(
+		typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+	);
 }
 
 // フェッチが中断された場合などのWorker内未処理拒否をサイレントに抑制

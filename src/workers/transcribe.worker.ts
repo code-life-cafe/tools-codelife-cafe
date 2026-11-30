@@ -20,7 +20,6 @@ import { TARGET_SAMPLE_RATE } from '../lib/transcribe/audio-core.ts';
 import {
 	getModelArtifact,
 	MODEL_BASE_PATH,
-	ONNX_WASM_BASE_PATH,
 } from '../lib/transcribe/model-manifest.ts';
 import { requiredFiles } from '../lib/transcribe/models.ts';
 import type {
@@ -31,6 +30,7 @@ import type {
 	WorkerResponse,
 } from '../lib/transcribe/protocol.ts';
 import { normalizeSegments } from '../lib/transcribe/segments.ts';
+import { transformersOrtWasmPaths } from '../lib/transformers-ort.ts';
 
 // --- 取得先の固定（外部フォールバック禁止） ---
 
@@ -47,17 +47,9 @@ if (wasmBackend) {
 	wasmBackend.simd = true;
 	wasmBackend.proxy = false;
 	// transformers.js は import 時に cdn.jsdelivr.net を既定値として書き込むため、必ず上書きする。
-	// Safari は asyncify 版が動かないため非 asyncify を使う（transformers.js の既定分岐と同じ）。
-	const isSafari =
-		typeof navigator !== 'undefined' &&
-		/^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-	const base = isSafari
-		? 'ort-wasm-simd-threaded'
-		: 'ort-wasm-simd-threaded.asyncify';
-	wasmBackend.wasmPaths = {
-		mjs: `${ONNX_WASM_BASE_PATH}${base}.mjs`,
-		wasm: `${ONNX_WASM_BASE_PATH}${base}.wasm`,
-	};
+	wasmBackend.wasmPaths = transformersOrtWasmPaths(
+		typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+	);
 }
 
 self.addEventListener('unhandledrejection', (event) => {
