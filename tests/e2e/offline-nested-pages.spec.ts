@@ -220,6 +220,16 @@ test('一括保存後、未訪問の階層下ページ・郵便番号検索を�
 		await page.goto('/');
 		await expect(page).toHaveTitle(/CODE:LIFE Tools/);
 		await expect(page.getByRole('main')).toBeVisible();
+		await test.step('#749: 遅延読み込みの検索モーダルもオフラインで開ける', async () => {
+			await expect(
+				page.locator('astro-island[ssr][client="load"]'),
+			).toHaveCount(0);
+			await page.keyboard.press('Control+k');
+			const searchInput = page.getByPlaceholder(/ツールを検索/);
+			await expect(searchInput).toBeVisible();
+			await searchInput.fill('csv');
+			await expect(page.getByTestId('search-result').first()).toBeVisible();
+		});
 		for (const path of [nested, '/', '/cipher/', '/offline/']) {
 			expect(cached).toContainEqual({ path, redirected: false });
 		}

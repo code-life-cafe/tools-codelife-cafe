@@ -42,7 +42,7 @@ test.describe('Layout & Navigation', () => {
 	});
 
 	test('Cmd+K Search focuses search input', async ({ page }) => {
-		// SearchModal (client:load) のハイドレーションは beforeEach の page.goto 内で待機済み
+		// 検索の待ち受け（SearchLauncher）の登録は beforeEach の page.goto（client:load のハイドレーション待ち）までに済んでいる
 
 		// Press Ctrl+K
 		await page.keyboard.press('Control+k');
