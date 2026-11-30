@@ -261,22 +261,32 @@ export default function ImageEditPage() {
 					{/* 左: 画像 + クロップ */}
 					<div className="space-y-4">
 						{singleBitmap && (
-							<div className="relative overflow-hidden rounded-lg border border-border bg-muted/30">
-								<img
-									src={singleItem?.previewUrl}
-									alt="編集対象"
-									className="block max-h-[60vh] w-full object-contain"
-									draggable={false}
-								/>
-								{crop && (
-									<CropOverlay
-										crop={crop}
-										imageWidth={singleBitmap.width}
-										imageHeight={singleBitmap.height}
-										aspectRatio={aspectPresetToRatio(aspectPreset)}
-										onChange={setCrop}
+							<div className="overflow-hidden rounded-lg border border-border bg-muted/30">
+								{/* 画像とクロップ枠の基準を一致させるため、箱自体を画像の縦横比にする。
+								    object-contain の余白があると枠が横（縦）に伸びる（#775）。 */}
+								<div
+									className="relative mx-auto"
+									style={{
+										aspectRatio: `${singleBitmap.width} / ${singleBitmap.height}`,
+										width: `min(100%, calc(60vh * ${singleBitmap.width} / ${singleBitmap.height}))`,
+									}}
+								>
+									<img
+										src={singleItem?.previewUrl}
+										alt="編集対象"
+										className="absolute inset-0 block size-full"
+										draggable={false}
 									/>
-								)}
+									{crop && (
+										<CropOverlay
+											crop={crop}
+											imageWidth={singleBitmap.width}
+											imageHeight={singleBitmap.height}
+											aspectRatio={aspectPresetToRatio(aspectPreset)}
+											onChange={setCrop}
+										/>
+									)}
+								</div>
 							</div>
 						)}
 
