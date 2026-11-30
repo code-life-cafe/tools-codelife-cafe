@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { prefetchWhenControlled } from '@/lib/prefetch-when-controlled';
 import type { BadgeState, OfflineBadgePanelProps } from './offline-badge-types';
 
 type PanelComponent = (props: OfflineBadgePanelProps) => ReactElement;
@@ -22,6 +23,8 @@ function loadPanel(): Promise<PanelComponent> {
 		});
 	return panelPromise;
 }
+
+if (typeof window !== 'undefined') prefetchWhenControlled(() => loadPanel());
 
 export default function OfflineBadge() {
 	const [state, setState] = useState<BadgeState>('checking');

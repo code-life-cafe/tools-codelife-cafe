@@ -1,4 +1,5 @@
 import { type ComponentType, useEffect, useState } from 'react';
+import { prefetchWhenControlled } from '@/lib/prefetch-when-controlled';
 
 type SearchModalComponent = ComponentType<{ initialOpen?: boolean }>;
 
@@ -59,6 +60,7 @@ if (typeof window !== 'undefined') {
 	};
 	document.addEventListener('pointerover', prefetch);
 	document.addEventListener('focusin', prefetch);
+	prefetchWhenControlled(() => loadSearchModal());
 }
 
 /**
