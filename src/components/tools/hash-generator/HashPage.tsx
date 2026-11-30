@@ -28,6 +28,7 @@ import {
 } from '@/lib/tools/hash';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { hashTool } from '@/lib/webmcp/tools/hash.webmcp';
+import { BcryptPanel } from './BcryptPanel';
 import { ChecksumListPanel } from './ChecksumListPanel';
 import { HashResultTable } from './HashResultTable';
 import { HashVerifier } from './HashVerifier';
@@ -308,6 +309,9 @@ export function HashPage() {
 
 			{/* HMAC（鍵付きハッシュ）。上の入力とは独立して計算する */}
 			<HmacPanel />
+
+			{/* bcrypt の生成・照合。bcryptjs はこの欄を使う時だけ読み込む */}
+			<BcryptPanel />
 
 			{/* 200MB超 + SHA系選択時の確認モーダル */}
 			<Dialog
