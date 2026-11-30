@@ -30,11 +30,11 @@ test('共通CSPは object-src / base-uri / form-action / frame-ancestors を制�
 	}
 });
 
-test('共通CSPの既存の許可は変えない（配信元・計測の境界を広げも狭めもしない）', () => {
+test('共通CSPの許可は使っている配信元・計測だけ（#751 で jsDelivr・Google Fonts を外した）', () => {
 	const csp = pagesHeadersForPath(headers, '/').get('Content-Security-Policy');
 	assert.equal(
 		csp,
-		"default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' blob: https://models.tools.codelife.cafe https://huggingface.co https://*.huggingface.co https://*.hf.co https://*.xethub.hf.co https://cdn.jsdelivr.net https://cloudflareinsights.com; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+		"default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https://models.tools.codelife.cafe https://huggingface.co https://*.huggingface.co https://*.hf.co https://*.xethub.hf.co https://cloudflareinsights.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
 	);
 });
 
@@ -56,5 +56,26 @@ test('専用CSPのページでも補強した制限が外れない', () => {
 			directives(mermaid).includes(directive),
 			`/mermaid: ${directive}`,
 		);
+	}
+});
+
+test('どのページのCSPも jsDelivr・Google Fonts を許可しない（#751）', () => {
+	for (const path of [
+		'/',
+		'/upscale/',
+		'/bg-remove/',
+		'/transcribe',
+		'/mermaid',
+	]) {
+		const csp =
+			pagesHeadersForPath(headers, path).get('Content-Security-Policy') ?? '';
+		assert.ok(csp, `${path} にCSPがない`);
+		for (const host of [
+			'cdn.jsdelivr.net',
+			'fonts.googleapis.com',
+			'fonts.gstatic.com',
+		]) {
+			assert.ok(!csp.includes(host), `${path}: ${host}`);
+		}
 	}
 });

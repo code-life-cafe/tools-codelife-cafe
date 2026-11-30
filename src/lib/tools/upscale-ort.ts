@@ -19,3 +19,15 @@ export const UPSCALE_ORT_FILES = [
 		sha256: 'ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec',
 	},
 ] as const;
+
+/**
+ * 実行環境ごとに bundle 版が使う wasm（/wasm は通常版、/webgpu は asyncify 版）の同一オリジンURL。
+ * ファイル名は各 bundle（dist/ort.wasm.bundle.min.mjs・ort.webgpu.bundle.min.mjs）が参照するものと同じ。
+ */
+export function upscaleOrtWasmUrl(runtime: 'wasm' | 'webgpu'): string {
+	const file =
+		runtime === 'webgpu'
+			? 'ort-wasm-simd-threaded.asyncify.wasm'
+			: 'ort-wasm-simd-threaded.wasm';
+	return `${UPSCALE_ORT_WASM_BASE}${file}`;
+}

@@ -12,7 +12,7 @@ import {
 	validateResolution,
 	verifyModelIntegrity,
 } from '../lib/tools/upscale-core.ts';
-import { UPSCALE_ORT_WASM_BASE } from '../lib/tools/upscale-ort.ts';
+import { upscaleOrtWasmUrl } from '../lib/tools/upscale-ort.ts';
 
 // --- メッセージ型 ---
 export interface UpscaleWorkerRequest {
@@ -56,8 +56,10 @@ type Ort = any;
 type OrtRuntime = 'wasm' | 'webgpu';
 const ortPromises = new Map<OrtRuntime, Promise<Ort>>();
 
-function configureOrt(ort: Ort): Ort {
-	ort.env.wasm.wasmPaths = UPSCALE_ORT_WASM_BASE;
+function configureOrt(ort: Ort, runtime: OrtRuntime): Ort {
+	// wasm だけを同一オリジンから取得し、.mjs は bundle に内蔵のものを使う。
+	// 文字列（接頭辞）で指定すると .mjs も同じ場所から取りに行くため、ファイル単位で指定する。
+	ort.env.wasm.wasmPaths = { wasm: upscaleOrtWasmUrl(runtime) };
 	ort.env.wasm.numThreads = 1; // SharedArrayBuffer 不要（COOP/COEP 変更なし）
 	ort.env.wasm.simd = true;
 	ort.env.wasm.proxy = false;
@@ -72,7 +74,7 @@ function loadOrt(runtime: OrtRuntime): Promise<Ort> {
 		runtime === 'webgpu'
 			? import('onnxruntime-web/webgpu')
 			: import('onnxruntime-web/wasm')
-	).then(configureOrt);
+	).then((ort) => configureOrt(ort, runtime));
 	ortPromises.set(runtime, promise);
 	return promise;
 }

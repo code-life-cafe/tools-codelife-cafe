@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import {
+	UPSCALE_ORT_FILES,
+	UPSCALE_ORT_WASM_BASE,
+} from '../../src/lib/tools/upscale-ort.ts';
 import { expect, test } from './fixtures/base.ts';
 
-// 推論は重く CDN からモデル/ランタイムを取得するため、待機時間を長めに確保する。
+// 推論は重くモデル/ランタイムを取得するため、待機時間を長めに確保する。
 const RESULT_TIMEOUT = 120_000;
 
 /**
@@ -48,6 +53,35 @@ async function uploadGeneratedImage(page: Page, w: number, h: number) {
 }
 
 test.describe('画像アップスケール', () => {
+	// 本番では /vendor/onnx-wasm/<版>/ を Pages Function が既存R2から配る（#751）。
+	// astro preview は Functions を動かさないため、R2に置いたものと同じ実体（バイト数・SHA-256は
+	// unit test で照合済み）を node_modules から返す。第三者CDNへのリクエストは記録して0件を確かめる。
+	const cdnRequests: string[] = [];
+	test.beforeEach(async ({ page }) => {
+		cdnRequests.length = 0;
+		await page.context().route('**/cdn.jsdelivr.net/**', (route) => {
+			cdnRequests.push(route.request().url());
+			return route.abort();
+		});
+		await page.context().route(`**${UPSCALE_ORT_WASM_BASE}*`, (route) => {
+			const name = new URL(route.request().url()).pathname.slice(
+				UPSCALE_ORT_WASM_BASE.length,
+			);
+			const file = UPSCALE_ORT_FILES.find((f) => f.path === name);
+			if (!file) return route.fulfill({ status: 404 });
+			return route.fulfill({
+				status: 200,
+				contentType: 'application/wasm',
+				body: readFileSync(`node_modules/onnxruntime-web/dist/${file.path}`),
+			});
+		});
+	});
+	test.afterEach(() => {
+		expect(cdnRequests, '第三者CDN（jsDelivr）へのリクエストがない').toEqual(
+			[],
+		);
+	});
+
 	test.beforeEach(async ({ createToolPage }) => {
 		const toolPage = createToolPage('upscale');
 		await toolPage.goto();
@@ -78,13 +112,15 @@ test.describe('画像アップスケール', () => {
 		// 待つことで、モデル/ランタイム未取得の判定を確定させてから検証する
 		await expect(page.locator('[data-testid="upscale-run"]')).toBeVisible();
 		expect(
-			requests.some((u) => /onnxruntime-web|\.onnx/.test(u)),
+			requests.some((u) =>
+				/onnxruntime-web|\/vendor\/onnx-wasm\/|\.onnx/.test(u),
+			),
 			'アップロード時点ではモデル/ランタイム未取得',
 		).toBe(false);
 
-		// 実行時にモデル(/models/*.onnx)またはランタイム(jsdelivr)を取得する
+		// 実行時にモデル(/models/*.onnx)またはランタイム(/vendor/onnx-wasm/<版>/)を取得する
 		const modelReq = page.waitForRequest(
-			(r) => /realesr-general-x4v3\.onnx|onnxruntime-web/.test(r.url()),
+			(r) => /realesr-general-x4v3\.onnx|\/vendor\/onnx-wasm\//.test(r.url()),
 			{ timeout: RESULT_TIMEOUT },
 		);
 		await page.locator('[data-testid="upscale-run"]').click();
