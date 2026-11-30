@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import {
-	UPSCALE_ORT_FILES,
-	UPSCALE_ORT_WASM_BASE,
-} from '../../src/lib/tools/upscale-ort.ts';
 import { expect, test } from './fixtures/base.ts';
+import { serveUpscaleOrtFromNodeModules } from './helpers/upscale-ort.ts';
 
 // 推論は重くモデル/ランタイムを取得するため、待機時間を長めに確保する。
 const RESULT_TIMEOUT = 120_000;
@@ -54,8 +50,7 @@ async function uploadGeneratedImage(page: Page, w: number, h: number) {
 
 test.describe('画像アップスケール', () => {
 	// 本番では /vendor/onnx-wasm/<版>/ を Pages Function が既存R2から配る（#751）。
-	// astro preview は Functions を動かさないため、R2に置いたものと同じ実体（バイト数・SHA-256は
-	// unit test で照合済み）を node_modules から返す。第三者CDNへのリクエストは記録して0件を確かめる。
+	// preview では同じ実体を node_modules から返し、第三者CDNへのリクエストは記録して0件を確かめる。
 	const cdnRequests: string[] = [];
 	test.beforeEach(async ({ page }) => {
 		cdnRequests.length = 0;
@@ -63,18 +58,7 @@ test.describe('画像アップスケール', () => {
 			cdnRequests.push(route.request().url());
 			return route.abort();
 		});
-		await page.context().route(`**${UPSCALE_ORT_WASM_BASE}*`, (route) => {
-			const name = new URL(route.request().url()).pathname.slice(
-				UPSCALE_ORT_WASM_BASE.length,
-			);
-			const file = UPSCALE_ORT_FILES.find((f) => f.path === name);
-			if (!file) return route.fulfill({ status: 404 });
-			return route.fulfill({
-				status: 200,
-				contentType: 'application/wasm',
-				body: readFileSync(`node_modules/onnxruntime-web/dist/${file.path}`),
-			});
-		});
+		await serveUpscaleOrtFromNodeModules(page.context());
 	});
 	test.afterEach(() => {
 		expect(cdnRequests, '第三者CDN（jsDelivr）へのリクエストがない').toEqual(
