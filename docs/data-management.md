@@ -70,8 +70,8 @@
 
 ### 2.1 推論の構成要素
 - **推論エンジン / ライブラリ:**
-  - 背景削除: `@huggingface/transformers` (Transformers.js v4)
-  - 画像アップスケール: `onnxruntime-web` (Real-ESRGAN ONNX, jsDelivr CDN配信WASM)
+  - 背景削除: `@huggingface/transformers` (Transformers.js v4)。ORT の runtime は文字起こしと同じ同一オリジンの `/vendor/onnx-wasm/<版>/`（`src/lib/transformers-ort.ts`）
+  - 画像アップスケール: `onnxruntime-web` (Real-ESRGAN ONNX)。WASM は同一オリジンの `/vendor/onnx-wasm/<版>/`（Pages Function が既存R2から配信、`src/lib/tools/upscale-ort.ts`）
 - **実行環境 (Web Worker):**
   - 背景削除: `src/workers/bg-remove.worker.ts`
   - 画像アップスケール: `src/workers/upscale.worker.ts`
@@ -84,7 +84,7 @@
   - **最高画質モード (`max`):** Real-ESRGAN x4plus（HuggingFace CDN から取得、約67MB、WebGPU 推奨）
 
 ### 2.2 モデルの配信プラットフォーム (Cloudflare R2)
-> **注意:** §2.2〜§2.5 で説明するカスタムドメイン経由の R2 配信は「背景削除」ツール向けです。同じバケット `codelife-models` は文字起こし（`/transcribe`）でも利用しますが、配信経路は同一オリジンプロキシです（§3 参照）。画像アップスケールは同一オリジンの静的ファイルおよび HuggingFace CDN を使用するため、R2 は利用しません。
+> **注意:** §2.2〜§2.5 で説明するカスタムドメイン経由の R2 配信は「背景削除」ツール向けです。同じバケット `codelife-models` は文字起こし（`/transcribe`）でも利用しますが、配信経路は同一オリジンプロキシです（§3 参照）。画像アップスケールのモデルは同一オリジンの静的ファイルおよび HuggingFace CDN を使用し、R2 は ORT の WASM 配信（同一オリジンの `/vendor/onnx-wasm/`）にだけ利用します。
 
 200MBを超える大容量のAIモデルを HuggingFace から都度ダウンロードすると、帯域制限やダウンロードの遅延が発生し、ユーザー体験が著しく低下します。
 そのため、本番環境では Cloudflare R2 ストレージから独自にカスタムドメイン経由でモデルを高速配信しています。

@@ -48,14 +48,14 @@ BSD-3-Clause の条件と免責文の全文は、上記リポジトリおよび 
   - https://huggingface.co/onnx-community/whisper-base （revision `1846881b6b3a3024392c1eea3ad983695bc23925`）
   - https://huggingface.co/onnx-community/whisper-small （revision `36050c46d777d46dc4b5f43f6d90574fc38f8732`）
 
-## ONNX Runtime Web（`/transcribe` の自サイト配信分）
+## ONNX Runtime Web（自サイト配信分）
 
-`/transcribe` は外部 CDN への通信を禁止しているため、ONNX Runtime Web の WASM 一式を
-`/vendor/onnx-wasm/` として自サイトから配信します（`scripts/copy-onnx-wasm.mjs` が
-`@huggingface/transformers` の解決する `onnxruntime-web` から配置します）。
+外部 CDN への通信をしないため、ONNX Runtime Web の WASM を `/vendor/onnx-wasm/<版>/` として
+自サイトから配信します（`scripts/copy-onnx-wasm.mjs` が `@huggingface/transformers` の解決する
+`onnxruntime-web` から配置し、画像アップスケール用はトップレベルの `onnxruntime-web` の WASM を配置します）。
 
-- **用途**: Transformers.js の推論バックエンド（`/transcribe` のみ）。
-- **バージョン**: `src/lib/transcribe/model-manifest.ts` の `RUNTIME_ARTIFACT.onnxRuntimeVersion` を参照
+- **用途**: Transformers.js の推論バックエンド（`/transcribe`・`/bg-remove`）と、画像アップスケール（`/upscale`）の推論エンジン。
+- **バージョン**: `src/lib/transcribe/model-manifest.ts` の `RUNTIME_ARTIFACT.onnxRuntimeVersion`、および `src/lib/tools/upscale-ort.ts` の `UPSCALE_ORT_VERSION` を参照
 - **ライセンス**: MIT
 - **リポジトリ**: https://github.com/microsoft/onnxruntime
 
