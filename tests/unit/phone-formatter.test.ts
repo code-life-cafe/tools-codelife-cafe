@@ -6,7 +6,6 @@ import type { ParsedPhoneNumberFull } from 'awesome-phonenumber';
 import {
 	generateCsvOutput,
 	parseCsvColumn,
-	processBulk,
 } from '../../src/lib/phone-formatter/bulk.ts';
 import {
 	classifyNumber,
@@ -14,6 +13,7 @@ import {
 } from '../../src/lib/phone-formatter/classify.ts';
 import { parsePhoneNumber } from '../../src/lib/phone-formatter/parse.ts';
 import { preprocessInput } from '../../src/lib/phone-formatter/preprocess.ts';
+import { processBulk } from '../../src/lib/phone-formatter/process-bulk.ts';
 import { getRegionName } from '../../src/lib/phone-formatter/regions.ts';
 import type { ParseResult } from '../../src/lib/phone-formatter/types.ts';
 import { validateCsvFile } from '../../src/lib/phone-formatter/validation.ts';

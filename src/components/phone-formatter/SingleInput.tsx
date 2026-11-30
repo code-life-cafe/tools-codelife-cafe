@@ -5,7 +5,12 @@
 
 import { CheckCircle2, Globe, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { parsePhoneNumber } from '@/lib/phone-formatter/parse';
+import {
+	isPhoneParserLoaded,
+	loadPhoneParser,
+	PHONE_PARSER_LOAD_ERROR,
+	prefetchPhoneParser,
+} from '@/lib/phone-formatter/load';
 import type { ParseResult } from '@/lib/phone-formatter/types';
 
 interface SingleInputProps {
@@ -16,6 +21,8 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 	const [value, setValue] = useState('');
 	const [status, setStatus] = useState<'idle' | 'valid' | 'invalid'>('idle');
 	const [errorMessage, setErrorMessage] = useState('');
+	// 解析ライブラリを初めて読み込んでいる間だけ true
+	const [loading, setLoading] = useState(false);
 	const [mounted, setMounted] = useState(false);
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -25,15 +32,36 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 		setMounted(true);
 	}, []);
 
+	// 解析ライブラリの読み込み待ちの間に入力が変わった場合、古い結果で上書きしない
+	const requestIdRef = useRef(0);
+
 	const processInput = useCallback(
-		(input: string) => {
+		async (input: string) => {
+			const requestId = ++requestIdRef.current;
 			if (!input.trim()) {
+				setLoading(false);
 				setStatus('idle');
 				setErrorMessage('');
 				onResult(null);
 				return;
 			}
 
+			let parsePhoneNumber: Awaited<
+				ReturnType<typeof loadPhoneParser>
+			>['parsePhoneNumber'];
+			if (!isPhoneParserLoaded()) setLoading(true);
+			try {
+				({ parsePhoneNumber } = await loadPhoneParser());
+			} catch {
+				if (requestId !== requestIdRef.current) return;
+				setLoading(false);
+				setStatus('invalid');
+				setErrorMessage(PHONE_PARSER_LOAD_ERROR);
+				onResult(null);
+				return;
+			}
+			setLoading(false);
+			if (requestId !== requestIdRef.current) return;
 			try {
 				const result = parsePhoneNumber(input);
 				if (result.valid) {
@@ -46,6 +74,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 					onResult(null);
 				}
 			} catch {
+				if (requestId !== requestIdRef.current) return;
 				setStatus('invalid');
 				setErrorMessage('電話番号の処理中にエラーが発生しました。');
 				onResult(null);
@@ -61,11 +90,14 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 		// デバウンス150ms
 		if (debounceRef.current) clearTimeout(debounceRef.current);
 		debounceRef.current = setTimeout(() => {
-			processInput(newValue);
+			void processInput(newValue);
 		}, 150);
 	};
 
 	const handleClear = () => {
+		if (debounceRef.current) clearTimeout(debounceRef.current);
+		requestIdRef.current++;
+		setLoading(false);
 		setValue('');
 		setStatus('idle');
 		setErrorMessage('');
@@ -107,7 +139,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 					disabled
 					className="flex items-center gap-1.5 rounded-lg border border-border bg-muted px-3 py-2 text-sm text-muted-foreground cursor-not-allowed shrink-0"
 					title="現在は日本（+81）のみ対応"
-					aria-label="国選択（日本固定）"
+					aria-label="+81 国選択（日本固定）"
 				>
 					<Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
 					+81
@@ -124,6 +156,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 							type="tel"
 							value={value}
 							onChange={handleChange}
+							onFocus={prefetchPhoneParser}
 							placeholder="03-1234-5678 または 09012345678"
 							className="w-full bg-transparent border-none outline-none text-[18px] py-3 text-foreground placeholder:text-muted-foreground"
 							aria-label="電話番号入力"
@@ -153,6 +186,11 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 				className="min-h-[20px]"
 				aria-live="polite"
 			>
+				{loading && status === 'idle' && (
+					<span className="text-xs text-muted-foreground">
+						変換機能を読み込んでいます…
+					</span>
+				)}
 				{status !== 'idle' && (
 					<div className="flex items-center gap-2">
 						{statusIndicator[status]}
