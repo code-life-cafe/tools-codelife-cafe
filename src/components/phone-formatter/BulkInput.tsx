@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { parseCsvColumn } from '@/lib/phone-formatter/bulk';
 import {
 	loadPhoneParser,
+	PHONE_PARSER_LOAD_ERROR,
 	prefetchPhoneParser,
 } from '@/lib/phone-formatter/load';
 import type { BulkResult } from '@/lib/phone-formatter/types';
@@ -129,7 +130,15 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 
 		try {
 			// 解析ライブラリ（awesome-phonenumber）は最初の変換時に読み込む（#749）
-			const { processBulk } = await loadPhoneParser();
+			let processBulk: Awaited<
+				ReturnType<typeof loadPhoneParser>
+			>['processBulk'];
+			try {
+				({ processBulk } = await loadPhoneParser());
+			} catch {
+				setError(PHONE_PARSER_LOAD_ERROR);
+				return;
+			}
 			let inputs: string[];
 
 			if (inputMode === 'text') {

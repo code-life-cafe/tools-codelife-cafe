@@ -6,7 +6,9 @@
 import { CheckCircle2, Globe, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+	isPhoneParserLoaded,
 	loadPhoneParser,
+	PHONE_PARSER_LOAD_ERROR,
 	prefetchPhoneParser,
 } from '@/lib/phone-formatter/load';
 import type { ParseResult } from '@/lib/phone-formatter/types';
@@ -19,6 +21,8 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 	const [value, setValue] = useState('');
 	const [status, setStatus] = useState<'idle' | 'valid' | 'invalid'>('idle');
 	const [errorMessage, setErrorMessage] = useState('');
+	// 解析ライブラリを初めて読み込んでいる間だけ true
+	const [loading, setLoading] = useState(false);
 	const [mounted, setMounted] = useState(false);
 	const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -35,15 +39,30 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 		async (input: string) => {
 			const requestId = ++requestIdRef.current;
 			if (!input.trim()) {
+				setLoading(false);
 				setStatus('idle');
 				setErrorMessage('');
 				onResult(null);
 				return;
 			}
 
+			let parsePhoneNumber: Awaited<
+				ReturnType<typeof loadPhoneParser>
+			>['parsePhoneNumber'];
+			if (!isPhoneParserLoaded()) setLoading(true);
 			try {
-				const { parsePhoneNumber } = await loadPhoneParser();
+				({ parsePhoneNumber } = await loadPhoneParser());
+			} catch {
 				if (requestId !== requestIdRef.current) return;
+				setLoading(false);
+				setStatus('invalid');
+				setErrorMessage(PHONE_PARSER_LOAD_ERROR);
+				onResult(null);
+				return;
+			}
+			setLoading(false);
+			if (requestId !== requestIdRef.current) return;
+			try {
 				const result = parsePhoneNumber(input);
 				if (result.valid) {
 					setStatus('valid');
@@ -78,6 +97,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 	const handleClear = () => {
 		if (debounceRef.current) clearTimeout(debounceRef.current);
 		requestIdRef.current++;
+		setLoading(false);
 		setValue('');
 		setStatus('idle');
 		setErrorMessage('');
@@ -166,6 +186,11 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 				className="min-h-[20px]"
 				aria-live="polite"
 			>
+				{loading && status === 'idle' && (
+					<span className="text-xs text-muted-foreground">
+						変換機能を読み込んでいます…
+					</span>
+				)}
 				{status !== 'idle' && (
 					<div className="flex items-center gap-2">
 						{statusIndicator[status]}

@@ -538,7 +538,11 @@ export default function SqlFormatter() {
 						{/* Textarea（縦リサイズは外枠が担うため無効化） */}
 						<Textarea
 							value={input}
-							onChange={(e) => setInput(e.target.value)}
+							onChange={(e) => {
+								setInput(e.target.value);
+								// 読み込みに失敗していたら、入力し直した時点で再試行する
+								if (loadFailed && autoFormat) void ensureFormatSql();
+							}}
 							onFocus={prefetchFormatSql}
 							onScroll={handleScroll}
 							placeholder="SELECT * FROM users WHERE active = 1"
