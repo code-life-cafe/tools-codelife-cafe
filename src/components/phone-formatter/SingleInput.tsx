@@ -5,7 +5,10 @@
 
 import { CheckCircle2, Globe, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { parsePhoneNumber } from '@/lib/phone-formatter/parse';
+import {
+	loadPhoneParser,
+	prefetchPhoneParser,
+} from '@/lib/phone-formatter/load';
 import type { ParseResult } from '@/lib/phone-formatter/types';
 
 interface SingleInputProps {
@@ -25,8 +28,12 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 		setMounted(true);
 	}, []);
 
+	// 解析ライブラリの読み込み待ちの間に入力が変わった場合、古い結果で上書きしない
+	const requestIdRef = useRef(0);
+
 	const processInput = useCallback(
-		(input: string) => {
+		async (input: string) => {
+			const requestId = ++requestIdRef.current;
 			if (!input.trim()) {
 				setStatus('idle');
 				setErrorMessage('');
@@ -35,6 +42,8 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 			}
 
 			try {
+				const { parsePhoneNumber } = await loadPhoneParser();
+				if (requestId !== requestIdRef.current) return;
 				const result = parsePhoneNumber(input);
 				if (result.valid) {
 					setStatus('valid');
@@ -46,6 +55,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 					onResult(null);
 				}
 			} catch {
+				if (requestId !== requestIdRef.current) return;
 				setStatus('invalid');
 				setErrorMessage('電話番号の処理中にエラーが発生しました。');
 				onResult(null);
@@ -61,11 +71,13 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 		// デバウンス150ms
 		if (debounceRef.current) clearTimeout(debounceRef.current);
 		debounceRef.current = setTimeout(() => {
-			processInput(newValue);
+			void processInput(newValue);
 		}, 150);
 	};
 
 	const handleClear = () => {
+		if (debounceRef.current) clearTimeout(debounceRef.current);
+		requestIdRef.current++;
 		setValue('');
 		setStatus('idle');
 		setErrorMessage('');
@@ -124,6 +136,7 @@ export default function SingleInput({ onResult }: SingleInputProps) {
 							type="tel"
 							value={value}
 							onChange={handleChange}
+							onFocus={prefetchPhoneParser}
 							placeholder="03-1234-5678 または 09012345678"
 							className="w-full bg-transparent border-none outline-none text-[18px] py-3 text-foreground placeholder:text-muted-foreground"
 							aria-label="電話番号入力"

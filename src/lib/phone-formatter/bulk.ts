@@ -4,45 +4,7 @@
  */
 import Papa from 'papaparse';
 import { getNumberTypeLabel } from './classify.ts';
-import { parsePhoneNumber } from './parse.ts';
-import type { BulkResult, ParseResult } from './types.ts';
-
-const MAX_BULK_ITEMS = 10000;
-
-/**
- * 複数の電話番号文字列を一括でパースする
- *
- * @param inputs - 電話番号の配列
- * @param defaultCountry - デフォルト国コード（デフォルト: 'JP'）
- * @returns BulkResult
- * @throws Error - 10,000件超過の場合
- */
-export function processBulk(
-	inputs: string[],
-	defaultCountry: string = 'JP',
-): BulkResult {
-	if (inputs.length > MAX_BULK_ITEMS) {
-		throw new Error(
-			`処理できる電話番号の上限は${MAX_BULK_ITEMS.toLocaleString()}件です。件数を減らしてから再度お試しください。`,
-		);
-	}
-
-	const results: ParseResult[] = inputs
-		.filter((input) => input.trim() !== '')
-		.map((input) => parsePhoneNumber(input, defaultCountry));
-
-	const validCount = results.filter((r) => r.valid).length;
-	const invalidCount = results.filter((r) => !r.valid).length;
-
-	return {
-		results,
-		summary: {
-			total: results.length,
-			valid: validCount,
-			invalid: invalidCount,
-		},
-	};
-}
+import type { ParseResult } from './types.ts';
 
 /**
  * CSVテキストから特定カラムの電話番号を抽出する
