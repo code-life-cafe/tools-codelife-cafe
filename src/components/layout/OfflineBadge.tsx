@@ -198,42 +198,38 @@ export default function OfflineBadge() {
 			<button
 				type="button"
 				className="flex items-center gap-1.5 text-xs text-safety font-medium hover:opacity-80 transition-opacity cursor-pointer"
-				aria-label="オフライン状態を確認"
 				title="オフライン対応済み"
 			>
 				<span className="inline-block h-2 w-2 rounded-full bg-safety pulse-dot" />
-				<span className="hidden lg:inline">オフライン対応済み</span>
+				<span className="sr-only lg:not-sr-only">オフライン対応済み</span>
 			</button>
 		) : state === 'downloading' ? (
 			<button
 				type="button"
 				className="flex items-center gap-1.5 text-xs text-primary font-medium hover:opacity-80 transition-opacity cursor-pointer"
-				aria-label="ダウンロード進捗を確認"
 				title={`ダウンロード中 (${progress.percentage}%)`}
 			>
 				<RefreshCw className="h-3 w-3 animate-spin text-primary" />
-				<span className="hidden lg:inline">ダウンロード中 </span>
+				<span className="sr-only lg:not-sr-only">ダウンロード中 </span>
 				<span>({progress.percentage}%)</span>
 			</button>
 		) : state === 'error' ? (
 			<button
 				type="button"
 				className="flex items-center gap-1.5 text-xs text-destructive font-medium hover:opacity-80 transition-opacity cursor-pointer"
-				aria-label="エラー状態を確認"
 				title="エラーが発生しました"
 			>
 				<AlertTriangle className="h-3.5 w-3.5" />
-				<span className="hidden lg:inline">エラーが発生しました</span>
+				<span className="sr-only lg:not-sr-only">エラーが発生しました</span>
 			</button>
 		) : (
 			<button
 				type="button"
 				className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium hover:text-foreground transition-colors cursor-pointer"
-				aria-label="オフラインモードの設定を開く"
 				title="オフラインモードを有効化"
 			>
 				<Download className="h-3.5 w-3.5" />
-				<span className="hidden lg:inline">オフラインモードを有効化</span>
+				<span className="sr-only lg:not-sr-only">オフラインモードを有効化</span>
 			</button>
 		);
 

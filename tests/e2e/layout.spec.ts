@@ -169,7 +169,7 @@ test.describe('Layout & Navigation', () => {
 		const header = page.locator('header');
 		await expect(header.getByText('接続確認中')).toHaveCount(0);
 		await expect(
-			header.getByRole('button', { name: 'オフラインモードの設定を開く' }),
+			header.getByRole('button', { name: 'オフラインモードを有効化' }),
 		).toBeVisible({ timeout: 10_000 });
 	});
 

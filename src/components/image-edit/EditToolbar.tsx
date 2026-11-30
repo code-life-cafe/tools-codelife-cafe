@@ -1,8 +1,8 @@
 // EditToolbar — 回転・反転・アスペクト比プリセット・出力設定
 
 import {
-	FlipHorizontal2,
-	FlipVertical2,
+	CaretsToAxisDashedHorizontal,
+	CaretsToAxisDashedVertical,
 	RotateCcw,
 	RotateCw,
 } from 'lucide-react';
@@ -181,7 +181,8 @@ export function EditToolbar({
 							})
 						}
 					>
-						<FlipHorizontal2 className="size-4" />
+						{/* 縦の軸を挟んで左右の三角（左右反転）。FlipHorizontal2 は lucide 1.x で上下の絵になるため使わない（#775） */}
+						<CaretsToAxisDashedVertical className="size-4" />
 						<span className="text-xs">水平</span>
 					</Toggle>
 					<Toggle
@@ -196,7 +197,8 @@ export function EditToolbar({
 							})
 						}
 					>
-						<FlipVertical2 className="size-4" />
+						{/* 横の軸を挟んで上下の三角（上下反転） */}
+						<CaretsToAxisDashedHorizontal className="size-4" />
 						<span className="text-xs">垂直</span>
 					</Toggle>
 				</div>

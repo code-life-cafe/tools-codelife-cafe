@@ -223,15 +223,17 @@ export function renderEditedCanvas(
 	ctx.fillStyle = edit.background;
 	ctx.fillRect(0, 0, outW, outH);
 
-	// 4. 回転を適用（キャンバス中心を基準に回転）
+	// 4. 反転 → 回転の順に変換行列を積む。Canvas の変換は後から積んだものが
+	//    先に画素へ作用するため、画素には「回転 → 反転」の順で適用される。
+	//    反転は回転後の見た目（出力の左右・上下）を基準にする（#775）。
 	ctx.save();
 	ctx.translate(outW / 2, outH / 2);
-	ctx.rotate(degToRad(edit.rotateDeg));
-
-	// 5. 反転を適用
 	const sx = edit.flip.horizontal ? -1 : 1;
 	const sy = edit.flip.vertical ? -1 : 1;
 	ctx.scale(sx, sy);
+
+	// 5. 回転を適用（キャンバス中心を基準に回転）
+	ctx.rotate(degToRad(edit.rotateDeg));
 
 	// 6. クロップされた範囲を描画（中心基準で配置）
 	ctx.drawImage(source, cx, cy, cw, ch, -cw / 2, -ch / 2, cw, ch);

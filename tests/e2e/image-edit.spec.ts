@@ -88,6 +88,118 @@ test.describe('画像クロップ・回転・反転', () => {
 		expect(pngSize(buf)).toEqual({ width: 400, height: 300 });
 	});
 
+	// #775: 画像の高さが max-h(60vh) で頭打ちになると img 要素の箱は横幅いっぱいのまま
+	// 画像本体だけが縮小表示される。クロップ枠は表示画像と同じ範囲を基準にしないと横に伸びる。
+	for (const { preset, label, ratio } of [
+		{ preset: '1:1', label: '1:1（正方形）', ratio: 1 },
+		{ preset: '16:9', label: '16:9（横）', ratio: 16 / 9 },
+	]) {
+		test(`${preset} 選択時、表示上のクロップ枠が選択比率どおり（高さ制限時の回帰 #775）`, async ({
+			page,
+		}) => {
+			// 横幅に対して高さが足りず、画像が 60vh で頭打ちになるビューポート
+			await page.setViewportSize({ width: 1280, height: 600 });
+			await input(page).setInputFiles(PNG);
+			await page.getByRole('combobox', { name: 'アスペクト比' }).click();
+			await page.getByRole('option', { name: label }).click();
+
+			const img = page.getByRole('img', { name: '編集対象' });
+			const cropArea = page.locator('[data-crop-area]');
+			await expect(cropArea).toBeVisible();
+
+			const imgBox = await img.boundingBox();
+			const cropBox = await cropArea.boundingBox();
+			if (!imgBox || !cropBox) throw new Error('要素の位置を取得できません');
+
+			// 表示画像の箱そのものが画像の縦横比（400:300）と一致する
+			expect(Math.abs(imgBox.width / imgBox.height - 400 / 300)).toBeLessThan(
+				0.01,
+			);
+			// 枠の縦横比が選択比率どおり（border 込みのため 2px の誤差を許容）
+			expect(
+				Math.abs(cropBox.width - cropBox.height * ratio),
+			).toBeLessThanOrEqual(2 * ratio);
+			// 枠が表示画像の内側に収まる
+			expect(cropBox.x).toBeGreaterThanOrEqual(imgBox.x - 1);
+			expect(cropBox.y).toBeGreaterThanOrEqual(imgBox.y - 1);
+			expect(cropBox.x + cropBox.width).toBeLessThanOrEqual(
+				imgBox.x + imgBox.width + 1,
+			);
+			expect(cropBox.y + cropBox.height).toBeLessThanOrEqual(
+				imgBox.y + imgBox.height + 1,
+			);
+			// 表示上の枠と出力の範囲が同じ比率で対応する（中央の最大切り抜き）
+			const expectedW = ratio >= 400 / 300 ? 400 : Math.round(300 * ratio);
+			expect(
+				Math.abs(cropBox.width / imgBox.width - expectedW / 400),
+			).toBeLessThan(0.01);
+
+			const { buf } = await readDownload(page);
+			const out = pngSize(buf);
+			expect(Math.abs(out.width / out.height - ratio)).toBeLessThan(0.01);
+		});
+	}
+
+	// #775: 反転は回転後の見た目を基準にする。
+	// 左上だけ赤い 40×20 の画像を右90°回転すると赤は右上へ。そこで水平反転すると左上、垂直反転すると右下になる。
+	for (const { flip, expected } of [
+		{ flip: '水平反転', expected: 'topLeft' },
+		{ flip: '垂直反転', expected: 'bottomRight' },
+	] as const) {
+		test(`右90°回転後の${flip}は回転後の見た目を基準にする（#775）`, async ({
+			page,
+		}) => {
+			const source = await page.evaluate(async () => {
+				const c = document.createElement('canvas');
+				c.width = 40;
+				c.height = 20;
+				const ctx = c.getContext('2d');
+				if (!ctx) throw new Error('no ctx');
+				ctx.fillStyle = '#ffffff';
+				ctx.fillRect(0, 0, 40, 20);
+				ctx.fillStyle = '#ff0000';
+				ctx.fillRect(0, 0, 10, 10);
+				return c.toDataURL('image/png').split(',')[1];
+			});
+			await input(page).setInputFiles({
+				name: 'corner.png',
+				mimeType: 'image/png',
+				buffer: Buffer.from(source, 'base64'),
+			});
+			await page.getByRole('button', { name: '右に90°回転' }).click();
+			await page.getByRole('button', { name: flip }).click();
+
+			const { buf } = await readDownload(page);
+			expect(pngSize(buf)).toEqual({ width: 20, height: 40 });
+			const corners = await page.evaluate(async (b64) => {
+				const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
+				const bmp = await createImageBitmap(blob);
+				const c = document.createElement('canvas');
+				c.width = bmp.width;
+				c.height = bmp.height;
+				const ctx = c.getContext('2d');
+				if (!ctx) throw new Error('no ctx');
+				ctx.drawImage(bmp, 0, 0);
+				const red = (x: number, y: number) => {
+					const [r, g] = ctx.getImageData(x, y, 1, 1).data;
+					return r > 200 && g < 50;
+				};
+				return {
+					topLeft: red(4, 4),
+					topRight: red(15, 4),
+					bottomLeft: red(4, 35),
+					bottomRight: red(15, 35),
+				};
+			}, buf.toString('base64'));
+			expect(corners).toEqual({
+				topLeft: expected === 'topLeft',
+				topRight: false,
+				bottomLeft: false,
+				bottomRight: expected === 'bottomRight',
+			});
+		});
+	}
+
 	test('複数画像 → edited.zip（PK署名＋エントリ数）', async ({ page }) => {
 		await input(page).setInputFiles([PNG, WEBP]);
 		const zipButton = page.getByRole('button', {

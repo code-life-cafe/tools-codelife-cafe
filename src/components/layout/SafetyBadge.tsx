@@ -15,7 +15,7 @@ export default function SafetyBadge() {
 				<button
 					type="button"
 					className="inline-flex items-center gap-2 rounded-lg border border-safety/30 bg-safety/5 px-3 py-1.5 text-sm font-medium text-[#047857] hover:bg-safety/10 transition-colors cursor-pointer dark:text-safety"
-					aria-label="セキュリティ情報を表示"
+					aria-label="入力データ非送信：セキュリティ情報を表示"
 				>
 					<ShieldCheck className="h-4 w-4" />
 					<span className="hidden sm:inline">入力データ非送信</span>

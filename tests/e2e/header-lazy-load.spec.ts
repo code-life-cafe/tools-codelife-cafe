@@ -68,7 +68,7 @@ test.describe('ヘッダー部品の遅延読み込み', () => {
 		// E2EはService Workerをblockしており、状態確定はフォールバック（5秒）まで遅れる
 		const badge = page
 			.locator('header')
-			.getByRole('button', { name: 'オフラインモードの設定を開く' });
+			.getByRole('button', { name: 'オフラインモードを有効化' });
 		await expect(badge).toBeVisible({ timeout: 10_000 });
 		expect(requested.some((url) => isLazyChunk(url, 'OfflineBadgePanel'))).toBe(
 			false,
