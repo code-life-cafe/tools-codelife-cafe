@@ -147,6 +147,10 @@ export function BcryptPanel() {
 	const verifyPasswordId = `${id}-verify-password`;
 	const hashId = `${id}-hash`;
 	const hashErrorId = `${id}-hash-error`;
+	const lengthWarningId = `${id}-length-warning`;
+	const passwordTooLong = exceedsBcryptPasswordLimit(password);
+	const slowVerify =
+		parsedHash?.ok === true && parsedHash.value.cost >= BCRYPT_SLOW_COST;
 
 	return (
 		<section
@@ -183,6 +187,7 @@ export function BcryptPanel() {
 							className="font-mono"
 							autoComplete="off"
 							spellCheck={false}
+							aria-describedby={passwordTooLong ? lengthWarningId : undefined}
 						/>
 					</div>
 					<div className="space-y-2">
@@ -210,15 +215,19 @@ export function BcryptPanel() {
 						</Select>
 					</div>
 				</div>
-				{exceedsBcryptPasswordLimit(password) && (
-					<p
-						className="text-xs text-amber-700 dark:text-amber-400"
-						data-testid="bcrypt-length-warning"
-					>
-						bcryptは先頭{BCRYPT_MAX_PASSWORD_BYTES}
-						バイトまでしか使いません。これより後ろの文字は結果に影響しません（日本語は1文字3バイト）。
-					</p>
-				)}
+				{/* 警告の出現を読み上げるため、領域は常に置いておく */}
+				<div aria-live="polite">
+					{passwordTooLong && (
+						<p
+							id={lengthWarningId}
+							className="text-xs text-amber-700 dark:text-amber-400"
+							data-testid="bcrypt-length-warning"
+						>
+							bcryptは先頭{BCRYPT_MAX_PASSWORD_BYTES}
+							バイトまでしか使いません。これより後ろの文字は結果に影響しません（日本語は1文字3バイト）。
+						</p>
+					)}
+				</div>
 				{cost >= BCRYPT_SLOW_COST && (
 					<p className="text-xs text-muted-foreground">
 						コストを1上げるごとに計算時間は約2倍になります。完了まで数秒以上かかることがあります。
@@ -235,7 +244,11 @@ export function BcryptPanel() {
 				<output className="block min-h-5 text-sm" aria-live="polite">
 					{generating && (
 						<span className="text-muted-foreground">
-							計算中…{Math.round(generateProgress * 100)}%
+							計算中…
+							{/* 進捗の数値は頻繁に変わるため読み上げない */}
+							<span aria-hidden="true">
+								{Math.round(generateProgress * 100)}%
+							</span>
 						</span>
 					)}
 					{generateError && (
@@ -307,6 +320,16 @@ export function BcryptPanel() {
 						data-testid="bcrypt-hash-error"
 					>
 						{hashError}
+					</p>
+				)}
+				{slowVerify && (
+					<p
+						className="text-xs text-muted-foreground"
+						data-testid="bcrypt-verify-slow"
+					>
+						このハッシュはコスト
+						{parsedHash?.ok ? parsedHash.value.cost : ''}
+						です。照合に時間がかかり、始めると途中で止められません（止めるにはページを再読み込みしてください）。
 					</p>
 				)}
 				<Button

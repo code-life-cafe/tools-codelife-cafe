@@ -30,6 +30,9 @@ MIT ライセンスは影響を受けません。LGPL-3.0 の全文は上記リ�
 - **バージョン**: 3.0.3
 - **ライセンス**: BSD-3-Clause
 - **リポジトリ**: https://github.com/dcodeIO/bcrypt.js
+- **著作権表示**: Copyright (c) 2012 Nevins Bartolomeo / Copyright (c) 2012 Shane Girish / Copyright (c) 2025 Daniel Wirtz
+
+BSD-3-Clause の条件と免責文の全文は、上記リポジトリおよび `node_modules/bcryptjs/LICENSE` を参照してください。
 
 ## Whisper ONNX モデル（`/transcribe`）
 

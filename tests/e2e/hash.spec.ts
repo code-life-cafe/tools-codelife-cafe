@@ -863,8 +863,17 @@ test.describe('Hash Generator Tool', () => {
 			);
 			await expect(panel.getByTestId('bcrypt-verify')).toBeDisabled();
 
+			// 高コストのハッシュは、照合に時間がかかることを先に知らせる
+			await panel
+				.getByLabel('bcryptハッシュ')
+				.fill(`$2b$14$${VECTOR.slice(7)}`);
+			await expect(panel.getByTestId('bcrypt-verify-slow')).toContainText(
+				'コスト14',
+			);
+
 			await panel.getByLabel('bcryptハッシュ').fill(VECTOR);
 			await expect(panel.getByTestId('bcrypt-hash-error')).toHaveCount(0);
+			await expect(panel.getByTestId('bcrypt-verify-slow')).toHaveCount(0);
 			await panel.getByTestId('bcrypt-verify').click();
 			await expect(panel.getByTestId('bcrypt-verify-result')).toContainText(
 				'一致しました',
@@ -884,6 +893,8 @@ test.describe('Hash Generator Tool', () => {
 			await expect(panel.getByTestId('bcrypt-length-warning')).toContainText(
 				'72',
 			);
+			// 警告はパスワード欄の説明として関連付ける
+			await expect(field).toHaveAccessibleDescription(/72/);
 		});
 	});
 });
