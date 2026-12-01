@@ -25,6 +25,51 @@ test.describe('Phase 3h: llms.txt & schema.org JSON-LD E2E', () => {
 		expect(body).toContain('用途:');
 	});
 
+	test('llms.txt に WebMCP の対応範囲が実数で載り、対応ツールの行にツール名が付くこと', async ({
+		request,
+	}) => {
+		const body = await (await request.get('/llms.txt')).text();
+		const summary = body.match(
+			/WebMCP（document\.modelContext\.registerTool）対応: 公開ツール(\d+)件のうち(\d+)件/,
+		);
+		expect(summary).not.toBeNull();
+		const total = Number(summary?.[1]);
+		const supported = Number(summary?.[2]);
+		expect(supported).toBeGreaterThan(0);
+		expect(supported).toBeLessThan(total);
+		expect(body).not.toContain('全対応');
+		expect(body).toContain('list_tools / search_tools');
+
+		const toolLines = body.split('\n').filter((line) => line.startsWith('- ['));
+		expect(toolLines).toHaveLength(total);
+		expect(toolLines.filter((line) => line.includes('[WebMCP: '))).toHaveLength(
+			supported,
+		);
+		expect(toolLines.find((line) => line.includes('/hash/)'))).toContain(
+			'[WebMCP: generate_hash]',
+		);
+		expect(
+			toolLines.find((line) => line.includes('/image-merge/)')),
+		).not.toContain('[WebMCP:');
+	});
+
+	test('llms-full.txt の対応ツールの節にだけ WebMCP 行が出ること', async ({
+		request,
+	}) => {
+		const body = await (await request.get('/llms-full.txt')).text();
+		const sections = body.split('\n## ').slice(1);
+		const section = (url: string) =>
+			sections.find((s) =>
+				s.includes(`- URL: https://tools.codelife.cafe${url}\n`),
+			);
+		expect(section('/tax/')).toContain('- WebMCP: calc_tax');
+		expect(section('/json-csv/')).toContain(
+			'- WebMCP: json_to_csv, csv_to_json',
+		);
+		expect(section('/image-merge/')).toBeDefined();
+		expect(section('/image-merge/')).not.toContain('WebMCP:');
+	});
+
 	test('ツールページ（/hash, /tax）に schema.org JSON-LD script が存在すること', async ({
 		page,
 	}) => {
