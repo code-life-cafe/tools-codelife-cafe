@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
+import { serveUpscaleOrtFromNodeModules } from './helpers/upscale-ort.ts';
 
 declare global {
 	interface Window {
@@ -61,6 +62,7 @@ for (const { width, height } of [
 		test.setTimeout(180_000);
 		await page.setViewportSize({ width, height });
 		await observeLayoutShifts(page);
+		await serveUpscaleOrtFromNodeModules(page.context());
 		await page.goto('/upscale/');
 		const png = await page.evaluate(() => {
 			const canvas = document.createElement('canvas');

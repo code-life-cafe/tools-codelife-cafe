@@ -1,25 +1,41 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { rewriteUpscaleOrtWasmUrls } from '../../scripts/lib/upscale-ort-assets.mjs';
 import {
+	UPSCALE_ORT_FILES,
 	UPSCALE_ORT_VERSION,
 	UPSCALE_ORT_WASM_BASE,
 } from '../../src/lib/tools/upscale-ort.ts';
 
-const BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@9.9.9/dist/';
+const BASE = '/vendor/onnx-wasm/9.9.9/';
 
-test('upscale用ORTの版はpackage.jsonのpinと一致し、配信元は同じ版のCDNを指す', async () => {
+test('upscale用ORTの版はpackage.jsonのpinと一致し、配信元は同じ版の同一オリジンのパスを指す', async () => {
 	const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 	assert.equal(pkg.dependencies['onnxruntime-web'], UPSCALE_ORT_VERSION);
 	assert.equal(
 		UPSCALE_ORT_WASM_BASE,
-		`https://cdn.jsdelivr.net/npm/onnxruntime-web@${UPSCALE_ORT_VERSION}/dist/`,
+		`/vendor/onnx-wasm/${UPSCALE_ORT_VERSION}/`,
 	);
 });
 
-test('ORTのwasm fallback URLをCDNの同名ファイルへ置き換える', () => {
+test('R2に置くwasmのバイト数とSHA-256がインストール済みの実体と一致する', async () => {
+	for (const file of UPSCALE_ORT_FILES) {
+		const bytes = await readFile(
+			join('node_modules/onnxruntime-web/dist', file.path),
+		);
+		assert.equal(bytes.length, file.bytes, file.path);
+		assert.equal(
+			createHash('sha256').update(bytes).digest('hex'),
+			file.sha256,
+			file.path,
+		);
+	}
+});
+
+test('ORTのwasm fallback URLを同一オリジンの配信パスの同名ファイルへ置き換える', () => {
 	const code = [
 		'a=new URL("ort-wasm-simd-threaded.wasm",import.meta.url).href;',
 		"b=new URL( 'ort-wasm-simd-threaded.asyncify.wasm' , import.meta.url );",
@@ -28,8 +44,8 @@ test('ORTのwasm fallback URLをCDNの同名ファイルへ置き換える', () 
 	assert.equal(
 		out,
 		[
-			`a=new URL("ort-wasm-simd-threaded.wasm", "${BASE}").href;`,
-			`b=new URL("ort-wasm-simd-threaded.asyncify.wasm", "${BASE}");`,
+			`a=new URL("ort-wasm-simd-threaded.wasm", self.location.origin + "${BASE}").href;`,
+			`b=new URL("ort-wasm-simd-threaded.asyncify.wasm", self.location.origin + "${BASE}");`,
 		].join('\n'),
 	);
 	assert.ok(!out.includes('import.meta.url'));
@@ -58,8 +74,9 @@ test('本番buildはupscale用ORTのwasmを出力せず、Pagesの上限を超�
 	for (const name of bundles) {
 		const code = await readFile(join('dist/_astro', name), 'utf8');
 		assert.ok(
-			code.includes(UPSCALE_ORT_WASM_BASE),
-			`${name} がupscale用ORTのCDNを参照していない`,
+			code.includes(UPSCALE_ORT_WASM_BASE) &&
+				!code.includes('cdn.jsdelivr.net'),
+			`${name} がupscale用ORTの配信パスを参照していない`,
 		);
 	}
 });

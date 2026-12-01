@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onRequest } from '../../functions/vendor/onnx-wasm/[[path]].ts';
 import {
+	UPSCALE_ORT_FILES,
+	UPSCALE_ORT_VERSION,
+	UPSCALE_ORT_WASM_BASE,
+} from '../../src/lib/tools/upscale-ort.ts';
+import {
 	ONNX_WASM_BASE_PATH,
 	RUNTIME_ARTIFACT,
 } from '../../src/lib/transcribe/model-manifest.ts';
@@ -133,4 +138,43 @@ test('runtime delivery rejects unknown, old-version and encoded paths before acc
 		).status,
 		405,
 	);
+});
+
+test('画像アップスケール用runtime（#751）は版ごとのパスから、版とhashを含むキーで配る', async () => {
+	for (const file of UPSCALE_ORT_FILES) {
+		const calls: string[] = [];
+		const get = async (key: string) => {
+			calls.push(key);
+			return {
+				body: new Blob(['fixture']).stream(),
+				size: file.bytes,
+				httpEtag: '"fixture"',
+			};
+		};
+		const response = await onRequest({
+			request: new Request(
+				`https://tools.codelife.cafe${UPSCALE_ORT_WASM_BASE}${file.path}`,
+			),
+			env: { TRANSCRIBE_MODELS: { get, head: get } },
+		});
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get('Content-Type'), 'application/wasm');
+		assert.equal(response.headers.get('Content-Length'), String(file.bytes));
+		assert.deepEqual(calls, [
+			`onnx-wasm/${UPSCALE_ORT_VERSION}/${file.sha256}/${file.path}`,
+		]);
+	}
+	// .mjs は bundle に内蔵されるため、アップスケールの版のパスでは（文字起こしの版にあるファイル名でも）R2に問い合わせず404
+	for (const name of [
+		'ort-wasm-simd-threaded.mjs',
+		'ort-wasm-simd-threaded.asyncify.mjs',
+	]) {
+		const response = await onRequest({
+			request: new Request(
+				`https://tools.codelife.cafe${UPSCALE_ORT_WASM_BASE}${name}`,
+			),
+			env: {},
+		});
+		assert.equal(response.status, 404, name);
+	}
 });
