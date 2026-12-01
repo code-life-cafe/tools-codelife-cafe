@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { toolCatalog } from '../lib/tools/catalog.ts';
+import { getWebMcpToolNamesByToolId } from '../lib/webmcp/supported-tools.ts';
 
 export const GET: APIRoute = async () => {
 	try {
@@ -13,6 +14,7 @@ export const GET: APIRoute = async () => {
 		];
 
 		const activeTools = toolCatalog.filter((t) => t.published !== false);
+		const webMcpNames = getWebMcpToolNamesByToolId();
 
 		for (const t of activeTools) {
 			lines.push(`## ${t.title}`);
@@ -26,6 +28,10 @@ export const GET: APIRoute = async () => {
 				}
 			} else {
 				lines.push(`- 用途: ${t.description}`);
+			}
+			const names = webMcpNames.get(t.id);
+			if (names) {
+				lines.push(`- WebMCP: ${names.join(', ')}`);
 			}
 			lines.push('');
 		}
