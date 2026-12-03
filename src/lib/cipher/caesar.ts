@@ -2,7 +2,8 @@ import type { BruteForceResult, CaesarOptions, CipherResult } from './types.ts';
 
 const UPPERCASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const LOWERCASE = 'abcdefghijklmnopqrstuvwxyz';
-const HIRAGANA =
+/** シーザー暗号と文字↔数字で共有する、かな46文字の順序 */
+export const HIRAGANA =
 	'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん';
 const KATAKANA =
 	'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';

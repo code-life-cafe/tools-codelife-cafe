@@ -19,7 +19,7 @@ test.describe('Cipher Tool', () => {
 		).toHaveText('シーザー暗号変換・解読ツール');
 		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
 			'content',
-			'日本語（ひらがな・カタカナ）と英字のシーザー暗号を変換・解読できる無料ツール。シフト数の指定や全パターン表示に対応。ROT13・モールス信号・文字列反転も使えます。入力内容は外部に送信せず、ブラウザ内で処理します。',
+			'日本語（ひらがな・カタカナ）と英字のシーザー暗号を変換・解読できる無料ツール。対応表と全パターン表示つき。ROT13・モールス信号・五十音表の座標・文字↔数字にも対応。入力内容は外部に送信せず、ブラウザ内で処理します。',
 		);
 
 		// SafetyBadge component check (usually has text like 完全クライアントサイド処理)
@@ -391,5 +391,179 @@ test.describe('Cipher Tool', () => {
 		// 1440px desktop
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await expect(inputArea).toBeVisible();
+	});
+
+	// #792: 対応表・五十音座標・文字↔数字・送信なしの表示
+	test.describe('対応表と数字に置き換える方式（#792）', () => {
+		const input = (page: import('@playwright/test').Page) =>
+			page.getByRole('textbox').first();
+		const output = (page: import('@playwright/test').Page) =>
+			page.getByPlaceholder('変換結果がここに表示されます');
+		const kanaMap = (page: import('@playwright/test').Page) =>
+			page.getByTestId('cipher-mapping-kana');
+		const latinMap = (page: import('@playwright/test').Page) =>
+			page.getByTestId('cipher-mapping-latin');
+		const pair = (list: import('@playwright/test').Locator, from: string) =>
+			list.locator('li').filter({ hasText: new RegExp(`^${from}→`) });
+
+		test('入力を送信しないことと無料・登録不要を画面内に表示する', async ({
+			page,
+		}) => {
+			await expect(page.getByTestId('cipher-privacy')).toHaveText(
+				'無料・登録不要です。入力した文字は送信せず、ブラウザ内だけで処理します。',
+			);
+		});
+
+		test('シーザー暗号の対応表がシフト数と方向に連動する', async ({ page }) => {
+			// 既定はシフト3・エンコード。かな46文字と英字26文字
+			await expect(kanaMap(page).locator('li')).toHaveCount(46);
+			await expect(latinMap(page).locator('li')).toHaveCount(26);
+			await expect(pair(kanaMap(page), 'あ')).toHaveText('あ→はえ');
+			await expect(pair(kanaMap(page), 'ん')).toHaveText('ん→はう');
+			await expect(pair(latinMap(page), 'A')).toHaveText('A→はD');
+			await expect(pair(latinMap(page), 'Z')).toHaveText('Z→はC');
+
+			// シフトを1にすると表も変わり、実際の変換結果と一致する
+			await page.locator('#shift-input').fill('1');
+			await expect(pair(kanaMap(page), 'あ')).toHaveText('あ→はい');
+			await expect(pair(latinMap(page), 'A')).toHaveText('A→はB');
+			await input(page).fill('あA');
+			await expect(output(page)).toHaveValue('いB');
+
+			// デコードにすると逆向きの対応になる
+			await page.getByRole('button', { name: 'デコード（復号）' }).click();
+			await expect(pair(kanaMap(page), 'あ')).toHaveText('あ→はん');
+			await expect(pair(latinMap(page), 'A')).toHaveText('A→はZ');
+			await expect(output(page)).toHaveValue('んZ');
+		});
+
+		test('対応表は閉じて開き直せる', async ({ page }) => {
+			await page.getByRole('button', { name: '対応表を閉じる' }).click();
+			await expect(kanaMap(page)).toHaveCount(0);
+			await page.getByRole('button', { name: '対応表を開く' }).click();
+			await expect(kanaMap(page).locator('li')).toHaveCount(46);
+		});
+
+		test('ROT13 は英字だけの対応表、文字列反転とモールスには対応表を出さない', async ({
+			page,
+		}) => {
+			await page.getByRole('tab', { name: 'ROT13' }).click();
+			await expect(pair(latinMap(page), 'A')).toHaveText('A→はN');
+			await expect(kanaMap(page)).toHaveCount(0);
+
+			await page.getByRole('tab', { name: '文字列反転' }).click();
+			await expect(page.getByTestId('cipher-mapping')).toHaveCount(0);
+			await page.getByRole('tab', { name: 'モールス信号' }).click();
+			await expect(page.getByTestId('cipher-mapping')).toHaveCount(0);
+		});
+
+		test('五十音座標: かなを2桁の数字にし、数字からかなに戻す', async ({
+			page,
+		}) => {
+			await page.getByRole('tab', { name: '五十音座標' }).click();
+			await expect(kanaMap(page).locator('li')).toHaveCount(48);
+			await expect(pair(kanaMap(page), 'あ')).toHaveText('あ→は11');
+			await expect(pair(kanaMap(page), 'ん')).toHaveText('ん→は03');
+			await expect(pair(kanaMap(page), '゛')).toHaveText('゛→は04');
+
+			await input(page).fill('ごくろうさん');
+			await expect(output(page)).toHaveValue('25 04 23 95 13 31 03');
+			await expect(page.getByTestId('morse-notice')).toHaveCount(0);
+
+			// 変換できない文字は除外して知らせ、小書きのかなは読み替えを知らせる
+			await input(page).fill('きゃっとA');
+			await expect(output(page)).toHaveValue('22 81 43 45');
+			await expect(page.getByTestId('morse-notice')).toContainText(
+				'一部の文字は変換されません（1件を除外）: 「A」',
+			);
+			await expect(page.getByTestId('morse-notice')).toContainText(
+				'小書きのかな（ゃ・っ など）は大きいかなとして変換しました',
+			);
+
+			await page.getByRole('button', { name: '数字 → 文字' }).click();
+			await expect(
+				page.getByRole('button', { name: '数字 → 文字' }),
+			).toHaveAttribute('aria-pressed', 'true');
+			await input(page).fill('25042395133103 / 81225223');
+			await expect(output(page)).toHaveValue('ごくろうさん やきにく');
+			await expect(page.getByTestId('morse-notice')).toHaveCount(0);
+
+			// 表にない2桁と余った1桁は「?」にして知らせる
+			await input(page).fill('11 82 1');
+			await expect(output(page)).toHaveValue('あ??');
+			await expect(page.getByTestId('morse-notice')).toContainText(
+				'文字にできない部分が2件あり「?」に置き換えました: 「82」「1」',
+			);
+		});
+
+		test('文字↔数字: かなと英字を番号にし、番号から戻す', async ({ page }) => {
+			await page.getByRole('tab', { name: '文字↔数字' }).click();
+			// 既定はかな（あ=1〜ん=46）
+			await expect(kanaMap(page).locator('li')).toHaveCount(46);
+			await expect(pair(kanaMap(page), 'ん')).toHaveText('ん→は46');
+			await input(page).fill('がっこう ぱん');
+			await expect(output(page)).toHaveValue('6゛-18-10-3 26゜-46');
+
+			await page.getByRole('button', { name: '数字 → 文字' }).click();
+			await input(page).fill('6゛-18-10-3 26゜-46 47');
+			await expect(output(page)).toHaveValue('がつこう ぱん ?');
+			await expect(page.getByTestId('morse-notice')).toContainText(
+				'文字にできない部分が1件あり「?」に置き換えました: 「47」',
+			);
+
+			// 英字（A=1〜Z=26）に切り替える
+			await page.getByRole('button', { name: '英字（A=1〜Z=26）' }).click();
+			await expect(latinMap(page).locator('li')).toHaveCount(26);
+			await expect(kanaMap(page)).toHaveCount(0);
+			await input(page).fill('8-5-12-12-15 23-15-18-12-4');
+			await expect(output(page)).toHaveValue('HELLO WORLD');
+
+			await page.getByRole('button', { name: '文字 → 数字' }).click();
+			await input(page).fill('Hello, World');
+			await expect(output(page)).toHaveValue('8-5-12-12-15 23-15-18-12-4');
+			await expect(page.getByTestId('morse-notice')).toContainText(
+				'一部の文字は変換されません（1件を除外）: 「,」',
+			);
+		});
+
+		test('タブを切り替えると入力と向き・文字種が既定に戻る', async ({
+			page,
+		}) => {
+			await page.getByRole('tab', { name: '文字↔数字' }).click();
+			await page.getByRole('button', { name: '英字（A=1〜Z=26）' }).click();
+			await page.getByRole('button', { name: '数字 → 文字' }).click();
+			await input(page).fill('1-2-3');
+			await expect(output(page)).toHaveValue('ABC');
+
+			await page.getByRole('tab', { name: '五十音座標' }).click();
+			await expect(input(page)).toHaveValue('');
+			await page.getByRole('tab', { name: '文字↔数字' }).click();
+			await expect(
+				page.getByRole('button', { name: 'かな（あ=1〜ん=46）' }),
+			).toHaveAttribute('aria-pressed', 'true');
+			await expect(
+				page.getByRole('button', { name: '文字 → 数字' }),
+			).toHaveAttribute('aria-pressed', 'true');
+		});
+
+		for (const width of [375, 1440]) {
+			test(`対応表と新しいタブが横にはみ出さない (${width}px)`, async ({
+				page,
+			}) => {
+				await page.setViewportSize({ width, height: 800 });
+				for (const name of ['シーザー暗号', '五十音座標', '文字↔数字']) {
+					const tab = page.getByRole('tab', { name });
+					await tab.scrollIntoViewIfNeeded();
+					await tab.click();
+					await expect(page.getByTestId('cipher-mapping')).toBeVisible();
+					const overflow = await page.evaluate(
+						() =>
+							document.documentElement.scrollWidth -
+							document.documentElement.clientWidth,
+					);
+					expect(overflow).toBeLessThanOrEqual(0);
+				}
+			});
+		}
 	});
 });
