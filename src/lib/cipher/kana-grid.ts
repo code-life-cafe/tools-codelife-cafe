@@ -8,6 +8,7 @@ import {
 	composeKana,
 	toBaseKana,
 } from './kana.ts';
+import { toHalfwidthDigits } from './number.ts';
 import type { KanaGridDecodeResult, KanaGridEncodeResult } from './types.ts';
 
 /** 行の数字と、その行の1〜5段目の文字（空文字は対応なし） */
@@ -80,41 +81,45 @@ export function kanaGridEncode(input: string): KanaGridEncodeResult {
 /**
  * 2桁の数字をかなに戻す。数字は続けて書いても、空白で区切ってもよい。「/」は空白にする。
  * 表にない2桁・余った1桁は「?」に置き換え、unknownCodes で知らせる。数字以外の文字はそのまま残す。
+ * 全角数字と「／」は半角と同じように読む。
  */
 export function kanaGridDecode(input: string): KanaGridDecodeResult {
 	const unknown: string[] = [];
 
-	const words = input.split('/').map((word) => {
-		let decoded = '';
-		for (const token of word.split(/\s+/)) {
-			let index = 0;
-			while (index < token.length) {
-				const first = token[index];
-				if (!/[0-9]/.test(first)) {
-					decoded += first;
-					index += 1;
-					continue;
+	const words = toHalfwidthDigits(input)
+		.replaceAll('／', '/')
+		.split('/')
+		.map((word) => {
+			let decoded = '';
+			for (const token of word.split(/\s+/)) {
+				let index = 0;
+				while (index < token.length) {
+					const first = token[index];
+					if (!/[0-9]/.test(first)) {
+						decoded += first;
+						index += 1;
+						continue;
+					}
+					const second = token[index + 1];
+					if (second === undefined || !/[0-9]/.test(second)) {
+						unknown.push(first);
+						decoded += '?';
+						index += 1;
+						continue;
+					}
+					const code = first + second;
+					const char = CODE_TO_CHAR.get(code);
+					if (char === undefined) {
+						unknown.push(code);
+						decoded += '?';
+					} else {
+						decoded += char;
+					}
+					index += 2;
 				}
-				const second = token[index + 1];
-				if (second === undefined || !/[0-9]/.test(second)) {
-					unknown.push(first);
-					decoded += '?';
-					index += 1;
-					continue;
-				}
-				const code = first + second;
-				const char = CODE_TO_CHAR.get(code);
-				if (char === undefined) {
-					unknown.push(code);
-					decoded += '?';
-				} else {
-					decoded += char;
-				}
-				index += 2;
 			}
-		}
-		return composeKana(decoded);
-	});
+			return composeKana(decoded);
+		});
 	const output = words.filter(Boolean).join(' ');
 
 	return {

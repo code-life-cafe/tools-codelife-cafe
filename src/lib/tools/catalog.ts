@@ -473,18 +473,28 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'cipher',
 		title: '暗号化・難読化',
 		description:
-			'英字・かなのシーザー暗号と復号候補、ROT13・反転・欧文モールスをブラウザ内で変換。遊び・学習向け。',
+			'英字・かなのシーザー暗号（対応表・復号候補つき）、ROT13・反転・欧文モールス、五十音座標、文字↔数字をブラウザ内で変換。遊び・学習向け。',
 		href: '/cipher/',
 		icon: 'KeyRound',
 		categories: ['ユーティリティ'],
 		categoryColor: 'border-l-chart-2',
-		keywords: ['暗号', '難読化', 'ROT13', 'モールス信号', 'シーザー暗号'],
+		keywords: [
+			'暗号',
+			'難読化',
+			'ROT13',
+			'モールス信号',
+			'シーザー暗号',
+			'対応表',
+			'五十音表',
+			'ポケベル',
+			'A1Z26',
+		],
 		related: ['base64', 'wareki-converter'],
 		llmsFull: {
 			useCase:
-				'遊び・学習向けのシーザー暗号・ROT13による簡易難読化、文字列反転、欧文モールスの符号化・デコード。秘密情報の保護には使えない',
+				'遊び・学習向けのシーザー暗号（シフトに連動する対応表と全シフトの復号候補）・ROT13による簡易難読化、文字列反転、欧文モールス、五十音表の座標（2桁の数字、濁点04・半濁点05）、文字↔数字（A=1〜Z=26、あ=1〜ん=46）の変換と復号。秘密情報の保護には使えない',
 			inputs:
-				'text（文字列）, algorithm（rot13 | caesar | morse）, mode（encode | decode）',
+				'text（文字列）, algorithm（caesar | rot13 | reverse | morse | kana-grid | number）, mode（encode | decode）, shift（caesarのみ）, charset（numberのみ: latin | kana）',
 			outputs: '変換後テキスト',
 		},
 	},

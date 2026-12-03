@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures/base';
 
 test.describe('Cipher Tool', () => {
@@ -525,6 +526,50 @@ test.describe('Cipher Tool', () => {
 				'一部の文字は変換されません（1件を除外）: 「,」',
 			);
 		});
+
+		// #796: 日本語IMEのまま打った全角数字・全角の区切りでも戻せる
+		test('数字 → 文字は全角数字と全角の区切りを受ける', async ({ page }) => {
+			await page.getByRole('tab', { name: '文字↔数字' }).click();
+			await page.getByRole('button', { name: '数字 → 文字' }).click();
+			await input(page).fill('６゛ー１８ー１０ー３　２６゜－４６');
+			await expect(output(page)).toHaveValue('がつこう ぱん');
+			await expect(page.getByTestId('morse-notice')).toHaveCount(0);
+
+			await page.getByRole('tab', { name: '五十音座標' }).click();
+			await page.getByRole('button', { name: '数字 → 文字' }).click();
+			await input(page).fill('２５０４２３９５１３３１０３／８１２２５２２３');
+			await expect(output(page)).toHaveValue('ごくろうさん やきにく');
+			await expect(page.getByTestId('morse-notice')).toHaveCount(0);
+		});
+
+		// #796: 新しい2タブを開いた状態（両方の向き）でも A/AA 違反がない
+		for (const tab of ['五十音座標', '文字↔数字']) {
+			test(`「${tab}」タブを開いた状態で axe の A/AA 違反がない`, async ({
+				page,
+			}) => {
+				await page.getByRole('tab', { name: tab }).click();
+				for (const direction of ['文字 → 数字', '数字 → 文字']) {
+					await page.getByRole('button', { name: direction }).click();
+					await expect(
+						page.getByRole('button', { name: direction }),
+					).toHaveAttribute('aria-pressed', 'true');
+					await input(page).fill(
+						direction === '文字 → 数字' ? 'ねこ' : '54 25',
+					);
+					await expect(output(page)).not.toHaveValue('');
+					const { violations } = await new AxeBuilder({ page })
+						.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+						.analyze();
+					expect(
+						violations.map((v) => ({
+							rule: v.id,
+							targets: v.nodes.slice(0, 5).map((n) => n.target.join(' ')),
+						})),
+						`${tab}（${direction}）の axe 違反`,
+					).toEqual([]);
+				}
+			});
+		}
 
 		test('タブを切り替えると入力と向き・文字種が既定に戻る', async ({
 			page,
