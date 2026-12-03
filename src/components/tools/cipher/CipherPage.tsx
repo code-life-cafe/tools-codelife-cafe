@@ -383,12 +383,6 @@ export function CipherPage() {
 						</p>
 					)}
 
-					{mapping && (
-						<div className="mt-4">
-							<MappingTable caption={mapping.caption} groups={mapping.groups} />
-						</div>
-					)}
-
 					{activeTab === 'caesar' && (
 						<div className="mt-4">
 							<BruteForcePanel
@@ -399,6 +393,13 @@ export function CipherPage() {
 									setCaesarDirection('decode');
 								}}
 							/>
+						</div>
+					)}
+
+					{/* 全候補パネル（鍵不明の入口）を先に置き、対応表はその下に置く */}
+					{mapping && (
+						<div className="mt-4">
+							<MappingTable caption={mapping.caption} groups={mapping.groups} />
 						</div>
 					)}
 				</div>
