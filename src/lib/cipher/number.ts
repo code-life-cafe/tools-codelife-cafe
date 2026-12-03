@@ -19,6 +19,25 @@ import type {
 
 const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
+/** 全角数字（０〜９）を半角にする。日本語IMEのまま数字を打った入力を受けるため */
+export function toHalfwidthDigits(input: string): string {
+	return input.replace(/[０-９]/g, (digit) =>
+		String.fromCharCode(digit.charCodeAt(0) - 0xfee0),
+	);
+}
+
+// 日本語IMEで「-」を打つと出やすい文字（全角ハイフンマイナス・長音・マイナス記号・ハイフン）
+const HYPHEN_LIKE = /[－ー−‐‑]/g;
+
+/** 番号の入力の全角数字・全角の区切りを半角にそろえる */
+function normalizeNumberInput(input: string): string {
+	return toHalfwidthDigits(input)
+		.replace(HYPHEN_LIKE, '-')
+		.replaceAll('／', '/')
+		.replaceAll('，', ',')
+		.replaceAll('．', '.');
+}
+
 export function numberCharsetLetters(charset: NumberCharset): string {
 	return charset === 'latin' ? LATIN : HIRAGANA;
 }
@@ -89,6 +108,7 @@ export function numberEncode(
 
 /**
  * 番号を文字に戻す。番号は「-」「,」「、」「・」「.」で区切る。空白と「/」は単語の区切りとして空白にする。
+ * 全角数字と全角の区切り（－ ー − ‐、／、，、．）は半角と同じように読む。
  * 範囲外の番号・番号として読めない部分は「?」に置き換え、unknownCodes で知らせる。
  */
 export function numberDecode(
@@ -100,28 +120,30 @@ export function numberDecode(
 	const tokenPattern =
 		charset === 'kana' ? /^([0-9]+)([゛゜\u3099\u309A]?)$/ : /^([0-9]+)()$/;
 
-	const words = input.split(/[\s/]+/).map((word) => {
-		let decoded = '';
-		for (const token of word.split(/[-,、・.]+/)) {
-			if (!token) continue;
-			const match = tokenPattern.exec(token);
-			const index = match ? Number(match[1]) - 1 : -1;
-			const letter = index >= 0 ? letters[index] : undefined;
-			if (!match || letter === undefined) {
-				unknown.push(token);
-				decoded += '?';
-				continue;
+	const words = normalizeNumberInput(input)
+		.split(/[\s/]+/)
+		.map((word) => {
+			let decoded = '';
+			for (const token of word.split(/[-,、・.]+/)) {
+				if (!token) continue;
+				const match = tokenPattern.exec(token);
+				const index = match ? Number(match[1]) - 1 : -1;
+				const letter = index >= 0 ? letters[index] : undefined;
+				if (!match || letter === undefined) {
+					unknown.push(token);
+					decoded += '?';
+					continue;
+				}
+				decoded += letter;
+				const mark = match[2];
+				if (mark === DAKUTEN || mark === COMBINING_DAKUTEN) {
+					decoded += COMBINING_DAKUTEN;
+				} else if (mark === HANDAKUTEN || mark === COMBINING_HANDAKUTEN) {
+					decoded += COMBINING_HANDAKUTEN;
+				}
 			}
-			decoded += letter;
-			const mark = match[2];
-			if (mark === DAKUTEN || mark === COMBINING_DAKUTEN) {
-				decoded += COMBINING_DAKUTEN;
-			} else if (mark === HANDAKUTEN || mark === COMBINING_HANDAKUTEN) {
-				decoded += COMBINING_HANDAKUTEN;
-			}
-		}
-		return charset === 'kana' ? composeKana(decoded) : decoded;
-	});
+			return charset === 'kana' ? composeKana(decoded) : decoded;
+		});
 	const output = words.filter(Boolean).join(' ');
 
 	return {

@@ -254,3 +254,51 @@ test('kanaGridMapping / numberMapping: 表の内容が変換結果と一致す�
 		}
 	}
 });
+
+// #796: 日本語IMEのまま打った全角数字・全角の区切りを受ける
+test('numberDecode: 全角数字と全角・IMEの区切りを半角と同じように読む', () => {
+	assert.equal(numberDecode('６゛ー１８ー１０ー３', 'kana').output, 'がつこう');
+	assert.equal(numberDecode('２６゜－４６', 'kana').output, 'ぱん');
+	assert.equal(numberDecode('８－５／１', 'latin').output, 'HE A');
+	assert.equal(
+		numberDecode('８−５‐１２‑１２，１５．１', 'latin').output,
+		'HELLOA',
+	);
+	assert.equal(numberDecode('１　２', 'latin').output, 'A B');
+	// 半角と全角が混ざっていても同じ結果
+	assert.equal(
+		numberDecode('8-５-12-１2-15', 'latin').output,
+		numberDecode('8-5-12-12-15', 'latin').output,
+	);
+});
+
+test('numberDecode: 全角でも範囲外・数字以外は「?」にし、数字は半角にそろえて知らせる', () => {
+	const result = numberDecode('２７－Ａ－０', 'latin');
+	assert.equal(result.output, '???');
+	assert.deepEqual(result.unknownCodes, ['27', 'Ａ', '0']);
+	assert.equal(result.unknownCount, 3);
+});
+
+test('kanaGridDecode: 全角数字と「／」を半角と同じように読む', () => {
+	assert.equal(
+		kanaGridDecode('２５０４２３９５１３３１０３').output,
+		'ごくろうさん',
+	);
+	assert.equal(kanaGridDecode('５４　２５ ／ １２ ５３').output, 'ねこ いぬ');
+	assert.equal(kanaGridDecode('6１05').output, 'ぱ');
+	// 数字以外の文字（長音・読点）はこれまでどおりそのまま残す
+	assert.equal(kanaGridDecode('１１ー１２、').output, 'あーい、');
+	const result = kanaGridDecode('８２　１');
+	assert.equal(result.output, '??');
+	assert.deepEqual(result.unknownCodes, ['82', '1']);
+});
+
+test('全角の受け付けは文字 → 数字の出力を変えない', () => {
+	assert.equal(
+		numberEncode('がっこう ぱん', 'kana').output,
+		'6゛-18-10-3 26゜-46',
+	);
+	assert.equal(kanaGridEncode('ごくろうさん').output, '25 04 23 95 13 31 03');
+	// 全角数字は文字 → 数字では対象外のまま（除外して知らせる）
+	assert.deepEqual(numberEncode('A１', 'latin').unsupportedChars, ['１']);
+});
