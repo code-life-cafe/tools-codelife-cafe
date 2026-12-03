@@ -15,6 +15,10 @@ const placeholders: Record<CipherAlgorithm, string> = {
 	rot13: '「Hello World」を入力...',
 	reverse: '「テキストを反転します」を入力...',
 	morse: '「SOS」や「Hello」を入力...（復号する場合は「... --- ...」）',
+	'kana-grid':
+		'「こんにちは」を入力...（数字から戻す場合は「25 03 52 42 61」）',
+	number:
+		'「HELLO」や「あいう」を入力...（数字から戻す場合は「8-5-12-12-15」）',
 };
 
 export function InputPanel({
