@@ -3,7 +3,7 @@
 // プレビューと出力は同一の computeLayout / drawMerged から生成し乖離させない。
 // プレビューは画素数が大きいときだけ縮小して描く（出力はフル解像度。#738）。
 
-import { Download, Loader2, Trash2 } from 'lucide-react';
+import { Copy, Download, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
@@ -14,13 +14,17 @@ import { createId } from '@/lib/tools/image-common';
 import {
 	assertCanvasWithinLimit,
 	buildMergedFilename,
+	canCopyImageToClipboard,
 	computeLayout,
 	computePreviewScale,
+	copyCanvasAsPng,
 	createPreviewBitmap,
 	DEFAULT_MERGE_OPTIONS,
 	drawMerged,
 	exportCanvas,
+	extractPastedImages,
 	type ImageSize,
+	isTextEntryTarget,
 	loadImageBitmap,
 	MAX_FILE_COUNT,
 	type MergeOptions,
@@ -66,7 +70,15 @@ export function ImageMergePage() {
 		fallbackErrorMessage: '画像の書き出しに失敗しました。',
 		onRunComplete: trackRun,
 	});
-	const busy = loadingFiles || processing;
+	// クリップボードへのコピー（#790）。結果は通知だけで、画像は保持しない
+	const [copying, setCopying] = useState(false);
+	const [copyNotice, setCopyNotice] = useState<{
+		kind: 'success' | 'error';
+		message: string;
+	} | null>(null);
+	const busy = loadingFiles || processing || copying;
+	const busyRef = useRef(false);
+	busyRef.current = busy;
 
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const itemsRef = useRef<LoadedItem[]>([]);
@@ -83,6 +95,8 @@ export function ImageMergePage() {
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
+		// 画像や設定が変わったら、前の結果に対するコピー通知は消す
+		setCopyNotice(null);
 		if (items.length === 0) {
 			const ctx = canvas.getContext('2d');
 			canvas.width = 0;
@@ -200,6 +214,22 @@ export function ImageMergePage() {
 		}
 	}, []);
 
+	// 貼り付け（Ctrl+V / ⌘V）で画像を追加する（#790）。paste イベントだけを使い、
+	// クリップボードの読み取り許可は求めない。画像を含まない貼り付けと、
+	// 文字入力欄への貼り付けは既定の動作のままにする。
+	useEffect(() => {
+		const onPaste = (event: ClipboardEvent) => {
+			if (isTextEntryTarget(event.target as HTMLElement | null)) return;
+			const images = extractPastedImages(event.clipboardData);
+			if (images.length === 0) return;
+			event.preventDefault();
+			if (busyRef.current) return;
+			void handleFilesSelect(images);
+		};
+		document.addEventListener('paste', onPaste);
+		return () => document.removeEventListener('paste', onPaste);
+	}, [handleFilesSelect]);
+
 	const handleReorder = useCallback((from: number, to: number) => {
 		setItems((prev) => {
 			if (to < 0 || to >= prev.length) return prev;
@@ -246,6 +276,45 @@ export function ImageMergePage() {
 		});
 	}, [items, options, run]);
 
+	const handleCopy = useCallback(async () => {
+		if (items.length === 0) return;
+		if (!canCopyImageToClipboard()) {
+			setCopyNotice({
+				kind: 'error',
+				message:
+					'このブラウザは画像のコピーに対応していません。ダウンロードを使ってください。',
+			});
+			return;
+		}
+		setCopying(true);
+		try {
+			const sizes: ImageSize[] = items.map((it) => ({
+				width: it.width,
+				height: it.height,
+			}));
+			const layout = computeLayout(sizes, options);
+			const merged = mergeImages(
+				items.map((it) => it.bitmap),
+				layout,
+				options,
+			);
+			await copyCanvasAsPng(merged);
+			setCopyNotice({
+				kind: 'success',
+				message: `結合画像をPNGでコピーしました（${layout.width}×${layout.height}px）。`,
+			});
+			trackRun();
+		} catch {
+			setCopyNotice({
+				kind: 'error',
+				message:
+					'クリップボードへのコピーに失敗しました。ダウンロードを使ってください。',
+			});
+		} finally {
+			setCopying(false);
+		}
+	}, [items, options, trackRun]);
+
 	// ファイル受付エラーとプレビュー/書き出しエラーは独立に発生しうるため、両方をまとめて表示する
 	const alertMessage = [fileError, error].filter(Boolean).join('\n');
 
@@ -259,7 +328,7 @@ export function ImageMergePage() {
 				accept={ACCEPT}
 				disabled={busy}
 				label="画像をドラッグ＆ドロップ"
-				description={`またはクリックして画像を選択（最大${MAX_FILE_COUNT}枚）`}
+				description={`クリックして選択、または貼り付け（Ctrl+V）でも追加できます（最大${MAX_FILE_COUNT}枚）`}
 				privacyNote="画像はサーバーに送信されません。すべてブラウザ内で処理されます。"
 				inputAriaLabel="結合する画像を選択"
 				data-testid="image-merge-input"
@@ -321,24 +390,54 @@ export function ImageMergePage() {
 			<div className="space-y-2">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<p className="text-sm font-semibold">プレビュー</p>
-					<Button
-						type="button"
-						onClick={() => void handleDownload()}
-						disabled={busy || items.length === 0 || !outputSize}
-					>
-						{busy ? (
-							<Loader2 className="mr-1 h-4 w-4 animate-spin" />
-						) : (
-							<Download className="mr-1 h-4 w-4" />
-						)}
-						結合画像をダウンロード
-					</Button>
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => void handleCopy()}
+							disabled={busy || items.length === 0 || !outputSize}
+						>
+							{copying ? (
+								<Loader2 className="mr-1 h-4 w-4 animate-spin" />
+							) : (
+								<Copy className="mr-1 h-4 w-4" />
+							)}
+							結合画像をコピー
+						</Button>
+						<Button
+							type="button"
+							onClick={() => void handleDownload()}
+							disabled={busy || items.length === 0 || !outputSize}
+						>
+							{busy && !copying ? (
+								<Loader2 className="mr-1 h-4 w-4 animate-spin" />
+							) : (
+								<Download className="mr-1 h-4 w-4" />
+							)}
+							結合画像をダウンロード
+						</Button>
+					</div>
 				</div>
 				{/* 出力サイズは別の行に置き、表示の有無で見出しの折り返しが変わらないようにする */}
 				<p className="min-h-5 text-sm text-muted-foreground">
 					{outputSize
 						? `出力サイズ: ${outputSize.width}×${outputSize.height}px`
 						: '画像を追加すると出力サイズを表示します'}
+				</p>
+				<p className="text-xs text-muted-foreground">
+					コピーは出力形式の設定にかかわらずPNGになります。
+				</p>
+				{/* コピーの結果。高さを先に確保し、表示の有無で下のプレビューを動かさない */}
+				<p
+					role="status"
+					data-testid="merge-copy-status"
+					className={`min-h-5 text-sm ${
+						copyNotice?.kind === 'error'
+							? 'text-destructive'
+							: 'text-muted-foreground'
+					}`}
+				>
+					{copyNotice?.message ?? ''}
 				</p>
 				<div className="min-h-[200px] overflow-auto rounded-lg border border-border bg-[repeating-conic-gradient(#0001_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-4">
 					{!outputSize && (
