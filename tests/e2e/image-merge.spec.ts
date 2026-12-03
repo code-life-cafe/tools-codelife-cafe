@@ -210,6 +210,217 @@ test.describe('画像連結・コンタクトシート', () => {
 	});
 });
 
+// #790: 貼り付け（Ctrl+V）での追加と、結合結果のクリップボードへのコピー
+test.describe('貼り付けとクリップボードへのコピー（#790）', () => {
+	type PastePayload = { name: string; type: string; base64: string };
+	const toPaste = (payload: {
+		name: string;
+		mimeType: string;
+		buffer: Buffer;
+	}): PastePayload => ({
+		name: payload.name,
+		type: payload.mimeType,
+		base64: payload.buffer.toString('base64'),
+	});
+
+	// 実際の貼り付けと同じ paste イベントを合成して送る。戻り値は「既定の動作が止められたか」
+	async function dispatchPaste(
+		page: import('@playwright/test').Page,
+		data: { files?: PastePayload[]; text?: string; selector?: string },
+	): Promise<boolean> {
+		return page.evaluate(({ files, text, selector }) => {
+			const transfer = new DataTransfer();
+			for (const file of files ?? []) {
+				const bytes = Uint8Array.from(atob(file.base64), (c) =>
+					c.charCodeAt(0),
+				);
+				transfer.items.add(new File([bytes], file.name, { type: file.type }));
+			}
+			if (text !== undefined) transfer.setData('text/plain', text);
+			const target = selector
+				? document.querySelector(selector)
+				: document.body;
+			if (!target) throw new Error(`貼り付け先が見つかりません: ${selector}`);
+			const event = new ClipboardEvent('paste', {
+				clipboardData: transfer,
+				bubbles: true,
+				cancelable: true,
+			});
+			return !target.dispatchEvent(event);
+		}, data);
+	}
+
+	const copyButton = (page: import('@playwright/test').Page) =>
+		page.getByRole('button', { name: '結合画像をコピー' });
+	const copyStatus = (page: import('@playwright/test').Page) =>
+		page.getByTestId('merge-copy-status');
+
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('image-merge').goto();
+	});
+
+	test('画像2枚を貼り付けると一覧の末尾に追加され、結合される', async ({
+		page,
+	}) => {
+		await expect(
+			page.getByText('貼り付け（Ctrl+V）', { exact: false }),
+		).toBeVisible();
+
+		const prevented = await dispatchPaste(page, {
+			files: [toPaste(RED_PAYLOAD), toPaste(BLUE_PAYLOAD)],
+		});
+		expect(prevented).toBe(true);
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 170]);
+		await expect(
+			page.getByText('画像一覧（2枚', { exact: false }),
+		).toBeVisible();
+
+		// 既存の画像の後ろに追加される（先頭は赤のまま、3枚で 80+90+80 = 250）
+		await dispatchPaste(page, { files: [toPaste(RED_PAYLOAD)] });
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 250]);
+		await expect
+			.poll(async () => getCanvasPixel(page, 'merge-preview-canvas', 60, 20))
+			.toEqual([255, 0, 0, 255]);
+		await expect
+			.poll(async () => getCanvasPixel(page, 'merge-preview-canvas', 60, 120))
+			.toEqual([0, 0, 255, 255]);
+	});
+
+	test('貼り付けもファイル選択と同じ検証を通る（非対応形式・破損画像はエラー表示）', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, {
+			files: [
+				toPaste(RED_PAYLOAD),
+				toPaste(BROKEN_PNG),
+				{ name: 'photo.bmp', type: 'image/bmp', base64: 'Qk0=' },
+			],
+		});
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 80]);
+		await expect(errorAlert(page)).toContainText(
+			'photo.bmp: 対応していない形式です',
+		);
+		await expect(errorAlert(page)).toContainText(
+			'broken.png: 画像の読み込みに失敗しました。',
+		);
+	});
+
+	test('画像を含まない貼り付けと、文字入力欄への貼り付けは横取りしない', async ({
+		page,
+	}) => {
+		// 文字だけの貼り付け: 既定の動作のまま
+		expect(await dispatchPaste(page, { text: 'こんにちは' })).toBe(false);
+		// 非画像ファイルだけの貼り付け: 既定の動作のまま
+		expect(
+			await dispatchPaste(page, { files: [toPaste(INVALID_XLSX_PAYLOAD)] }),
+		).toBe(false);
+		// 文字入力欄が貼り付け先のときは、画像が含まれていても横取りしない
+		await page.evaluate(() => {
+			const input = document.createElement('input');
+			input.type = 'text';
+			input.id = 'paste-probe';
+			document.body.appendChild(input);
+		});
+		expect(
+			await dispatchPaste(page, {
+				files: [toPaste(RED_PAYLOAD)],
+				text: 'A1',
+				selector: '#paste-probe',
+			}),
+		).toBe(false);
+
+		await expect(
+			page.getByText('画像一覧（0枚', { exact: false }),
+		).toBeVisible();
+		await expect(errorAlert(page)).toHaveCount(0);
+		await expect(page.getByText(/出力サイズ:/)).toHaveCount(0);
+	});
+
+	test('コピーボタンは画像がない間は押せず、コピーするとPNGがクリップボードに入る', async ({
+		page,
+		context,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await expect(copyButton(page)).toBeDisabled();
+		await expect(
+			page.getByText('コピーは出力形式の設定にかかわらずPNGになります。', {
+				exact: true,
+			}),
+		).toBeVisible();
+
+		await uploadAndWait(page, [RED, BLUE]);
+		// 出力形式をJPEGにしても、コピーはPNG
+		await page.getByRole('combobox', { name: '出力形式' }).click();
+		await page.getByRole('option', { name: 'JPEG' }).click();
+		await expect(copyButton(page)).toBeEnabled();
+		await page.bringToFront();
+		await copyButton(page).click();
+
+		await expect(copyStatus(page)).toHaveText(
+			'結合画像をPNGでコピーしました（120×170px）。',
+		);
+		const copied = await page.evaluate(async () => {
+			const items = await navigator.clipboard.read();
+			const types = items.flatMap((item) => [...item.types]);
+			const blob = await items[0].getType('image/png');
+			const bitmap = await createImageBitmap(blob);
+			const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+			const ctx = canvas.getContext('2d');
+			if (!ctx) throw new Error('2d context unavailable');
+			ctx.drawImage(bitmap, 0, 0);
+			return {
+				types,
+				width: bitmap.width,
+				height: bitmap.height,
+				top: [...ctx.getImageData(60, 20, 1, 1).data],
+				bottom: [...ctx.getImageData(60, 120, 1, 1).data],
+			};
+		});
+		expect(copied.types).toEqual(['image/png']);
+		// プレビューではなくフル解像度の結合結果（赤120x80 + 青120x90）
+		expect([copied.width, copied.height]).toEqual([120, 170]);
+		expect(copied.top).toEqual([255, 0, 0, 255]);
+		expect(copied.bottom).toEqual([0, 0, 255, 255]);
+
+		// 設定を変えると、前の結果に対する通知は消える
+		await page.getByRole('combobox', { name: '結合モード' }).click();
+		await page.getByRole('option', { name: '横に連結' }).click();
+		await expect(copyStatus(page)).toHaveText('');
+	});
+
+	test('画像のコピーに対応しないブラウザではダウンロードを案内する', async ({
+		page,
+	}) => {
+		await page.evaluate(() => {
+			Object.defineProperty(window, 'ClipboardItem', {
+				value: undefined,
+				configurable: true,
+			});
+		});
+		await uploadAndWait(page, [RED, BLUE]);
+		await copyButton(page).click();
+		await expect(copyStatus(page)).toHaveText(
+			'このブラウザは画像のコピーに対応していません。ダウンロードを使ってください。',
+		);
+	});
+
+	test('クリップボードへの書き込みが拒否されたら失敗を伝える', async ({
+		page,
+	}) => {
+		await page.evaluate(() => {
+			navigator.clipboard.write = () =>
+				Promise.reject(new DOMException('denied', 'NotAllowedError'));
+		});
+		await uploadAndWait(page, [RED, BLUE]);
+		await copyButton(page).click();
+		await expect(copyStatus(page)).toHaveText(
+			'クリップボードへのコピーに失敗しました。ダウンロードを使ってください。',
+		);
+		// 失敗後も続けて操作できる
+		await expect(copyButton(page)).toBeEnabled();
+	});
+});
+
 // #517: ファイル選択ダイアログやドロップの後は「直前の操作」と見なされず、
 // 初回の画像追加で作業領域が挿入されると下の本文が押し下げられてCLSになっていた。
 for (const { width, height } of [

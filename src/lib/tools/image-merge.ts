@@ -506,6 +506,74 @@ export function buildMergedFilename(format: OutputFormat): string {
 }
 
 // ---------------------------------------------------------------------------
+// クリップボードからの貼り付け（純粋関数。#790）
+// ---------------------------------------------------------------------------
+
+/** paste イベントの clipboardData のうち、画像の取り出しに使う部分だけの型 */
+export type PasteDataLike = {
+	files?: ArrayLike<File> | null;
+	items?: ArrayLike<{
+		kind: string;
+		type: string;
+		getAsFile: () => File | null;
+	}> | null;
+};
+
+/**
+ * 貼り付けデータから画像ファイルだけを取り出す（順序は保つ）。
+ * files を優先し、空のときだけ items を見る（同じ画像を二重に数えないため）。
+ * 形式・サイズの検証はしない。呼び出し側がファイル選択と同じ検証へ渡す。
+ */
+export function extractPastedImages(
+	data: PasteDataLike | null | undefined,
+): File[] {
+	if (!data) return [];
+	const fromFiles = Array.from(data.files ?? []).filter((file) =>
+		file.type.startsWith('image/'),
+	);
+	if (fromFiles.length > 0) return fromFiles;
+
+	const fromItems: File[] = [];
+	for (const item of Array.from(data.items ?? [])) {
+		if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+		const file = item.getAsFile();
+		if (file) fromItems.push(file);
+	}
+	return fromItems;
+}
+
+/** 文字を入力しない input の type。ここに貼り付けても文字は入らない */
+const NON_TEXT_INPUT_TYPES = new Set([
+	'button',
+	'checkbox',
+	'color',
+	'file',
+	'image',
+	'radio',
+	'range',
+	'reset',
+	'submit',
+]);
+
+/**
+ * 貼り付け先が文字入力欄かどうか。文字入力欄への貼り付けは横取りしない
+ * （表計算ソフトのセルのように、文字と画像の両方を持つクリップボードがあるため）。
+ */
+export function isTextEntryTarget(
+	target:
+		| { tagName?: string; type?: string; isContentEditable?: boolean }
+		| null
+		| undefined,
+): boolean {
+	if (!target) return false;
+	if (target.isContentEditable) return true;
+	const tag = (target.tagName ?? '').toUpperCase();
+	if (tag === 'TEXTAREA') return true;
+	if (tag !== 'INPUT') return false;
+	return !NON_TEXT_INPUT_TYPES.has((target.type ?? 'text').toLowerCase());
+}
+
+// ---------------------------------------------------------------------------
 // ブラウザ依存ロジック（Canvas API）
 // ---------------------------------------------------------------------------
 
@@ -611,4 +679,30 @@ export function exportCanvas(
 			quality,
 		);
 	});
+}
+
+/** 画像をクリップボードへ書き込めるブラウザかどうか */
+export function canCopyImageToClipboard(): boolean {
+	return (
+		typeof ClipboardItem !== 'undefined' &&
+		typeof navigator !== 'undefined' &&
+		typeof navigator.clipboard?.write === 'function'
+	);
+}
+
+/**
+ * canvas をPNGとしてクリップボードへ書き込む（ブラウザ内のAPIだけを使い、送信しない）。
+ * クリップボードが確実に受け付ける画像形式はPNGだけなので、出力形式の設定は使わない。
+ * Safari はユーザー操作の中で ClipboardItem を作る必要があるため、Blob は Promise のまま渡す。
+ */
+export async function copyCanvasAsPng(
+	canvas: HTMLCanvasElement,
+): Promise<void> {
+	const blob = new Promise<Blob>((resolve, reject) => {
+		canvas.toBlob((result) => {
+			if (result) resolve(result);
+			else reject(new Error('画像の書き出しに失敗しました'));
+		}, 'image/png');
+	});
+	await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
 }
