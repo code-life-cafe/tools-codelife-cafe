@@ -142,7 +142,7 @@ export function AnalysisOptions({
 						デザイン・レイアウト
 					</h4>
 
-					<div className="grid grid-cols-3 gap-3">
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 						<div className="space-y-1.5">
 							<Label htmlFor="scale-type" className="text-xs">
 								文字スケール
@@ -157,7 +157,7 @@ export function AnalysisOptions({
 								}
 								disabled={disabled}
 							>
-								<SelectTrigger id="scale-type" className="h-8 text-xs">
+								<SelectTrigger id="scale-type" className="h-8 w-full text-xs">
 									<SelectValue placeholder="選択" />
 								</SelectTrigger>
 								<SelectContent>
@@ -182,7 +182,10 @@ export function AnalysisOptions({
 								}
 								disabled={disabled}
 							>
-								<SelectTrigger id="rotation-type" className="h-8 text-xs">
+								<SelectTrigger
+									id="rotation-type"
+									className="h-8 w-full text-xs"
+								>
 									<SelectValue placeholder="選択" />
 								</SelectTrigger>
 								<SelectContent>
@@ -204,7 +207,7 @@ export function AnalysisOptions({
 								}
 								disabled={disabled}
 							>
-								<SelectTrigger id="palette-type" className="h-8 text-xs">
+								<SelectTrigger id="palette-type" className="h-8 w-full text-xs">
 									<SelectValue placeholder="選択" />
 								</SelectTrigger>
 								<SelectContent>

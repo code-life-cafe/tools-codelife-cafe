@@ -302,7 +302,11 @@ export function HashPage() {
 			/>
 
 			{/* 期待値照合 */}
-			<HashVerifier results={results} selectedAlgorithms={algorithms} />
+			<HashVerifier
+				results={results}
+				selectedAlgorithms={algorithms}
+				hasSource={inputMode === 'text' ? text !== '' : file !== null}
+			/>
 
 			{/* チェックサムリストで複数ファイルを一括照合。上の入力とは独立して計算する */}
 			<ChecksumListPanel />

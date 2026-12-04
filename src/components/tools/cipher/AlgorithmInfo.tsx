@@ -48,7 +48,7 @@ export function AlgorithmInfo({ algorithm }: AlgorithmInfoProps) {
 								isOpen ? 'rotate-180' : ''
 							}`}
 						/>
-						<span className="sr-only">Toggle info</span>
+						<span className="sr-only">アルゴリズムの説明を開閉</span>
 					</Button>
 				</CollapsibleTrigger>
 			</div>

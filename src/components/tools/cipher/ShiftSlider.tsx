@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Input } from '@/components/ui/input';
+import { ClampedNumberInput } from '@/components/common/ClampedNumberInput';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 
@@ -11,16 +11,6 @@ interface ShiftSliderProps {
 
 export function ShiftSlider({ shift, maxShift, onChange }: ShiftSliderProps) {
 	const shiftLabelId = useId();
-	const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-		let value = parseInt(e.target.value, 10);
-		if (Number.isNaN(value)) return;
-
-		// Clamp between 1 and maxShift
-		if (value < 1) value = 1;
-		if (value > maxShift) value = maxShift;
-
-		onChange(value);
-	};
 
 	return (
 		<div className="flex flex-col gap-3">
@@ -32,13 +22,12 @@ export function ShiftSlider({ shift, maxShift, onChange }: ShiftSliderProps) {
 				>
 					シフト数:
 				</Label>
-				<Input
+				<ClampedNumberInput
 					id="shift-input"
-					type="number"
 					min={1}
 					max={maxShift}
 					value={shift}
-					onChange={handleInputChange}
+					onValueChange={onChange}
 					className="w-16 h-8 text-center font-mono"
 				/>
 			</div>

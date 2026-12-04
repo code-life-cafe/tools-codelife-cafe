@@ -121,6 +121,11 @@ export function CipherPage() {
 		setNumberCharset('kana');
 	};
 
+	// かなが入力から消えると上限が45→25に下がる。保持値が上限を超えていても、
+	// 出力・対応表・スライダーは同じ有効値（上限以下）を使う（#801）
+	const maxShift = getMaxShift(input);
+	const effectiveShift = Math.min(caesarShift, maxShift);
+
 	const { output, notice } = useMemo((): {
 		output: string;
 		notice: string;
@@ -132,7 +137,7 @@ export function CipherPage() {
 				case 'caesar':
 					return {
 						output: caesarCipher(input, {
-							shift: caesarShift,
+							shift: effectiveShift,
 							direction: caesarDirection,
 						}).output,
 						notice: '',
@@ -178,7 +183,7 @@ export function CipherPage() {
 	}, [
 		input,
 		activeTab,
-		caesarShift,
+		effectiveShift,
 		caesarDirection,
 		morseDirection,
 		kanaGridDirection,
@@ -194,10 +199,10 @@ export function CipherPage() {
 		switch (activeTab) {
 			case 'caesar':
 				return {
-					caption: `シフト${caesarShift}で${
+					caption: `シフト${effectiveShift}で${
 						caesarDirection === 'encode' ? 'エンコード' : 'デコード'
 					}するときの対応です。左の文字が右の文字になります。シフト数は英字とかなのそれぞれの並びに適用するため、26以上のシフトでは英字が一周します。`,
-					groups: caesarMapping(caesarShift, caesarDirection),
+					groups: caesarMapping(effectiveShift, caesarDirection),
 				};
 			case 'rot13':
 				return {
@@ -222,7 +227,7 @@ export function CipherPage() {
 			default:
 				return null;
 		}
-	}, [activeTab, caesarShift, caesarDirection, numberCharset]);
+	}, [activeTab, effectiveShift, caesarDirection, numberCharset]);
 
 	useEffect(() => {
 		if (input.trim() && output && output !== 'エラーが発生しました') {
@@ -301,8 +306,8 @@ export function CipherPage() {
 								/>
 								<div className="flex-1 max-w-sm">
 									<ShiftSlider
-										shift={caesarShift}
-										maxShift={getMaxShift(input)}
+										shift={effectiveShift}
+										maxShift={maxShift}
 										onChange={setCaesarShift}
 									/>
 								</div>
@@ -316,6 +321,7 @@ export function CipherPage() {
 							<div className="flex bg-muted p-1 rounded-md w-fit">
 								<button
 									type="button"
+									aria-pressed={morseDirection === 'encode'}
 									className={`px-4 py-1.5 rounded-sm text-sm font-medium transition-colors ${morseDirection === 'encode' ? 'bg-background shadow-sm' : 'hover:bg-muted-foreground/10'}`}
 									onClick={() => setMorseDirection('encode')}
 								>
@@ -323,6 +329,7 @@ export function CipherPage() {
 								</button>
 								<button
 									type="button"
+									aria-pressed={morseDirection === 'decode'}
 									className={`px-4 py-1.5 rounded-sm text-sm font-medium transition-colors ${morseDirection === 'decode' ? 'bg-background shadow-sm' : 'hover:bg-muted-foreground/10'}`}
 									onClick={() => setMorseDirection('decode')}
 								>
@@ -387,7 +394,7 @@ export function CipherPage() {
 						<div className="mt-4">
 							<BruteForcePanel
 								input={input}
-								currentShift={caesarShift}
+								currentShift={effectiveShift}
 								onSelectShift={(shift) => {
 									setCaesarShift(shift);
 									setCaesarDirection('decode');

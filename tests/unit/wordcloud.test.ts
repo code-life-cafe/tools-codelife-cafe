@@ -274,3 +274,45 @@ describe('Word Cloud Core Logic', () => {
 		assert.ok(svg.includes('#ff0000'));
 	});
 });
+
+describe('丁寧語の助動詞をストップワードで除外する（#802）', () => {
+	const text =
+		'顧客満足度の向上が重要です。サービスを改善します。対応しました。確認でしょうか。ございます。改善しましょう。できません。';
+	it('ストップワードONでは です・ます・まし 等が残らない', async () => {
+		const tokens = await tokenize(text);
+		const words = buildFrequencies(tokens, {
+			analyzer: 'tiny-segmenter',
+			posFilter: [],
+			useBaseForm: true,
+			useStopwords: true,
+			customStopwords: [],
+			minCount: 1,
+			maxWords: 200,
+		}).map((f) => f.word);
+		for (const w of [
+			'です',
+			'ます',
+			'まし',
+			'でしょ',
+			'ござい',
+			'ましょ',
+			'ませ',
+		]) {
+			assert.ok(!words.includes(w), `${w} が残っている: ${words.join(',')}`);
+		}
+		assert.ok(words.includes('顧客'));
+	});
+	it('ストップワードOFFでは従来どおり残る', async () => {
+		const tokens = await tokenize(text);
+		const words = buildFrequencies(tokens, {
+			analyzer: 'tiny-segmenter',
+			posFilter: [],
+			useBaseForm: true,
+			useStopwords: false,
+			customStopwords: [],
+			minCount: 1,
+			maxWords: 200,
+		}).map((f) => f.word);
+		assert.ok(words.includes('ます'));
+	});
+});

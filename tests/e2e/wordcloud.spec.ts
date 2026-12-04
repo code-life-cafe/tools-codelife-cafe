@@ -217,4 +217,21 @@ test.describe('ワードクラウド生成 Tool', () => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await expect(page.getByLabel('解析対象テキスト')).toBeVisible();
 	});
+
+	test('幅360pxで横スクロールが出ない（#802）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width: 360, height: 740 });
+		await createToolPage('wordcloud').goto();
+		await expect(
+			page.getByRole('combobox', { name: '配色テーマ' }),
+		).toBeVisible();
+		const overflow = await page.evaluate(
+			() =>
+				document.documentElement.scrollWidth -
+				document.documentElement.clientWidth,
+		);
+		expect(overflow).toBeLessThanOrEqual(0);
+	});
 });

@@ -273,7 +273,9 @@ test.describe('Cipher Tool', () => {
 		await expect(page.getByText('0 文字')).toBeVisible();
 
 		// Algorithm Info
-		await page.getByRole('button', { name: 'Toggle info' }).click();
+		await page
+			.getByRole('button', { name: 'アルゴリズムの説明を開閉' })
+			.click();
 		await expect(page.getByText('ジュリアス・シーザー')).toBeVisible();
 	});
 
@@ -610,5 +612,88 @@ test.describe('Cipher Tool', () => {
 				}
 			});
 		}
+	});
+
+	test.describe('シフト数の手入力と上限（#801）', () => {
+		test('Backspaceで空にでき、続けて打った2桁の値がそのまま反映される', async ({
+			page,
+		}) => {
+			const shiftInput = page.getByRole('spinbutton', { name: 'シフト数:' });
+			const inputArea = page.getByPlaceholder(
+				/「こんにちは」や「Hello World」を入力.../,
+			);
+			const outputArea = page.getByPlaceholder('変換結果がここに表示されます');
+			await inputArea.fill('abc');
+			await shiftInput.click();
+			await shiftInput.press('End');
+			await shiftInput.press('Backspace');
+			await expect(shiftInput).toHaveValue('');
+			await shiftInput.pressSequentially('12');
+			await expect(shiftInput).toHaveValue('12');
+			await expect(outputArea).toHaveValue('mno');
+			await expect(
+				page.getByRole('slider', { name: 'シフト数:' }),
+			).toHaveAttribute('aria-valuenow', '12');
+		});
+
+		test('範囲外や空のままフォーカスを外すと範囲内の値に戻る', async ({
+			page,
+		}) => {
+			const shiftInput = page.getByRole('spinbutton', { name: 'シフト数:' });
+			await shiftInput.fill('99');
+			await shiftInput.blur();
+			await expect(shiftInput).toHaveValue('25');
+			await shiftInput.fill('');
+			await shiftInput.blur();
+			await expect(shiftInput).toHaveValue('25');
+			await shiftInput.fill('0');
+			await shiftInput.blur();
+			await expect(shiftInput).toHaveValue('1');
+		});
+
+		test('かなが消えて上限が25に下がると、出力・対応表・スライダーが同じ有効値を使う', async ({
+			page,
+		}) => {
+			const shiftInput = page.getByRole('spinbutton', { name: 'シフト数:' });
+			const slider = page.getByRole('slider', { name: 'シフト数:' });
+			const inputArea = page.getByPlaceholder(
+				/「こんにちは」や「Hello World」を入力.../,
+			);
+			const outputArea = page.getByPlaceholder('変換結果がここに表示されます');
+			await inputArea.fill('あいう');
+			await shiftInput.fill('40');
+			await expect(slider).toHaveAttribute('aria-valuenow', '40');
+
+			await inputArea.fill('ABC');
+			await expect(shiftInput).toHaveValue('25');
+			await expect(slider).toHaveAttribute('aria-valuemax', '25');
+			await expect(slider).toHaveAttribute('aria-valuenow', '25');
+			await expect(outputArea).toHaveValue('ZAB');
+			await expect(page.getByText(/シフト25でエンコード/)).toBeVisible();
+			// →キーで上限を超えた値から飛ばない
+			await slider.focus();
+			await slider.press('ArrowLeft');
+			await expect(shiftInput).toHaveValue('24');
+		});
+
+		test('向きの切替ボタンが選択状態を aria-pressed で伝える', async ({
+			page,
+		}) => {
+			const encode = page.getByRole('button', { name: 'エンコード（暗号化）' });
+			const decode = page.getByRole('button', { name: 'デコード（復号）' });
+			await expect(encode).toHaveAttribute('aria-pressed', 'true');
+			await expect(decode).toHaveAttribute('aria-pressed', 'false');
+			await decode.click();
+			await expect(decode).toHaveAttribute('aria-pressed', 'true');
+			await expect(encode).toHaveAttribute('aria-pressed', 'false');
+
+			await page.getByRole('tab', { name: 'モールス信号' }).click();
+			const morseDecode = page.getByRole('button', {
+				name: 'デコード（文字に戻す）',
+			});
+			await expect(morseDecode).toHaveAttribute('aria-pressed', 'false');
+			await morseDecode.click();
+			await expect(morseDecode).toHaveAttribute('aria-pressed', 'true');
+		});
 	});
 });
