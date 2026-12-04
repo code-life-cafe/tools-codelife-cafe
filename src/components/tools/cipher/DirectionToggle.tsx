@@ -11,6 +11,7 @@ export function DirectionToggle({ direction, onChange }: DirectionToggleProps) {
 		<div className="flex bg-muted p-1 rounded-md w-full sm:w-fit">
 			<button
 				type="button"
+				aria-pressed={direction === 'encode'}
 				className={`flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-colors ${direction === 'encode' ? 'bg-background shadow-sm' : 'hover:bg-muted-foreground/10 text-muted-foreground'}`}
 				onClick={() => onChange('encode')}
 			>
@@ -19,6 +20,7 @@ export function DirectionToggle({ direction, onChange }: DirectionToggleProps) {
 			</button>
 			<button
 				type="button"
+				aria-pressed={direction === 'decode'}
 				className={`flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-colors ${direction === 'decode' ? 'bg-background shadow-sm' : 'hover:bg-muted-foreground/10 text-muted-foreground'}`}
 				onClick={() => onChange('decode')}
 			>

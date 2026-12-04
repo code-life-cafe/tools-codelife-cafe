@@ -70,7 +70,9 @@ test.describe('Hash Generator Tool', () => {
 				await expect(verdict).toHaveText('不一致（SHA-256）');
 			} else {
 				await expect(result).not.toContainText(FIXTURE.sha256);
-				await expect(verdict).toContainText('計算結果を待っています');
+				await expect(verdict).toHaveText(
+					'テキストを入力するか、ファイルを選択すると照合します',
+				);
 			}
 
 			await page.getByRole('tab', { name: 'ファイル' }).click();
@@ -81,7 +83,9 @@ test.describe('Hash Generator Tool', () => {
 			await expect(verdict).toHaveText('一致（SHA-256）');
 			await page.getByRole('button', { name: '選択をクリア' }).click();
 			await expect(result).not.toContainText(FIXTURE.sha256);
-			await expect(verdict).toContainText('計算結果を待っています');
+			await expect(verdict).toHaveText(
+				'テキストを入力するか、ファイルを選択すると照合します',
+			);
 			await page.getByRole('tab', { name: 'テキスト' }).click();
 			await page.getByRole('tab', { name: 'ファイル' }).click();
 			await expect(
@@ -153,8 +157,8 @@ test.describe('Hash Generator Tool', () => {
 		await page.getByRole('button', { name: '選択をクリア' }).click();
 		await resumeHash(page);
 		await expect(page.getByTestId('hash-result-sha256')).toContainText('—');
-		await expect(page.getByTestId('hash-verify-result')).toContainText(
-			'計算結果を待っています',
+		await expect(page.getByTestId('hash-verify-result')).toHaveText(
+			'テキストを入力するか、ファイルを選択すると照合します',
 		);
 		await expect(page.getByRole('progressbar')).toHaveCount(0);
 	});
@@ -896,5 +900,29 @@ test.describe('Hash Generator Tool', () => {
 			// 警告はパスワード欄の説明として関連付ける
 			await expect(field).toHaveAccessibleDescription(/72/);
 		});
+	});
+
+	test('入力が空のとき、照合欄は「待っています」ではなく入力を促す（#803）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('hash').goto();
+		const result = page.getByTestId('hash-verify-result');
+		await page
+			.getByLabel(/期待値との照合/)
+			.fill('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+		await expect(result).toHaveText(
+			'テキストを入力するか、ファイルを選択すると照合します',
+		);
+		await page.getByPlaceholder(/ハッシュ値を計算するテキスト/).fill('abc');
+		await expect(result).toContainText('一致（SHA-256）');
+		await page.getByPlaceholder(/ハッシュ値を計算するテキスト/).fill('');
+		await expect(result).toHaveText(
+			'テキストを入力するか、ファイルを選択すると照合します',
+		);
+		await page.getByRole('tab', { name: 'ファイル' }).click();
+		await expect(result).toHaveText(
+			'テキストを入力するか、ファイルを選択すると照合します',
+		);
 	});
 });

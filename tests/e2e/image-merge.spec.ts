@@ -134,6 +134,26 @@ test.describe('画像連結・コンタクトシート', () => {
 		await expect.poll(async () => canvasSize(page)).toEqual([240, 80]);
 	});
 
+	test('グリッド列数をBackspaceで消して打ち直すと、打った値になる（#801）', async ({
+		page,
+	}) => {
+		await uploadAndWait(page, [RED, BLUE, RED]);
+		await page.getByRole('combobox', { name: '結合モード' }).click();
+		await page.getByRole('option', { name: 'グリッド' }).click();
+		const columns = page.getByRole('spinbutton', { name: 'グリッド列数' });
+		await columns.click();
+		await columns.press('End');
+		await columns.press('Backspace');
+		await expect(columns).toHaveValue('');
+		await columns.pressSequentially('3');
+		await expect(columns).toHaveValue('3');
+		// 統一幅120のセル3列1行 = 360x80
+		await expect.poll(async () => canvasSize(page)).toEqual([360, 80]);
+		await columns.fill('');
+		await columns.blur();
+		await expect(columns).toHaveValue('3');
+	});
+
 	test('並び替えが結果に反映される', async ({ page }) => {
 		await uploadAndWait(page, [RED, BLUE]);
 

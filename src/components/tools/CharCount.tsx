@@ -116,6 +116,7 @@ export default function CharCount() {
 	const [text, setText] = useState('');
 	const [secondarySnsOpen, setSecondarySnsOpen] = useState(false);
 	const secondarySnsContentRef = useRef<HTMLDivElement>(null);
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	const result = useMemo(() => countChars(text), [text]);
 	const services = useMemo(() => getServiceCounts(text), [text]);
@@ -190,7 +191,11 @@ export default function CharCount() {
 						<Button
 							variant="outline"
 							size="sm"
-							onClick={() => setText('')}
+							onClick={() => {
+								setText('');
+								// クリアするとボタンが無効になりフォーカスが失われるため、入力欄へ戻す（#803）
+								inputRef.current?.focus();
+							}}
 							disabled={!text}
 							aria-label="入力テキストをクリア"
 						>
@@ -200,6 +205,7 @@ export default function CharCount() {
 					</div>
 				</div>
 				<Textarea
+					ref={inputRef}
 					id="char-count-input"
 					value={text}
 					onChange={(e) => setText(e.target.value)}

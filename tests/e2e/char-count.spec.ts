@@ -274,4 +274,16 @@ test.describe('Character Counter', () => {
 			'検索結果表示の目安であり、仕様上の厳密な上限ではない',
 		);
 	});
+
+	test('クリア後にフォーカスが入力欄へ戻る（#803）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('char-count').goto();
+		const input = page.getByLabel('入力テキスト', { exact: true });
+		await input.fill('テスト');
+		await page.getByRole('button', { name: '入力テキストをクリア' }).click();
+		await expect(input).toHaveValue('');
+		await expect(input).toBeFocused();
+	});
 });

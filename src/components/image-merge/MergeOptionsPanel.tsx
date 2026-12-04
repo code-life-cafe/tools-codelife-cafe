@@ -1,6 +1,7 @@
 // MergeOptionsPanel — 結合モード / 列数 / 余白 / 背景色 / セルサイズ方針 / 揃え / 出力形式・品質の設定UI
 
 import { useId } from 'react';
+import { ClampedNumberInput } from '@/components/common/ClampedNumberInput';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -101,21 +102,13 @@ export function MergeOptionsPanel({
 						>
 							列数
 						</Label>
-						<Input
+						<ClampedNumberInput
 							id="grid-columns"
-							type="number"
 							min={1}
 							max={20}
 							value={options.columns}
 							disabled={disabled}
-							onChange={(e) =>
-								update({
-									columns: Math.max(
-										1,
-										Math.min(20, Number(e.target.value) || 1),
-									),
-								})
-							}
+							onValueChange={(columns) => update({ columns })}
 							aria-label="グリッド列数"
 							className="w-20 h-8"
 						/>

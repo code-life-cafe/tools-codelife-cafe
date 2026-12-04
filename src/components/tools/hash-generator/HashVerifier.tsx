@@ -17,17 +17,21 @@ type VerifyVerdict =
 	| { kind: 'invalid-line' }
 	| { kind: 'not-selected'; algorithm: HashAlgorithm; fileName: string | null }
 	| { kind: 'pending'; algorithm: HashAlgorithm; fileName: string | null }
+	| { kind: 'no-source'; algorithm: HashAlgorithm; fileName: string | null }
 	| { kind: 'match'; algorithm: HashAlgorithm; fileName: string | null }
 	| { kind: 'mismatch'; algorithm: HashAlgorithm; fileName: string | null };
 
 interface HashVerifierProps {
 	results: HashResults;
 	selectedAlgorithms: readonly HashAlgorithm[];
+	/** 計算元（テキスト、またはファイル）があるか。ないときは「待っています」ではなく入力を促す（#803） */
+	hasSource: boolean;
 }
 
 export function HashVerifier({
 	results,
 	selectedAlgorithms,
+	hasSource,
 }: HashVerifierProps) {
 	const [expected, setExpected] = useState('');
 
@@ -41,11 +45,15 @@ export function HashVerifier({
 			return { kind: 'not-selected', algorithm, fileName };
 		}
 		const computed = results[algorithm];
-		if (computed == null) return { kind: 'pending', algorithm, fileName };
+		if (computed == null) {
+			return hasSource
+				? { kind: 'pending', algorithm, fileName }
+				: { kind: 'no-source', algorithm, fileName };
+		}
 		return compareHash(computed, hash)
 			? { kind: 'match', algorithm, fileName }
 			: { kind: 'mismatch', algorithm, fileName };
-	}, [parsed, results, selectedAlgorithms]);
+	}, [parsed, results, selectedAlgorithms, hasSource]);
 
 	return (
 		<div className="rounded-lg border border-border p-4 space-y-3">
@@ -111,6 +119,11 @@ export function HashVerifier({
 				{verdict.kind === 'pending' && (
 					<span className="text-muted-foreground">
 						{HASH_ALGORITHM_LABELS[verdict.algorithm]} の計算結果を待っています…
+					</span>
+				)}
+				{verdict.kind === 'no-source' && (
+					<span className="text-muted-foreground">
+						テキストを入力するか、ファイルを選択すると照合します
 					</span>
 				)}
 				{verdict.kind === 'match' && (

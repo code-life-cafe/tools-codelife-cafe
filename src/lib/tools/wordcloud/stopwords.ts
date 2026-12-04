@@ -193,6 +193,19 @@ const HONORIFIC_GENERIC_TERMS = [
 ];
 
 // 数字・1文字ひらがな等の補強ストップワード
+// 丁寧語の助動詞。TinySegmenterは「します」を「し／ます」、「ました」を「まし／た」に分けるため、
+// 語幹側（まし・でし 等）も含めて除外する（#802）
+const POLITE_AUXILIARIES = [
+	'です',
+	'でし',
+	'でしょ',
+	'ます',
+	'まし',
+	'ませ',
+	'ましょ',
+	'ござい',
+];
+
 const SINGLE_CHAR_HIRAGANA = [
 	'あ',
 	'い',
@@ -253,5 +266,6 @@ export const DEFAULT_JA_STOPWORDS = new Set<string>([
 	...FORMAL_NOUNS,
 	...BUSINESS_FILLERS,
 	...HONORIFIC_GENERIC_TERMS,
+	...POLITE_AUXILIARIES,
 	...SINGLE_CHAR_HIRAGANA,
 ]);
