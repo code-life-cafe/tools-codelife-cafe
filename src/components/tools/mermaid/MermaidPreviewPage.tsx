@@ -7,6 +7,7 @@ import {
 	Expand,
 	Eye,
 	FileCode,
+	Loader2,
 	Maximize2,
 	Minimize2,
 	RotateCcw,
@@ -795,7 +796,9 @@ export function MermaidPreviewPage() {
 							<Eye className="size-3.5 text-primary" />
 							プレビュー
 							{isRendering && (
-								<span className="text-[10px] text-muted-foreground animate-pulse">
+								// 文字を点滅させると点滅中にコントラストがAAを下回るため、動きはアイコンだけに付ける
+								<span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+									<Loader2 className="size-3 animate-spin" aria-hidden="true" />
 									描画中...
 								</span>
 							)}

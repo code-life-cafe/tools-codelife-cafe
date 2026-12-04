@@ -30,6 +30,26 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await toolPage.expectSafetyBadge();
 	});
 
+	test('「描画中...」の文字は点滅させず、コントラストを保つ（#806 CI）', async ({
+		page,
+		createToolPage,
+		isMobile,
+	}) => {
+		// スマホ幅は編集タブ表示中にプレビュー枠が display:none で、アニメーションを観測できない
+		test.skip(isMobile, 'PC幅（プレビュー枠を並べて表示）で検証する');
+		await createToolPage('mermaid').goto();
+		await page.locator('textarea').fill('flowchart TD\n  A[開始] --> B[終了]');
+		const indicator = page.getByText('描画中...');
+		await expect(indicator).toBeAttached();
+		// 文字自体に opacity の点滅（animate-pulse）があると、点滅中にAA（4.5:1）を下回る
+		const textStyle = await indicator.evaluate((el) => ({
+			animations: el.getAnimations().length,
+			opacity: getComputedStyle(el).opacity,
+		}));
+		expect(textStyle).toEqual({ animations: 0, opacity: '1' });
+		await expect(indicator).toHaveCount(0, { timeout: 15_000 });
+	});
+
 	test('デフォルトコードでSVGダイアグラムが描画されること', async ({
 		page,
 		createToolPage,

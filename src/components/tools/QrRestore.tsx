@@ -102,6 +102,7 @@ export function QrRestore() {
 	const { trackRun } = useToolAnalytics('qr-restore');
 	const [state, setState] = useState<State>({ status: 'idle' });
 	const workerRef = useRef<Worker | null>(null);
+	const dropzoneRef = useRef<HTMLButtonElement>(null);
 
 	const stopWorker = useCallback(() => {
 		workerRef.current?.terminate();
@@ -184,13 +185,19 @@ export function QrRestore() {
 	const handleCancel = useCallback(() => {
 		stopWorker();
 		setState({ status: 'idle' });
+		// 押した「中止」ボタンは消えるため、フォーカスを画像選択エリアへ戻す
+		dropzoneRef.current?.focus();
 	}, [stopWorker]);
 
 	const running = state.status === 'running';
 
 	return (
 		<div className="space-y-6">
-			<ImageDropzone onFileAccepted={handleFile} disabled={running} />
+			<ImageDropzone
+				onFileAccepted={handleFile}
+				disabled={running}
+				buttonRef={dropzoneRef}
+			/>
 
 			<div aria-live="polite" className="space-y-4">
 				{state.status === 'running' && (
