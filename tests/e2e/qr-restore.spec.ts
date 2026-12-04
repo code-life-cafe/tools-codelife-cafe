@@ -190,6 +190,67 @@ test.describe('QRコード復元', () => {
 		await expect(page.getByTestId('qr-restore-progress')).toHaveCount(0);
 	});
 
+	test('処理中も画像選択エリアがフォーカスを保ち、無効を伝えてファイル選択を開かない（#805）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('qr-restore').goto();
+		const dropzone = page.getByRole('button', {
+			name: /画像をドラッグ＆ドロップ/,
+		});
+		await dropzone.focus();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'noise.png',
+			mimeType: 'image/png',
+			buffer: await toPng(noiseImage(1600, 1600)),
+		});
+		const progress = page.getByTestId('qr-restore-progress');
+		await expect(progress).toBeVisible({ timeout: 30_000 });
+		await expect(dropzone).toHaveAttribute('aria-disabled', 'true');
+		await expect(dropzone).toBeFocused();
+
+		// 処理中はクリック・Enterでファイル選択を開かない
+		const chooserOpened = page
+			.waitForEvent('filechooser', { timeout: 1_000 })
+			.then(
+				() => true,
+				() => false,
+			);
+		// aria-disabled の要素は Playwright の操作可能判定で待たされるため force で押す
+		await dropzone.click({ force: true });
+		await page.keyboard.press('Enter');
+		expect(await chooserOpened).toBe(false);
+		await expect(progress).toBeVisible();
+
+		await expect(page.getByTestId('qr-restore-failed')).toBeVisible({
+			timeout: 60_000,
+		});
+		await expect(dropzone).not.toHaveAttribute('aria-disabled');
+		await expect(dropzone).toBeFocused();
+	});
+
+	test('中止するとフォーカスが画像選択エリアへ戻る（#805）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('qr-restore').goto();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'noise.png',
+			mimeType: 'image/png',
+			buffer: await toPng(noiseImage(1600, 1600)),
+		});
+		const progress = page.getByTestId('qr-restore-progress');
+		const cancel = progress.getByRole('button', { name: '中止' });
+		await cancel.focus();
+		await page.keyboard.press('Enter');
+		await expect(progress).toHaveCount(0);
+		const dropzone = page.getByRole('button', {
+			name: /画像をドラッグ＆ドロップ/,
+		});
+		await expect(dropzone).toBeFocused();
+		await expect(dropzone).not.toHaveAttribute('aria-disabled');
+	});
+
 	test('QRコード読み取りで見つからなかったとき、復元ツールへ案内する', async ({
 		page,
 		createToolPage,

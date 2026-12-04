@@ -7,12 +7,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 type ImageDropzoneProps = {
 	onFileAccepted: (file: File) => void;
+	/**
+	 * 処理中などで受け付けない状態。ネイティブ disabled にするとフォーカスが body へ落ちるため、
+	 * aria-disabled で無効を伝え、フォーカスは保持したまま操作だけを無視する。
+	 */
 	disabled?: boolean;
+	/** 親がフォーカスを戻すための参照（例: 処理の中止後） */
+	buttonRef?: React.Ref<HTMLButtonElement>;
 };
 
 export function ImageDropzone({
 	onFileAccepted,
 	disabled,
+	buttonRef,
 }: ImageDropzoneProps) {
 	const [isDragOver, setIsDragOver] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -75,17 +82,21 @@ export function ImageDropzone({
 	return (
 		<div>
 			<button
+				ref={buttonRef}
 				type="button"
-				disabled={disabled}
+				aria-disabled={disabled || undefined}
 				onDragOver={handleDragOver}
 				onDragLeave={handleDragLeave}
 				onDrop={handleDrop}
-				onClick={() => fileInputRef.current?.click()}
+				onClick={() => {
+					if (disabled) return;
+					fileInputRef.current?.click();
+				}}
 				className={`
 					w-full relative flex flex-col items-center justify-center gap-4
 					rounded-xl border-2 border-dashed p-12 cursor-pointer
 					transition-all duration-200 bg-transparent
-					disabled:cursor-not-allowed disabled:opacity-50
+					aria-disabled:cursor-not-allowed aria-disabled:opacity-50
 					${
 						isDragOver
 							? 'border-primary bg-primary/5 scale-[1.01]'
