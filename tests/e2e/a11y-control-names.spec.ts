@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/base';
+import { findUnnamedControls } from './helpers/unnamed-controls';
 
 // 選択欄・スイッチ・色入力・数値入力に、スクリーンリーダーが読める名前があること（Issue #746）。
 // 名前のない部品は「コンボボックス」「スイッチ」とだけ読まれ、何の設定か分からない。
@@ -114,38 +115,34 @@ test.describe('Accessibility: 操作部品のアクセシブルな名前', () =>
 			await expect(
 				page.locator('astro-island[ssr][client="load"]'),
 			).toHaveCount(0);
-			const unnamed = await page.evaluate(() => {
-				const hasName = (el: Element): boolean => {
-					if (el.getAttribute('aria-label')?.trim()) return true;
-					const labelledby = el.getAttribute('aria-labelledby');
-					if (
-						labelledby
-							?.split(/\s+/)
-							.some((id) => document.getElementById(id)?.textContent?.trim())
-					)
-						return true;
-					const labels = (el as HTMLInputElement).labels;
-					if (labels && [...labels].some((l) => l.textContent?.trim()))
-						return true;
-					if (el.getAttribute('title')?.trim()) return true;
-					if (el.getAttribute('placeholder')?.trim()) return true;
-					return false;
-				};
-				const visible = (el: Element): boolean => {
-					const rect = el.getBoundingClientRect();
-					return rect.width > 0 && rect.height > 0;
-				};
-				return [
-					...document.querySelectorAll(
-						'main [role="combobox"], main [role="switch"], main input:not([type="hidden"]):not([type="file"]), main textarea',
-					),
-				]
-					.filter((el) => visible(el) && !hasName(el))
-					.map((el) => el.outerHTML.slice(0, 120));
-			});
+			const unnamed = await findUnnamedControls(page);
 			expect(unnamed, `/${slug}/ に名前のない部品があります`).toEqual([]);
 		}
 	});
+	// 検出ロジック自体の回帰（#808）。隠し部品の除外で、実際に名前のない部品を見逃さないこと
+	test('名前のない部品の検出: 支援技術から隠れた操作不能な部品だけを除外する', async ({
+		page,
+	}) => {
+		await page.setContent(`<!doctype html><html lang="ja"><body><main>
+			<label for="named">名前あり</label><input id="named" type="text">
+			<input id="unnamed-text" type="text">
+			<div role="combobox" id="unnamed-combobox" tabindex="0" style="width:40px;height:20px"></div>
+			<input id="radix-bubble" type="checkbox" aria-hidden="true" tabindex="-1" style="position:absolute;pointer-events:none;opacity:0;margin:0;width:16px;height:16px">
+			<input id="hidden-but-focusable" type="checkbox" aria-hidden="true">
+			<div aria-hidden="true"><input id="ancestor-hidden-focusable" type="text"></div>
+			<div aria-hidden="true"><input id="ancestor-hidden-unfocusable" type="text" tabindex="-1"></div>
+		</main></body></html>`);
+		const ids = (await findUnnamedControls(page)).map(
+			(html) => html.match(/id="([^"]+)"/)?.[1],
+		);
+		expect(ids).toEqual([
+			'unnamed-text',
+			'unnamed-combobox',
+			'hidden-but-focusable',
+			'ancestor-hidden-focusable',
+		]);
+	});
+
 	test('/wareki-converter/ は和暦→西暦に切り替えた後の部品も名前で取得できる（#747）', async ({
 		page,
 	}) => {
