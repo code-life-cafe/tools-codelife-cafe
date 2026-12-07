@@ -240,7 +240,17 @@ export function ImageMergePage() {
 		});
 	}, []);
 
+	// 最後の1枚の削除・すべてクリアで一覧が空になったら、フォーカスを画像の追加（ドロップゾーン）へ移す（#813）
+	const dropzoneRef = useRef<HTMLDivElement>(null);
+	const focusDropzoneRef = useRef(false);
+	useEffect(() => {
+		if (items.length > 0 || !focusDropzoneRef.current) return;
+		focusDropzoneRef.current = false;
+		dropzoneRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+	}, [items]);
+
 	const handleRemove = useCallback((id: string) => {
+		if (itemsRef.current.length === 1) focusDropzoneRef.current = true;
 		setItems((prev) => {
 			const target = prev.find((it) => it.id === id);
 			if (target) releaseItem(target);
@@ -250,6 +260,7 @@ export function ImageMergePage() {
 
 	const handleClear = useCallback(() => {
 		for (const it of itemsRef.current) releaseItem(it);
+		focusDropzoneRef.current = true;
 		setItems([]);
 		setFileError(null);
 		setError(null);
@@ -320,19 +331,21 @@ export function ImageMergePage() {
 
 	return (
 		<div className="space-y-6">
-			<FileDropzone
-				multiple
-				onFileSelect={() => {}}
-				onFilesSelect={(files) => void handleFilesSelect(files)}
-				onValidationError={setFileError}
-				accept={ACCEPT}
-				disabled={busy}
-				label="画像をドラッグ＆ドロップ"
-				description={`クリックして選択、または貼り付け（Ctrl+V）でも追加できます（最大${MAX_FILE_COUNT}枚）`}
-				privacyNote="画像はサーバーに送信されません。すべてブラウザ内で処理されます。"
-				inputAriaLabel="結合する画像を選択"
-				data-testid="image-merge-input"
-			/>
+			<div ref={dropzoneRef}>
+				<FileDropzone
+					multiple
+					onFileSelect={() => {}}
+					onFilesSelect={(files) => void handleFilesSelect(files)}
+					onValidationError={setFileError}
+					accept={ACCEPT}
+					disabled={busy}
+					label="画像をドラッグ＆ドロップ"
+					description={`クリックして選択、または貼り付け（Ctrl+V）でも追加できます（最大${MAX_FILE_COUNT}枚）`}
+					privacyNote="画像はサーバーに送信されません。すべてブラウザ内で処理されます。"
+					inputAriaLabel="結合する画像を選択"
+					data-testid="image-merge-input"
+				/>
+			</div>
 
 			{alertMessage && (
 				<div

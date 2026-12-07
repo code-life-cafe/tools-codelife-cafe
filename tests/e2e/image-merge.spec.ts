@@ -586,3 +586,68 @@ test.describe('大きい画像のプレビュー縮小（#738）', () => {
 		expect(buf.readUInt32BE(20)).toBe(3000);
 	});
 });
+
+test.describe('ボタン操作後のフォーカス（#813）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('image-merge').goto();
+	});
+
+	test('削除・端への移動・すべてクリアの後もフォーカスが操作の続きに残る', async ({
+		page,
+	}) => {
+		await uploadAndWait(page, [RED, BLUE, RED]);
+
+		// 2枚目を削除 → 同じ位置に来た次の画像（新しい2枚目）の削除ボタンへ
+		await page.getByRole('button', { name: '2枚目を削除' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByTestId('merge-image-list').locator('li'),
+		).toHaveCount(2);
+		await expect(
+			page.getByRole('button', { name: '2枚目を削除' }),
+		).toBeFocused();
+
+		// 末尾を削除 → 直前の画像の削除ボタンへ
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByTestId('merge-image-list').locator('li'),
+		).toHaveCount(1);
+		await expect(
+			page.getByRole('button', { name: '1枚目を削除' }),
+		).toBeFocused();
+
+		// 端への移動: 押したボタンが無効になったら反対向きのボタンへ
+		await fileInput(page).setInputFiles([BLUE]);
+		await expect(
+			page.getByTestId('merge-image-list').locator('li'),
+		).toHaveCount(2);
+		await page.getByRole('button', { name: '1枚目を後ろへ移動' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByRole('button', { name: '2枚目を後ろへ移動' }),
+		).toBeDisabled();
+		await expect(
+			page.getByRole('button', { name: '2枚目を前へ移動' }),
+		).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByRole('button', { name: '1枚目を後ろへ移動' }),
+		).toBeFocused();
+
+		// すべてクリア → 画像を追加するドロップゾーンへ
+		await page.getByRole('button', { name: 'すべてクリア' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(page.getByTestId('merge-image-list')).toHaveCount(0);
+		await expect(
+			page.getByRole('button', { name: /画像をドラッグ＆ドロップ/ }),
+		).toBeFocused();
+
+		// 最後の1枚の削除でもドロップゾーンへ
+		await uploadAndWait(page, [RED]);
+		await page.getByRole('button', { name: '1枚目を削除' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByRole('button', { name: /画像をドラッグ＆ドロップ/ }),
+		).toBeFocused();
+	});
+});

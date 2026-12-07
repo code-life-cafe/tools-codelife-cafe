@@ -157,10 +157,19 @@ export function ZipcodePage() {
 				<TabsTrigger value="single">単発検索</TabsTrigger>
 				<TabsTrigger value="bulk">一括変換</TabsTrigger>
 			</TabsList>
-			<TabsContent value="single">
+			{/* タブを行き来しても入力・結果を残すため、非表示のタブもアンマウントせず hidden にする（#815） */}
+			<TabsContent
+				value="single"
+				forceMount
+				className="data-[state=inactive]:hidden"
+			>
 				<SingleSearch onRun={trackRunDebounced} />
 			</TabsContent>
-			<TabsContent value="bulk">
+			<TabsContent
+				value="bulk"
+				forceMount
+				className="data-[state=inactive]:hidden"
+			>
 				<BulkConvertPanel onRun={trackRun} />
 			</TabsContent>
 

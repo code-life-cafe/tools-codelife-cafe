@@ -173,3 +173,39 @@ test.describe('郵便番号→住所変換', () => {
 		await expect(page.getByRole('tab', { name: '一括変換' })).toBeVisible();
 	});
 });
+
+test.describe('タブ切替で入力と結果を保つ（#815）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('zipcode').goto();
+	});
+
+	test('一括変換と単発検索を行き来しても入力・結果が残り、非表示のタブは隠れる', async ({
+		page,
+	}) => {
+		const single = page.getByRole('textbox', { name: '検索する郵便番号' });
+		await single.fill('1000001');
+		await expect(
+			page.getByText('東京都千代田区千代田', { exact: true }),
+		).toBeVisible();
+
+		await page.getByRole('tab', { name: '一括変換' }).click();
+		const bulk = page.getByRole('textbox', { name: '一括変換する郵便番号' });
+		// 非表示の単発検索は画面にも支援技術にも出ない
+		await expect(single).toBeHidden();
+		await bulk.fill('100-0001\n0600000');
+		await page.getByRole('button', { name: '住所に変換' }).click();
+		await expect(page.locator('table tbody tr')).toHaveCount(2);
+
+		await page.getByRole('tab', { name: '単発検索' }).click();
+		await expect(bulk).toBeHidden();
+		await expect(single).toHaveValue('1000001');
+		await expect(
+			page.getByText('東京都千代田区千代田', { exact: true }),
+		).toBeVisible();
+
+		await page.getByRole('tab', { name: '一括変換' }).click();
+		await expect(bulk).toHaveValue('100-0001\n0600000');
+		await expect(page.locator('table tbody tr')).toHaveCount(2);
+		await expect(page.getByRole('button', { name: /CSV/ })).toBeEnabled();
+	});
+});
