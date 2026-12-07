@@ -651,3 +651,105 @@ test.describe('ボタン操作後のフォーカス（#813）', () => {
 		).toBeFocused();
 	});
 });
+
+// #816: スマホのINP対策。フル解像度の結合は、押したボタンの処理中表示を描いた後に始め、
+// 書き出し後は結合用canvasの画素メモリをすぐ手放す（出力の中身は既存テストで検証）。
+test.describe('ダウンロード・コピーの応答（#816）', () => {
+	type MergeProbe = {
+		// 画面外のcanvasへの描画（= フル解像度の結合）の時点で、ダウンロード・コピーのボタンが無効だったか
+		drawsWhileBusy: boolean[];
+		offscreenSizes: () => number[][];
+	};
+
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await page.addInitScript(() => {
+			const canvases: HTMLCanvasElement[] = [];
+			const probe = {
+				drawsWhileBusy: [] as boolean[],
+				offscreenSizes: () =>
+					canvases
+						.filter((c) => !c.isConnected)
+						.map((c) => [c.width, c.height]),
+			};
+			(window as unknown as { __mergeProbe: typeof probe }).__mergeProbe =
+				probe;
+			const create = Document.prototype.createElement;
+			Document.prototype.createElement = function (
+				this: Document,
+				tag: string,
+				options?: ElementCreationOptions,
+			) {
+				const el = create.call(this, tag, options);
+				if (tag.toLowerCase() === 'canvas') {
+					canvases.push(el as HTMLCanvasElement);
+				}
+				return el;
+			} as typeof Document.prototype.createElement;
+			const draw = CanvasRenderingContext2D.prototype.drawImage;
+			CanvasRenderingContext2D.prototype.drawImage = function (
+				this: CanvasRenderingContext2D,
+				...args: unknown[]
+			) {
+				if (!this.canvas.isConnected) {
+					const buttons = [...document.querySelectorAll('button')].filter((b) =>
+						/結合画像を(ダウンロード|コピー)/.test(b.textContent ?? ''),
+					);
+					probe.drawsWhileBusy.push(
+						buttons.length === 2 && buttons.every((b) => b.disabled),
+					);
+				}
+				return (draw as (...a: unknown[]) => void).apply(this, args);
+			} as typeof CanvasRenderingContext2D.prototype.drawImage;
+		});
+		await createToolPage('image-merge').goto();
+	});
+
+	const drawsWhileBusy = (page: import('@playwright/test').Page) =>
+		page.evaluate(
+			() =>
+				(window as unknown as { __mergeProbe: MergeProbe }).__mergeProbe
+					.drawsWhileBusy,
+		);
+	const offscreenSizes = (page: import('@playwright/test').Page) =>
+		page.evaluate(() =>
+			(
+				window as unknown as { __mergeProbe: MergeProbe }
+			).__mergeProbe.offscreenSizes(),
+		);
+
+	test('ダウンロード: 処理中の表示の後に結合し、書き出し後に結合用canvasを解放する', async ({
+		page,
+	}) => {
+		await uploadAndWait(page, [RED, BLUE]);
+		await page.getByRole('combobox', { name: '出力形式' }).click();
+		await page.getByRole('option', { name: 'JPEG' }).click();
+		expect(await drawsWhileBusy(page)).toEqual([]);
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '結合画像をダウンロード' }).click();
+		const download = await downloadPromise;
+		expect(download.suggestedFilename()).toMatch(/\.jpg$/);
+
+		// 2枚とも、ボタンが処理中（無効）になってから描かれた
+		await expect.poll(() => drawsWhileBusy(page)).toEqual([true, true]);
+		await expect.poll(() => offscreenSizes(page)).toEqual([[0, 0]]);
+		await expect(
+			page.getByRole('button', { name: '結合画像をダウンロード' }),
+		).toBeEnabled();
+	});
+
+	test('コピー: 処理中の表示の後に結合し、書き出し後に結合用canvasを解放する', async ({
+		page,
+		context,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await uploadAndWait(page, [RED, BLUE]);
+		await page.bringToFront();
+		await page.getByRole('button', { name: '結合画像をコピー' }).click();
+		await expect(page.getByTestId('merge-copy-status')).toHaveText(
+			'結合画像をPNGでコピーしました（120×170px）。',
+		);
+		expect(await drawsWhileBusy(page)).toEqual([true, true]);
+		expect(await offscreenSizes(page)).toEqual([[0, 0]]);
+	});
+});

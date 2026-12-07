@@ -666,7 +666,8 @@ export function exportCanvas(
 		target = composite;
 	}
 
-	return new Promise((resolve, reject) => {
+	const ownedComposite = target === canvas ? null : target;
+	return new Promise<Blob>((resolve, reject) => {
 		target.toBlob(
 			(blob) => {
 				if (blob) {
@@ -678,6 +679,9 @@ export function exportCanvas(
 			mime,
 			quality,
 		);
+	}).finally(() => {
+		// JPEG用に作った白背景の合成canvasはここで手放す（#816）
+		if (ownedComposite) releaseCanvas(ownedComposite);
 	});
 }
 
@@ -691,18 +695,52 @@ export function canCopyImageToClipboard(): boolean {
 }
 
 /**
- * canvas をPNGとしてクリップボードへ書き込む（ブラウザ内のAPIだけを使い、送信しない）。
- * クリップボードが確実に受け付ける画像形式はPNGだけなので、出力形式の設定は使わない。
- * Safari はユーザー操作の中で ClipboardItem を作る必要があるため、Blob は Promise のまま渡す。
+ * 次の描画（押したボタンの処理中表示など）が画面に出るまで待つ（#816）。
+ * フル解像度の結合は数百msかかるため、操作への応答を描いてから始め、INPを悪化させない。
  */
-export async function copyCanvasAsPng(
-	canvas: HTMLCanvasElement,
-): Promise<void> {
-	const blob = new Promise<Blob>((resolve, reject) => {
-		canvas.toBlob((result) => {
-			if (result) resolve(result);
-			else reject(new Error('画像の書き出しに失敗しました'));
-		}, 'image/png');
+export function waitForNextPaint(): Promise<void> {
+	return new Promise((resolve) => {
+		requestAnimationFrame(() => setTimeout(resolve, 0));
 	});
-	await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+}
+
+/**
+ * 書き出しが終わったcanvasの画素メモリをすぐ手放す（#816）。
+ * フル解像度の結合canvasは数百MBになり、GC任せだと後の操作中に長いタスクとして回収される。
+ */
+export function releaseCanvas(canvas: HTMLCanvasElement): void {
+	canvas.width = 0;
+	canvas.height = 0;
+}
+
+/**
+ * render が返す canvas をPNGとしてクリップボードへ書き込む（ブラウザ内のAPIだけを使い、送信しない）。
+ * クリップボードが確実に受け付ける画像形式はPNGだけなので、出力形式の設定は使わない。
+ * Safari はユーザー操作の中で ClipboardItem を作る必要があるため、ClipboardItem は同期的に作り、
+ * 重い結合（render）と書き出しは次の描画の後に Blob の Promise の中で行う（#816）。
+ * 書き出し後は canvas の画素メモリを解放する。
+ */
+export async function copyRenderedPngToClipboard(
+	render: () => HTMLCanvasElement,
+): Promise<void> {
+	const blob = (async () => {
+		await waitForNextPaint();
+		const canvas = render();
+		try {
+			return await new Promise<Blob>((resolve, reject) => {
+				canvas.toBlob((result) => {
+					if (result) resolve(result);
+					else reject(new Error('画像の書き出しに失敗しました'));
+				}, 'image/png');
+			});
+		} finally {
+			releaseCanvas(canvas);
+		}
+	})();
+	try {
+		await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+	} finally {
+		// 書き込みが先に失敗しても、結合の失敗を未処理のまま残さない
+		await blob.catch(() => undefined);
+	}
 }

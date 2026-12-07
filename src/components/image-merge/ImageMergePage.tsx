@@ -17,7 +17,7 @@ import {
 	canCopyImageToClipboard,
 	computeLayout,
 	computePreviewScale,
-	copyCanvasAsPng,
+	copyRenderedPngToClipboard,
 	createPreviewBitmap,
 	DEFAULT_MERGE_OPTIONS,
 	drawMerged,
@@ -29,9 +29,11 @@ import {
 	MAX_FILE_COUNT,
 	type MergeOptions,
 	mergeImages,
+	releaseCanvas,
 	scaleLayout,
 	validateBatch,
 	validateImageFile,
+	waitForNextPaint,
 } from '@/lib/tools/image-merge';
 import { MergeOptionsPanel } from './MergeOptionsPanel';
 import { type MergeImageItem, SortableImageList } from './SortableImageList';
@@ -272,6 +274,8 @@ export function ImageMergePage() {
 		if (!canvas || items.length === 0) return;
 
 		await run(1, async () => {
+			// 処理中の表示を先に描き、フル解像度の結合はその後に行う（#816。スマホのINP対策）
+			await waitForNextPaint();
 			const sizes: ImageSize[] = items.map((it) => ({
 				width: it.width,
 				height: it.height,
@@ -282,8 +286,12 @@ export function ImageMergePage() {
 				layout,
 				options,
 			);
-			const blob = await exportCanvas(merged, options);
-			downloadBlob(blob, buildMergedFilename(options.output));
+			try {
+				const blob = await exportCanvas(merged, options);
+				downloadBlob(blob, buildMergedFilename(options.output));
+			} finally {
+				releaseCanvas(merged);
+			}
 		});
 	}, [items, options, run]);
 
@@ -304,12 +312,14 @@ export function ImageMergePage() {
 				height: it.height,
 			}));
 			const layout = computeLayout(sizes, options);
-			const merged = mergeImages(
-				items.map((it) => it.bitmap),
-				layout,
-				options,
+			// 結合は次の描画の後に回す（#816）。ClipboardItem はこの操作の中で同期的に作られる
+			await copyRenderedPngToClipboard(() =>
+				mergeImages(
+					items.map((it) => it.bitmap),
+					layout,
+					options,
+				),
 			);
-			await copyCanvasAsPng(merged);
 			setCopyNotice({
 				kind: 'success',
 				message: `結合画像をPNGでコピーしました（${layout.width}×${layout.height}px）。`,
