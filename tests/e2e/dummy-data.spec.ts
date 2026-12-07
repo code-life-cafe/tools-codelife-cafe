@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, test } from './fixtures/base';
 
 test.describe('Dummy Data Generator Tool', () => {
@@ -168,5 +169,76 @@ test.describe('Dummy Data Generator Tool', () => {
 		await expect
 			.poll(async () => previewContainer.textContent())
 			.not.toEqual(before);
+	});
+});
+
+test.describe('生成件数の入力と項目の並べ替え（#814）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('dummy-data').goto();
+	});
+
+	test('生成件数はBackspaceで空にでき、打った値がそのまま反映される', async ({
+		page,
+	}) => {
+		const count = page.getByLabel('生成件数 (1〜1000)');
+		await count.click();
+		await count.press('End');
+		await count.press('Backspace');
+		await count.press('Backspace');
+		await expect(count).toHaveValue('');
+		await expect(
+			page.getByText('生成件数は 1〜1000 件の範囲で指定してください。'),
+		).toBeVisible();
+		await expect(page.getByRole('button', { name: '保存' })).toBeDisabled();
+
+		await count.pressSequentially('25');
+		await expect(count).toHaveValue('25');
+		await expect(
+			page.getByText('生成件数は 1〜1000 件の範囲で指定してください。'),
+		).toHaveCount(0);
+
+		await page.getByRole('tab', { name: 'CSV' }).click();
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '保存' }).click();
+		const csv = fs.readFileSync(await (await downloadPromise).path(), 'utf8');
+		// 見出し1行＋25件
+		expect(csv.trimEnd().split('\n')).toHaveLength(26);
+	});
+
+	test('キーボードで項目を並べ替えると出力の列順に反映され、端ではフォーカスが反対のボタンへ移る', async ({
+		page,
+	}) => {
+		const preview = page.getByTestId('dummy-data-preview');
+		await page.getByRole('tab', { name: 'CSV' }).click();
+		await expect(preview).toContainText(
+			'氏名,フリガナ,メールアドレス,電話番号',
+		);
+
+		// 先頭の「氏名」は前へ移動できない
+		await expect(
+			page.getByRole('button', { name: '氏名を前へ移動' }),
+		).toBeDisabled();
+
+		const up = page.getByRole('button', { name: 'フリガナを前へ移動' });
+		await up.focus();
+		await page.keyboard.press('Enter');
+		// 先頭に着いたので「前へ」は無効になり、フォーカスは「後ろへ」へ移る
+		await expect(
+			page.getByRole('button', { name: 'フリガナを前へ移動' }),
+		).toBeDisabled();
+		await expect(
+			page.getByRole('button', { name: 'フリガナを後ろへ移動' }),
+		).toBeFocused();
+		await expect(preview).toContainText(
+			'フリガナ,氏名,メールアドレス,電話番号',
+		);
+
+		await page.keyboard.press('Enter');
+		await expect(preview).toContainText(
+			'氏名,フリガナ,メールアドレス,電話番号',
+		);
+		await expect(
+			page.getByRole('button', { name: 'フリガナを後ろへ移動' }),
+		).toBeFocused();
 	});
 });

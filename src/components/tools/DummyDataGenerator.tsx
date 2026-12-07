@@ -1,12 +1,14 @@
 import {
 	AlertTriangle,
+	ArrowDown,
+	ArrowUp,
 	Download,
 	GripVertical,
 	ListPlus,
 	Loader2,
 	RefreshCw,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -62,7 +64,9 @@ export default function DummyDataGenerator() {
 	const [selectedFields, setSelectedFields] = useState<Set<FieldType>>(
 		new Set(['name', 'kana', 'email', 'phone']),
 	);
-	const [count, setCount] = useState<number>(10);
+	// 入力途中（空など）を表示できるよう文字列で持つ。数値化すると空が「0」、続けて打つと「05」になる（#814）
+	const [countText, setCountText] = useState('10');
+	const count = countText.trim() === '' ? Number.NaN : Number(countText);
 	const [format, setFormat] = useState<ExportFormat>('json');
 	const formatTabsId = useId();
 
@@ -144,17 +148,53 @@ export default function DummyDataGenerator() {
 		e.dataTransfer.setData('fieldIndex', index.toString());
 	};
 
+	const moveField = (from: number, to: number) => {
+		setFields((prev) => {
+			if (to < 0 || to >= prev.length) return prev;
+			const next = [...prev];
+			const [moved] = next.splice(from, 1);
+			next.splice(to, 0, moved);
+			return next;
+		});
+	};
+
 	const handleDrop = (e: React.DragEvent, dropIndex: number) => {
 		e.preventDefault();
 		const dragIndex = parseInt(e.dataTransfer.getData('fieldIndex'), 10);
 		if (dragIndex === dropIndex || Number.isNaN(dragIndex)) return;
+		moveField(dragIndex, dropIndex);
+	};
 
-		setFields((prev) => {
-			const next = [...prev];
-			const [draggedItem] = next.splice(dragIndex, 1);
-			next.splice(dropIndex, 0, draggedItem);
-			return next;
-		});
+	// キーボードで並べ替えたとき、端に着いて押したボタンが無効になったら
+	// 反対向きのボタンへフォーカスを移す（フォーカスがbodyへ落ちないように。#814）
+	const fieldListRef = useRef<HTMLDivElement>(null);
+	const pendingFocusRef = useRef<{
+		id: FieldType;
+		dir: 'up' | 'down';
+	} | null>(null);
+	useEffect(() => {
+		const pending = pendingFocusRef.current;
+		if (!pending) return;
+		pendingFocusRef.current = null;
+		const index = fields.findIndex((f) => f.id === pending.id);
+		if (index === -1) return;
+		const atEdge =
+			pending.dir === 'up' ? index === 0 : index === fields.length - 1;
+		const dir = atEdge ? (pending.dir === 'up' ? 'down' : 'up') : pending.dir;
+		fieldListRef.current
+			?.querySelector<HTMLButtonElement>(
+				`[data-move="${dir}"][data-field="${pending.id}"]`,
+			)
+			?.focus();
+	}, [fields]);
+
+	const handleMoveClick = (
+		id: FieldType,
+		index: number,
+		dir: 'up' | 'down',
+	) => {
+		pendingFocusRef.current = { id, dir };
+		moveField(index, dir === 'up' ? index - 1 : index + 1);
 	};
 
 	const toggleField = (id: FieldType) => {
@@ -223,10 +263,13 @@ export default function DummyDataGenerator() {
 							</div>
 
 							<div className="text-xs text-muted-foreground mb-2">
-								ドラッグ&ドロップで並べ替えできます
+								ドラッグ&ドロップ、または矢印ボタンで並べ替えできます
 							</div>
 
-							<div className="flex flex-col gap-2 border rounded-md p-2 bg-muted/20">
+							<div
+								ref={fieldListRef}
+								className="flex flex-col gap-2 border rounded-md p-2 bg-muted/20"
+							>
 								{fields.map((f, i) => (
 									// biome-ignore lint/a11y/noStaticElementInteractions: drag-and-drop item
 									<div
@@ -251,6 +294,34 @@ export default function DummyDataGenerator() {
 										>
 											{f.label}
 										</Label>
+										<div className="flex flex-shrink-0 gap-1">
+											<Button
+												type="button"
+												variant="outline"
+												size="icon"
+												className="h-6 w-6"
+												disabled={i === 0}
+												onClick={() => handleMoveClick(f.id, i, 'up')}
+												aria-label={`${f.label}を前へ移動`}
+												data-move="up"
+												data-field={f.id}
+											>
+												<ArrowUp className="h-3 w-3" aria-hidden="true" />
+											</Button>
+											<Button
+												type="button"
+												variant="outline"
+												size="icon"
+												className="h-6 w-6"
+												disabled={i === fields.length - 1}
+												onClick={() => handleMoveClick(f.id, i, 'down')}
+												aria-label={`${f.label}を後ろへ移動`}
+												data-move="down"
+												data-field={f.id}
+											>
+												<ArrowDown className="h-3 w-3" aria-hidden="true" />
+											</Button>
+										</div>
 									</div>
 								))}
 							</div>
@@ -271,8 +342,8 @@ export default function DummyDataGenerator() {
 									type="number"
 									min={1}
 									max={1000}
-									value={count}
-									onChange={(e) => setCount(Number(e.target.value))}
+									value={countText}
+									onChange={(e) => setCountText(e.target.value)}
 									className={`rounded-xl ${validationError ? 'border-destructive focus-visible:ring-destructive' : ''}`}
 								/>
 							</div>
