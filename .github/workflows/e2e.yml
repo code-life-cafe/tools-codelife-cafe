@@ -20,7 +20,7 @@ jobs:
       matrix:
         shard: [1, 2]
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-jammy
+      image: mcr.microsoft.com/playwright:v1.65.2-jammy
     env:
       # Playwright の公式コンテナに同梱されているブラウザを明示的に参照する。
       # npm ci --ignore-scripts ではブラウザを再ダウンロードしないため、環境変数が
