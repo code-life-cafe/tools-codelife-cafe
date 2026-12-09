@@ -96,6 +96,9 @@ const jsonLdData = generateJsonLd(
 			<slot />
 		</section>
 
+		<!-- 関連ツール: 用が済んだ利用者にも見えるよう、操作エリアの直後に置く（Issue #755） -->
+		{!hideRelatedTools && <RelatedTools toolId={toolId} relatedSlugs={related} extraRelatedSlugs={extraRelatedSlugs} />}
+
 		<!-- 2. UseCases セクション -->
 		<UseCases useCases={useCases} />
 
@@ -104,8 +107,6 @@ const jsonLdData = generateJsonLd(
 
 		<!-- 5. FAQ セクション -->
 		<Faq faq={faq} />
-		<!-- 7. Related Tools セクション -->
-		{!hideRelatedTools && <RelatedTools toolId={toolId} relatedSlugs={related} extraRelatedSlugs={extraRelatedSlugs} />}
 	</div>
 
 	<script is:inline define:vars={{ toolId }}>
