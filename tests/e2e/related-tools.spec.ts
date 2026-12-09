@@ -120,4 +120,70 @@ test.describe('関連ツール 回遊カード', () => {
 			);
 		});
 	}
+
+	// Issue #755: 関連ツール欄は最下部ではなく、ツール操作エリアの直後に置く
+	const orderCases = [
+		{ tool: 'base64', heading: 'この作業の続きに' },
+		{ tool: 'char-count', heading: 'あわせて使いたいツール' },
+	];
+	for (const viewport of [
+		{ width: 375, height: 812 },
+		{ width: 1440, height: 900 },
+	]) {
+		for (const c of orderCases) {
+			test(`${c.tool}（${viewport.width}px）: 関連ツール欄が操作エリアの直後・活用シーンより前にある`, async ({
+				page,
+				createToolPage,
+			}) => {
+				await page.setViewportSize(viewport);
+				const toolPage = createToolPage(c.tool);
+				await toolPage.goto();
+
+				const related = section(page);
+				await expect(
+					related.getByRole('heading', { level: 2, name: c.heading }),
+				).toBeVisible();
+
+				const order = await page.evaluate(() => {
+					const toolArea = document.querySelector(
+						'section[aria-label="ツール操作エリア"]',
+					);
+					const relatedEl = document.getElementById('related-tools-section');
+					const useCases = document.querySelector(
+						'section[aria-labelledby="usecases-heading"]',
+					);
+					if (!toolArea || !relatedEl || !useCases) return null;
+					return {
+						// 操作エリアの次の兄弟要素が関連ツール欄であること
+						nextOfToolArea: toolArea.nextElementSibling?.id ?? null,
+						relatedBeforeUseCases: Boolean(
+							relatedEl.compareDocumentPosition(useCases) &
+								Node.DOCUMENT_POSITION_FOLLOWING,
+						),
+					};
+				});
+				expect(order).toEqual({
+					nextOfToolArea: 'related-tools-section',
+					relatedBeforeUseCases: true,
+				});
+
+				// 移動によって横はみ出しが出ないこと
+				expect(
+					await page.evaluate(
+						() => document.documentElement.scrollWidth <= window.innerWidth,
+					),
+				).toBe(true);
+			});
+		}
+	}
+
+	test('hideRelatedTools のページでは関連ツール欄を表示しない', async ({
+		page,
+	}) => {
+		await page.goto('/drip-coffee-guide/');
+		await expect(
+			page.locator('section[aria-label="ツール操作エリア"]'),
+		).toBeVisible();
+		await expect(page.locator('#related-tools-section')).toHaveCount(0);
+	});
 });
