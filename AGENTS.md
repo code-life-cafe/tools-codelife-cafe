@@ -130,7 +130,7 @@ Claude CodeはPR作成・レビュー依頼で担当を終えない。CI・レ�
 - Nodeは `.nvmrc`（`engines` は `>=22.23.4`）に合わせる。満たさない環境では `astro check` / `astro build` が起動しない。
 - `npm run test:unit` の `tests/unit/onnx-runtime-build.test.ts` は `dist/` が前提で、`npm run build` 前は失敗する。unitはbuild後に実行する。
 - `npm run lint` はexit code 0でも警告が出る場合がある。既存の `tests/e2e/webmcp.spec.ts` の non-null assertion 警告は、今回作業と無関係ならその旨を報告すること。
-- TypeScript単体確認は、現状 `tsconfig.json` の `baseUrl` 非推奨で止まる場合があるため、差分確認では `npx tsc --noEmit --pretty false --ignoreDeprecations 6.0` を使う。
+- TypeScript単体確認は、`npm run build`（または `npx astro sync`）で型を生成してから `npx tsc --noEmit --pretty false` を使う（#818で `tsconfig.json` の `baseUrl` を外したため、`--ignoreDeprecations` は不要）。
 - `npx astro check` / `npm run build` が `astro sync` の `require is not defined`（`node_modules/picomatch/index.js`）で失敗する場合がある。これはコンポーネント確認前の環境/依存解決段階の失敗として、差分由来か切り分けて報告すること。
 
 ## 6. Makerの手順（Claude Code）

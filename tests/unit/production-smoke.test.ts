@@ -8,6 +8,9 @@ import { test } from 'node:test';
 import {
 	assertAllowedBaseUrl,
 	checkHttp,
+	evaluatePageCheck,
+	relevantConsoleErrors,
+	SMOKE_PAGES,
 	summarize,
 	waitForBuildInfo,
 } from '../../scripts/lib/production-smoke.mjs';
@@ -288,4 +291,109 @@ test('HTTP確認は一時的な失敗を再試行し、200が戻れば成功・�
 	});
 	assert.equal(ng.ok, false);
 	assert.equal(ng.attempts, 3);
+});
+
+test('主要ページの一覧は空でなく、すべて「/」で始まり「/」で終わる重複のないパス', () => {
+	assert.ok(SMOKE_PAGES.length >= 5);
+	assert.equal(new Set(SMOKE_PAGES).size, SMOKE_PAGES.length);
+	for (const p of SMOKE_PAGES) {
+		assert.match(p, /^\/([a-z0-9-]+\/)?$/);
+	}
+});
+
+test('コンソールエラーは同一オリジンと発生元不明だけ数え、遮断した計測リクエストと他オリジンは除く', () => {
+	const errors = relevantConsoleErrors(
+		BASE,
+		[
+			{ text: 'own', url: `${BASE}/_astro/app.js` },
+			{ text: 'unknown', url: '' },
+			{ text: 'blocked', url: `${BASE}/api/event` },
+			{ text: 'third', url: 'https://static.cloudflareinsights.com/beacon.js' },
+		],
+		[`${BASE}/api/event`],
+	);
+	assert.deepEqual(
+		errors.map((e: { text: string }) => e.text),
+		['own', 'unknown'],
+	);
+});
+
+test('ページ確認は HTTP 200・ハイドレーション完了・エラー0件のときだけ成功', () => {
+	const base = { path: '/x/', status: 200, hydrated: true };
+	assert.equal(evaluatePageCheck(base).ok, true);
+	const cases = [
+		{ ...base, status: 500 },
+		{ ...base, status: null },
+		{ ...base, hydrated: false },
+		{ ...base, pageErrors: ['TypeError'] },
+		{ ...base, consoleErrors: [{ text: 'e', url: '' }] },
+		{ ...base, error: 'timeout' },
+	];
+	for (const c of cases) {
+		const r = evaluatePageCheck(c);
+		assert.equal(r.ok, false, JSON.stringify(c));
+		assert.ok(r.problems.length > 0);
+	}
+});
+
+test('summarize は主要ページの件数と失敗したページの理由を書き、未実行を成功と書かない', () => {
+	const common = {
+		baseUrl: BASE,
+		expectedSha: SHA,
+		runId: '9',
+		runAttempt: '1',
+		http: { status: 200 },
+		buildInfo: { matched: { sha: SHA }, history: [1] },
+		operation: { ok: true },
+	};
+	const ng = summarize({
+		...common,
+		ok: false,
+		pages: {
+			ok: false,
+			results: [
+				evaluatePageCheck({ path: '/a/', status: 200, hydrated: true }),
+				evaluatePageCheck({ path: '/b/', status: 404, hydrated: false }),
+			],
+		},
+	});
+	assert.match(ng, /主要ページ: 失敗\(1\/2件\)/);
+	assert.match(ng, /\/b\/: HTTP 404/);
+	assert.doesNotMatch(ng, /\/a\/:/);
+	const notRun = summarize({ ...common, ok: false, pages: null });
+	assert.match(notRun, /主要ページ: 未実行/);
+});
+
+test('summarize は主要ページの成功件数と、例外で確認できなかった場合を書き分ける', () => {
+	const common = {
+		baseUrl: BASE,
+		expectedSha: SHA,
+		runId: '9',
+		runAttempt: '1',
+		http: { status: 200 },
+		buildInfo: { matched: { sha: SHA }, history: [1] },
+		operation: { ok: true },
+	};
+	const ok = summarize({
+		...common,
+		ok: true,
+		pages: {
+			ok: true,
+			results: [
+				evaluatePageCheck({ path: '/a/', status: 200, hydrated: true }),
+			],
+		},
+	});
+	assert.match(ok, /主要ページ: 成功\(1\/1件\)/);
+	const err = summarize({
+		...common,
+		ok: false,
+		pages: { ok: false, error: 'launch失敗', results: [] },
+	});
+	assert.match(err, /主要ページ: 失敗: launch失敗/);
+});
+
+test('URLとして解釈できない発生元のコンソールエラーは数える（見逃さない側に倒す）', () => {
+	const errors = relevantConsoleErrors(BASE, [{ text: 'x', url: 'not a url' }]);
+	assert.equal(errors.length, 1);
 });

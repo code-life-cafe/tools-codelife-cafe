@@ -135,6 +135,69 @@ export async function waitForBuildInfo({
 	return { ok: false, matched: null, history };
 }
 
+// 公開後に表示を確かめる主要ツール（固定）。ユーザー入力は使わず、ページを開くだけ。
+// 本番だけで起きる不具合（配信・CSP・アセット欠落・ハイドレーション失敗）の検知が目的。
+export const SMOKE_PAGES = [
+	'/',
+	'/json-formatter/',
+	'/char-count/',
+	'/qr-generator/',
+	'/image-compress/',
+	'/zipcode/',
+	'/password-generator/',
+	'/text-diff/',
+];
+
+// コンソールエラーのうち、本番確認で失敗として数えるものだけを返す。
+// 同一オリジン（または発生元URL不明）のエラーを数え、smokeが自分で遮断した計測リクエストの失敗は除く。
+export function relevantConsoleErrors(baseUrl, messages, blockedUrls = []) {
+	const origin = new URL(baseUrl).origin;
+	const blocked = new Set(blockedUrls);
+	return messages.filter((m) => {
+		if (m.url && blocked.has(m.url)) return false;
+		if (!m.url) return true;
+		try {
+			return new URL(m.url).origin === origin;
+		} catch {
+			return true;
+		}
+	});
+}
+
+// 1ページの確認結果。HTTP 200・client:loadのハイドレーション完了・ページエラー0件・
+// 数えるべきコンソールエラー0件をすべて満たしたときだけ成功にする。
+/**
+ * @param {{ path: string, status: number | null, hydrated: boolean,
+ *   pageErrors?: string[], consoleErrors?: { text: string, url: string }[],
+ *   error?: string | null }} input
+ */
+export function evaluatePageCheck({
+	path,
+	status,
+	hydrated,
+	pageErrors = [],
+	consoleErrors = [],
+	error = null,
+}) {
+	const problems = [];
+	if (error) problems.push(`確認できない: ${error}`);
+	if (status !== 200) problems.push(`HTTP ${status ?? '応答なし'}`);
+	if (hydrated !== true) problems.push('ハイドレーションが完了しない');
+	if (pageErrors.length > 0)
+		problems.push(`ページエラー${pageErrors.length}件`);
+	if (consoleErrors.length > 0)
+		problems.push(`コンソールエラー${consoleErrors.length}件`);
+	return {
+		path,
+		ok: problems.length === 0,
+		status: status ?? null,
+		hydrated: hydrated === true,
+		pageErrors,
+		consoleErrors,
+		problems,
+	};
+}
+
 export function summarize(result) {
 	const lines = [
 		`### 公開後smoke: ${result.ok ? '成功' : '失敗'}`,
@@ -144,6 +207,18 @@ export function summarize(result) {
 		`- HTTP(/): ${result.http?.status ?? '未実行'}`,
 		`- 公開SHA(build-info): ${result.buildInfo?.matched?.sha ?? '不一致/未取得'}(試行${result.buildInfo?.history?.length ?? 0}回)`,
 		`- 操作(wordcloud): ${result.operation ? (result.operation.ok ? '成功' : `失敗: ${result.operation.error}`) : '未実行'}`,
+		`- 主要ページ: ${pagesLine(result.pages)}`,
 	];
+	for (const p of result.pages?.results ?? []) {
+		if (!p.ok) lines.push(`  - ${p.path}: ${p.problems.join(' / ')}`);
+	}
 	return `${lines.join('\n')}\n`;
+}
+
+function pagesLine(pages) {
+	if (!pages) return '未実行';
+	if (pages.error) return `失敗: ${pages.error}`;
+	const results = pages.results ?? [];
+	const okCount = results.filter((p) => p.ok).length;
+	return `${pages.ok ? '成功' : '失敗'}(${okCount}/${results.length}件)`;
 }
