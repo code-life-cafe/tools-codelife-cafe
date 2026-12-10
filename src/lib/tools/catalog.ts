@@ -156,6 +156,34 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'json-diff',
+		title: 'JSON diff（構造比較）',
+		description:
+			'2つのJSONを構造で比較し、追加・削除・変更をJSONパス付きで表示。キー順の違いは無視。',
+		href: '/json-diff/',
+		icon: 'FileDiff',
+		categories: ['開発ツール'],
+		categoryColor: 'border-l-chart-1',
+		keywords: [
+			'JSON',
+			'diff',
+			'差分',
+			'比較',
+			'JSON比較',
+			'JSON差分',
+			'compare',
+		],
+		related: ['json-formatter', 'text-diff', 'yaml-json-toml'],
+		llmsFull: {
+			useCase:
+				'2つのJSONをキー・値・配列要素の単位で構造比較し、追加・削除・変更を一覧表示',
+			inputs: '変更前のJSON文字列、変更後のJSON文字列（各100万文字まで）',
+			outputs:
+				'差分の一覧（JSONパス、種類: 追加/削除/変更、変更前後の値と型）と件数',
+			options: '配列の並び順の違いを無視する',
+		},
+	},
+	{
 		id: 'jwt-decoder',
 		title: 'JWTデコーダー',
 		description:

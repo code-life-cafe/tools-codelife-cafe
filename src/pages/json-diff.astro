@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import JsonDiff from '../components/tools/JsonDiff.tsx';
+
+const toolEntry = await getEntry('tools', 'json-diff');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: json-diff');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <JsonDiff client:load />
+</ToolLayout>
