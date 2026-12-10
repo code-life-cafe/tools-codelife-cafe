@@ -76,6 +76,62 @@ async function uploadAndWait(
 	await expect.poll(async () => (await canvasSize(page))[0]).toBeGreaterThan(0);
 }
 
+async function selectFit(page: import('@playwright/test').Page, name: string) {
+	await page.getByRole('combobox', { name: 'セルサイズ方針' }).click();
+	await page.getByRole('option', { name }).click();
+}
+
+// 左半分と右半分を塗り分けたPNGをブラウザで作る（切り抜き位置の検証用。同じ色なら単色）
+async function makeTwoTonePng(
+	page: import('@playwright/test').Page,
+	size: { width: number; height: number; left: string; right: string },
+): Promise<Buffer> {
+	const base64 = await page.evaluate(async ({ width, height, left, right }) => {
+		const canvas = new OffscreenCanvas(width, height);
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error('2d context unavailable');
+		ctx.fillStyle = left;
+		ctx.fillRect(0, 0, width / 2, height);
+		ctx.fillStyle = right;
+		ctx.fillRect(width / 2, 0, width / 2, height);
+		const blob = await canvas.convertToBlob({ type: 'image/png' });
+		const bytes = new Uint8Array(await blob.arrayBuffer());
+		let binary = '';
+		for (let i = 0; i < bytes.length; i += 0x8000) {
+			binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+		}
+		return btoa(binary);
+	}, size);
+	return Buffer.from(base64, 'base64');
+}
+
+// ダウンロードしたPNGをブラウザでデコードし、指定座標の画素 [r, g, b, a] を読む
+async function pngPixels(
+	page: import('@playwright/test').Page,
+	png: Buffer,
+	points: [number, number][],
+): Promise<number[][]> {
+	return page.evaluate(
+		async ({ base64, points }) => {
+			const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+			const bitmap = await createImageBitmap(
+				new Blob([bytes], { type: 'image/png' }),
+			);
+			const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+			const ctx = canvas.getContext('2d');
+			if (!ctx) throw new Error('2d context unavailable');
+			ctx.drawImage(bitmap, 0, 0);
+			return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+		},
+		{ base64: png.toString('base64'), points },
+	);
+}
+
+const RED_PX = [255, 0, 0, 255];
+const BLUE_PX = [0, 0, 255, 255];
+const GREEN_PX = [0, 255, 0, 255];
+const WHITE_PX = [255, 255, 255, 255];
+
 test.describe('画像連結・コンタクトシート', () => {
 	test.beforeEach(async ({ createToolPage }) => {
 		const toolPage = createToolPage('image-merge');
@@ -125,13 +181,189 @@ test.describe('画像連結・コンタクトシート', () => {
 		await page.getByRole('option', { name: '横に連結' }).click();
 		await expect.poll(async () => canvasSize(page)).toEqual([227, 80]);
 
-		// グリッド（列数2）: 統一幅120のセル2列1行 = 240x80
+		// グリッド（列数2）: 統一幅120のセル2列1行。行の高さは、幅120へ拡大した青（120x90）に合わせる = 240x90
+		// （#855 で 240x80 から変更。以前は青を 120x80 に縦へつぶして描いていた）
 		await page.getByRole('combobox', { name: '結合モード' }).click();
 		await page.getByRole('option', { name: 'グリッド' }).click();
 		await expect(
 			page.getByRole('spinbutton', { name: 'グリッド列数' }),
 		).toHaveValue('2');
-		await expect.poll(async () => canvasSize(page)).toEqual([240, 80]);
+		await expect.poll(async () => canvasSize(page)).toEqual([240, 90]);
+		// 赤（120x80）は行の中央（y=5〜84）に置かれ、上下5pxは背景。青は行いっぱい
+		await expect
+			.poll(async () => getCanvasPixel(page, 'merge-preview-canvas', 60, 2))
+			.toEqual(WHITE_PX);
+		expect(await getCanvasPixel(page, 'merge-preview-canvas', 60, 45)).toEqual(
+			RED_PX,
+		);
+		expect(await getCanvasPixel(page, 'merge-preview-canvas', 180, 2)).toEqual(
+			BLUE_PX,
+		);
+		expect(await getCanvasPixel(page, 'merge-preview-canvas', 180, 88)).toEqual(
+			BLUE_PX,
+		);
+	});
+
+	test('小さい画像にそろえる: 縦は最小幅・横は最小高さへ縮小し、ダウンロードも同じ大きさ（#855）', async ({
+		page,
+	}) => {
+		await uploadAndWait(page, [RED, BLUE]);
+		await selectFit(page, '小さい画像にそろえる（縮小）');
+
+		// 縦: 赤120x80 → 80x53、青80x60はそのまま = 80x113
+		await expect.poll(async () => canvasSize(page)).toEqual([80, 113]);
+		await expect(page.getByText('出力サイズ: 80×113px')).toBeVisible();
+		expect(await getCanvasPixel(page, 'merge-preview-canvas', 40, 20)).toEqual(
+			RED_PX,
+		);
+		expect(await getCanvasPixel(page, 'merge-preview-canvas', 40, 80)).toEqual(
+			BLUE_PX,
+		);
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '結合画像をダウンロード' }).click();
+		const buf = fs.readFileSync(await (await downloadPromise).path());
+		expect(buf.readUInt32BE(16)).toBe(80);
+		expect(buf.readUInt32BE(20)).toBe(113);
+
+		// 横: 赤120x80 → 90x60、青80x60はそのまま = 170x60
+		await page.getByRole('combobox', { name: '結合モード' }).click();
+		await page.getByRole('option', { name: '横に連結' }).click();
+		await expect.poll(async () => canvasSize(page)).toEqual([170, 60]);
+
+		// グリッド（列数2）: 列幅80、行の高さは青の60 = 160x60
+		await page.getByRole('combobox', { name: '結合モード' }).click();
+		await page.getByRole('option', { name: 'グリッド' }).click();
+		await expect.poll(async () => canvasSize(page)).toEqual([160, 60]);
+	});
+
+	test('切り抜いてそろえる: 全画像が同じ大きさになり、切り抜く位置は揃えに従う。ダウンロードも同じ（#855）', async ({
+		page,
+	}) => {
+		// 左が赤・右が青の 200x100 と、緑の 100x100。セルは最小幅×最小高さ = 100x100
+		const twoTone = await makeTwoTonePng(page, {
+			width: 200,
+			height: 100,
+			left: '#ff0000',
+			right: '#0000ff',
+		});
+		const green = await makeTwoTonePng(page, {
+			width: 100,
+			height: 100,
+			left: '#00ff00',
+			right: '#00ff00',
+		});
+		await fileInput(page).setInputFiles([
+			{ name: 'two-tone.png', mimeType: 'image/png', buffer: twoTone },
+			{ name: 'green.png', mimeType: 'image/png', buffer: green },
+		]);
+		// 既定（大きい画像にそろえる）: 幅200にそろえ、緑は 200x200 に拡大 = 200x300
+		await expect(page.getByText('出力サイズ: 200×300px')).toBeVisible();
+
+		await selectFit(page, '切り抜いてそろえる（余白なし）');
+		await expect.poll(async () => canvasSize(page)).toEqual([100, 200]);
+		await expect(page.getByText('出力サイズ: 100×200px')).toBeVisible();
+
+		const pixels = async () => [
+			await getCanvasPixel(page, 'merge-preview-canvas', 25, 50),
+			await getCanvasPixel(page, 'merge-preview-canvas', 75, 50),
+			await getCanvasPixel(page, 'merge-preview-canvas', 50, 150),
+		];
+		// 中央ぞろえ（既定）: 中央の100pxを残すので、左が赤・右が青。2枚目は緑のまま
+		await expect.poll(pixels).toEqual([RED_PX, BLUE_PX, GREEN_PX]);
+
+		// 先頭ぞろえ: 左側（赤）だけが残る
+		await page.getByRole('combobox', { name: '揃え' }).click();
+		await page.getByRole('option', { name: '先頭ぞろえ' }).click();
+		await expect.poll(pixels).toEqual([RED_PX, RED_PX, GREEN_PX]);
+
+		// 末尾ぞろえ: 右側（青）だけが残る
+		await page.getByRole('combobox', { name: '揃え' }).click();
+		await page.getByRole('option', { name: '末尾ぞろえ' }).click();
+		await expect.poll(pixels).toEqual([BLUE_PX, BLUE_PX, GREEN_PX]);
+
+		// ダウンロードした画像も、プレビューと同じ大きさ・同じ切り抜き
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '結合画像をダウンロード' }).click();
+		const buf = fs.readFileSync(await (await downloadPromise).path());
+		expect(buf.readUInt32BE(16)).toBe(100);
+		expect(buf.readUInt32BE(20)).toBe(200);
+		expect(
+			await pngPixels(page, buf, [
+				[25, 50],
+				[75, 50],
+				[50, 150],
+			]),
+		).toEqual([BLUE_PX, BLUE_PX, GREEN_PX]);
+
+		// 横・グリッドでも同じ大きさのセルが余白なく並ぶ
+		await page.getByRole('combobox', { name: '結合モード' }).click();
+		await page.getByRole('option', { name: '横に連結' }).click();
+		await expect.poll(async () => canvasSize(page)).toEqual([200, 100]);
+	});
+
+	test('切り抜いてそろえる: 大きい画像（縮小版から描くプレビュー）でも切り抜き位置がずれない（#855）', async ({
+		page,
+	}) => {
+		// 3000x2000（600万画素）はプレビュー用の縮小版から描かれる。セルは 1000x1000
+		const large = await makeTwoTonePng(page, {
+			width: 3000,
+			height: 2000,
+			left: '#ff0000',
+			right: '#0000ff',
+		});
+		const green = await makeTwoTonePng(page, {
+			width: 1000,
+			height: 1000,
+			left: '#00ff00',
+			right: '#00ff00',
+		});
+		await fileInput(page).setInputFiles([
+			{ name: 'large.png', mimeType: 'image/png', buffer: large },
+			{ name: 'green.png', mimeType: 'image/png', buffer: green },
+		]);
+		await expect(page.getByText(/出力サイズ: \d+×\d+px/)).toBeVisible();
+		await selectFit(page, '切り抜いてそろえる（余白なし）');
+		await expect(page.getByText('出力サイズ: 1000×2000px')).toBeVisible();
+		await expect.poll(async () => canvasSize(page)).toEqual([1000, 2000]);
+
+		// 3000x2000 を 0.5倍（1500x1000）にして中央の1000pxを残す: 左半分が赤・右半分が青
+		await expect
+			.poll(async () => [
+				await getCanvasPixel(page, 'merge-preview-canvas', 250, 500),
+				await getCanvasPixel(page, 'merge-preview-canvas', 750, 500),
+				await getCanvasPixel(page, 'merge-preview-canvas', 500, 1500),
+			])
+			.toEqual([RED_PX, BLUE_PX, GREEN_PX]);
+
+		// 末尾ぞろえ: 右側の1000px（元画像の x=1000〜3000）を残す。色の境目は x=250 へ動く
+		// （中央ぞろえでは x=400 は赤だった）
+		await page.getByRole('combobox', { name: '揃え' }).click();
+		await page.getByRole('option', { name: '末尾ぞろえ' }).click();
+		await expect
+			.poll(async () => [
+				await getCanvasPixel(page, 'merge-preview-canvas', 100, 500),
+				await getCanvasPixel(page, 'merge-preview-canvas', 400, 500),
+				await getCanvasPixel(page, 'merge-preview-canvas', 900, 500),
+			])
+			.toEqual([RED_PX, BLUE_PX, BLUE_PX]);
+	});
+
+	test('375px でもセルサイズ方針の選択欄が横にはみ出さない（#855）', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 375, height: 667 });
+		await selectFit(page, '切り抜いてそろえる（余白なし）');
+		const trigger = page.getByRole('combobox', { name: 'セルサイズ方針' });
+		await expect(trigger).toContainText('切り抜いてそろえる');
+		const box = await trigger.boundingBox();
+		expect(box).not.toBeNull();
+		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= window.innerWidth,
+			),
+		).toBe(true);
 	});
 
 	test('グリッド列数をBackspaceで消して打ち直すと、打った値になる（#801）', async ({
@@ -147,8 +379,9 @@ test.describe('画像連結・コンタクトシート', () => {
 		await expect(columns).toHaveValue('');
 		await columns.pressSequentially('3');
 		await expect(columns).toHaveValue('3');
-		// 統一幅120のセル3列1行 = 360x80
-		await expect.poll(async () => canvasSize(page)).toEqual([360, 80]);
+		// 統一幅120のセル3列1行。行の高さは幅120へ拡大した青（120x90）に合わせる = 360x90
+		// （#855 で 360x80 から変更。以前は青を縦へつぶして描いていた）
+		await expect.poll(async () => canvasSize(page)).toEqual([360, 90]);
 		await columns.fill('');
 		await columns.blur();
 		await expect(columns).toHaveValue('3');
@@ -334,7 +567,7 @@ test.describe('貼り付けとクリップボードへのコピー（#790）', (
 		expect(
 			await dispatchPaste(page, { files: [toPaste(INVALID_XLSX_PAYLOAD)] }),
 		).toBe(false);
-		// 文字入力欄が貼り付け先のときは、画像が含まれていても横取りしない
+		// 文字入力欄へ文字を含む貼り付けをしたときは、画像が含まれていても横取りしない
 		await page.evaluate(() => {
 			const input = document.createElement('input');
 			input.type = 'text';
@@ -354,6 +587,108 @@ test.describe('貼り付けとクリップボードへのコピー（#790）', (
 		).toBeVisible();
 		await expect(errorAlert(page)).toHaveCount(0);
 		await expect(page.getByText(/出力サイズ:/)).toHaveCount(0);
+	});
+
+	test('数値欄にフォーカスがあっても、画像だけの貼り付けは画像として受ける（#855）', async ({
+		page,
+	}) => {
+		const gap = page.getByRole('spinbutton', { name: '画像間の余白(px)' });
+		await gap.focus();
+
+		// 画像だけ（文字なし）: 既定の動作を止めて、画像として追加する
+		expect(
+			await dispatchPaste(page, {
+				files: [toPaste(RED_PAYLOAD)],
+				selector: '#gap-input',
+			}),
+		).toBe(true);
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 80]);
+		await expect(
+			page.getByText('画像一覧（1枚', { exact: false }),
+		).toBeVisible();
+		await expect(gap).toHaveValue('0');
+
+		// 文字を含む貼り付け（表計算ソフトのセルなど）: 入力欄に任せ、画像は追加しない
+		expect(
+			await dispatchPaste(page, {
+				files: [toPaste(BLUE_PAYLOAD)],
+				text: '12',
+				selector: '#gap-input',
+			}),
+		).toBe(false);
+		// 続けて画像だけを貼ると2枚目として入る（上の青は追加されていない）
+		expect(
+			await dispatchPaste(page, {
+				files: [toPaste(RED_PAYLOAD)],
+				selector: '#gap-input',
+			}),
+		).toBe(true);
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 160]);
+		await expect(
+			page.getByText('画像一覧（2枚', { exact: false }),
+		).toBeVisible();
+	});
+
+	test('読み込み中の貼り付けは受け付けず、完了後の一覧にも入らない（#855）', async ({
+		page,
+		createToolPage,
+	}) => {
+		// 画像のデコードを止めて「読み込み中」を保つ。呼ばれた回数も数える
+		await page.addInitScript(() => {
+			const original = window.createImageBitmap.bind(window);
+			const state = { calls: 0, release: () => {} };
+			const gate = new Promise<void>((resolve) => {
+				state.release = resolve;
+			});
+			(window as unknown as { __decodeGate: typeof state }).__decodeGate =
+				state;
+			window.createImageBitmap = (async (...args: unknown[]) => {
+				state.calls += 1;
+				await gate;
+				return (original as (...a: unknown[]) => Promise<ImageBitmap>)(...args);
+			}) as typeof window.createImageBitmap;
+		});
+		await createToolPage('image-merge').goto();
+		const decodeCalls = () =>
+			page.evaluate(
+				() =>
+					(window as unknown as { __decodeGate: { calls: number } })
+						.__decodeGate.calls,
+			);
+
+		const dropzoneButton = page.getByRole('button', {
+			name: /画像をドラッグ＆ドロップ/,
+		});
+
+		// 1枚目（赤）を貼り付ける → 読み込み中になり、ドロップ枠も無効になる
+		expect(await dispatchPaste(page, { files: [toPaste(RED_PAYLOAD)] })).toBe(
+			true,
+		);
+		await expect(dropzoneButton).toBeDisabled();
+		await expect.poll(decodeCalls).toBe(1);
+
+		// 読み込み中に2枚目（青）を貼り付ける → 既定の動作は止めるが、読み込みは始めない
+		expect(await dispatchPaste(page, { files: [toPaste(BLUE_PAYLOAD)] })).toBe(
+			true,
+		);
+		expect(await decodeCalls()).toBe(1);
+
+		// 読み込みを再開する → 一覧は赤の1枚だけ
+		await page.evaluate(() =>
+			(
+				window as unknown as { __decodeGate: { release: () => void } }
+			).__decodeGate.release(),
+		);
+		await expect(dropzoneButton).toBeEnabled();
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 80]);
+		await expect(
+			page.getByText('画像一覧（1枚', { exact: false }),
+		).toBeVisible();
+		expect(await decodeCalls()).toBe(1);
+
+		// 完了後の貼り付けは今までどおり追加される
+		await dispatchPaste(page, { files: [toPaste(BLUE_PAYLOAD)] });
+		await expect.poll(async () => canvasSize(page)).toEqual([120, 170]);
 	});
 
 	test('コピーボタンは画像がない間は押せず、コピーするとPNGがクリップボードに入る', async ({
