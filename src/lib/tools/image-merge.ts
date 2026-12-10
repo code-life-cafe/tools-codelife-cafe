@@ -16,7 +16,20 @@ export { mimeForFormat };
 // ---------------------------------------------------------------------------
 
 export type MergeMode = 'vertical' | 'horizontal' | 'grid';
-export type FitPolicy = 'original' | 'fit-width' | 'uniform-cell';
+/**
+ * サイズ方針。
+ * - original: 原寸のまま
+ * - fit-width: 大きい画像にそろえる（縦は最大幅、横は最大高さへ拡大・縮小）
+ * - fit-min: 小さい画像にそろえる（縦は最小幅、横は最小高さへ縮小。拡大しない。#855）
+ * - uniform-cell: 最大幅×最大高さのセルに収める（余白あり）
+ * - cover: 最小幅×最小高さのセルを埋め、はみ出す部分を切り抜く（余白なし。#855）
+ */
+export type FitPolicy =
+	| 'original'
+	| 'fit-width'
+	| 'fit-min'
+	| 'uniform-cell'
+	| 'cover';
 export type OutputFormat = 'png' | 'jpeg' | 'webp';
 
 export type MergeOptions = {
@@ -31,7 +44,20 @@ export type MergeOptions = {
 	quality: number;
 };
 
-export type Cell = { x: number; y: number; w: number; h: number };
+/** 元画像のうち描く範囲。元画像の幅・高さに対する割合（0〜1）で持つ */
+export type CropFraction = { x: number; y: number; w: number; h: number };
+
+export type Cell = {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/**
+	 * 切り抜き（cover のときだけ）。割合で持つので、フル解像度の画像にも
+	 * プレビュー用の縮小画像にも同じ値を使える。
+	 */
+	crop?: CropFraction;
+};
 
 export type MergeLayout = {
 	width: number;
@@ -173,6 +199,42 @@ function alignOffset(
 	}
 }
 
+/**
+ * 画像を cellW×cellH のセルいっぱいに（縦横比を保って）拡大縮小したとき、
+ * はみ出す側を切り落とすための切り抜き範囲（元画像に対する割合）。
+ * 切り落とす位置は align に従う（start: 先頭側を残す / center: 中央 / end: 末尾側を残す）。
+ */
+export function computeCoverCrop(
+	size: ImageSize,
+	cellW: number,
+	cellH: number,
+	align: 'start' | 'center' | 'end',
+): CropFraction {
+	if (size.width <= 0 || size.height <= 0 || cellW <= 0 || cellH <= 0) {
+		return { x: 0, y: 0, w: 1, h: 1 };
+	}
+	const scale = Math.max(cellW / size.width, cellH / size.height);
+	const w = Math.min(1, cellW / (size.width * scale));
+	const h = Math.min(1, cellH / (size.height * scale));
+	const offset = (rest: number) =>
+		align === 'start' ? 0 : align === 'end' ? rest : rest / 2;
+	return { x: offset(1 - w), y: offset(1 - h), w, h };
+}
+
+/** cover: 全画像を「最小幅×最小高さ」の同じセルにし、切り抜き範囲を付ける */
+function coverCells(
+	sizes: ImageSize[],
+	align: 'start' | 'center' | 'end',
+): { cellW: number; cellH: number; crops: CropFraction[] } {
+	const cellW = Math.min(...sizes.map((s) => s.width));
+	const cellH = Math.min(...sizes.map((s) => s.height));
+	return {
+		cellW,
+		cellH,
+		crops: sizes.map((s) => computeCoverCrop(s, cellW, cellH, align)),
+	};
+}
+
 export function computeLayout(
 	sizes: ImageSize[],
 	opts: MergeOptions,
@@ -224,19 +286,38 @@ function computeVerticalLayout(
 		};
 	}
 
-	if (fit === 'fit-width') {
-		const maxW = Math.max(...sizes.map((s) => s.width));
+	if (fit === 'fit-width' || fit === 'fit-min') {
+		// 最大幅（fit-width）または最小幅（fit-min）に全画像をそろえる
+		const widths = sizes.map((s) => s.width);
+		const targetW =
+			fit === 'fit-min' ? Math.min(...widths) : Math.max(...widths);
 		const cells: Cell[] = [];
 		let y = padding;
 		for (let i = 0; i < sizes.length; i++) {
 			if (i > 0) y += gap;
-			const scaled = scaleToWidth(sizes[i], maxW);
-			const x = padding + alignOffset(maxW, scaled.w, alignVal);
+			const scaled = scaleToWidth(sizes[i], targetW);
+			const x = padding + alignOffset(targetW, scaled.w, alignVal);
 			cells.push({ x, y, w: scaled.w, h: scaled.h });
 			y += scaled.h;
 		}
 		return {
-			width: maxW + padding * 2,
+			width: targetW + padding * 2,
+			height: y + padding,
+			cells,
+		};
+	}
+
+	if (fit === 'cover') {
+		const { cellW, cellH, crops } = coverCells(sizes, alignVal);
+		const cells: Cell[] = [];
+		let y = padding;
+		for (let i = 0; i < sizes.length; i++) {
+			if (i > 0) y += gap;
+			cells.push({ x: padding, y, w: cellW, h: cellH, crop: crops[i] });
+			y += cellH;
+		}
+		return {
+			width: cellW + padding * 2,
 			height: y + padding,
 			cells,
 		};
@@ -287,23 +368,40 @@ function computeHorizontalLayout(
 		};
 	}
 
-	if (fit === 'fit-width') {
-		// 横結合のfit-width: 高さを最大高さに合わせてスケール
-		const maxH = Math.max(...sizes.map((s) => s.height));
+	if (fit === 'fit-width' || fit === 'fit-min') {
+		// 横結合: 高さを最大高さ（fit-width）または最小高さ（fit-min）に合わせてスケール
+		const heights = sizes.map((s) => s.height);
+		const targetH =
+			fit === 'fit-min' ? Math.min(...heights) : Math.max(...heights);
 		const cells: Cell[] = [];
 		let x = padding;
 		for (let i = 0; i < sizes.length; i++) {
 			if (i > 0) x += gap;
 			const s = sizes[i];
-			const scale = maxH / s.height;
+			const scale = s.height === 0 ? 0 : targetH / s.height;
 			const scaledW = Math.max(1, Math.round(s.width * scale));
-			const y = padding + alignOffset(maxH, maxH, alignVal);
-			cells.push({ x, y, w: scaledW, h: maxH });
+			cells.push({ x, y: padding, w: scaledW, h: targetH });
 			x += scaledW;
 		}
 		return {
 			width: x + padding,
-			height: maxH + padding * 2,
+			height: targetH + padding * 2,
+			cells,
+		};
+	}
+
+	if (fit === 'cover') {
+		const { cellW, cellH, crops } = coverCells(sizes, alignVal);
+		const cells: Cell[] = [];
+		let x = padding;
+		for (let i = 0; i < sizes.length; i++) {
+			if (i > 0) x += gap;
+			cells.push({ x, y: padding, w: cellW, h: cellH, crop: crops[i] });
+			x += cellW;
+		}
+		return {
+			width: x + padding,
+			height: cellH + padding * 2,
 			cells,
 		};
 	}
@@ -379,7 +477,55 @@ function computeGridLayout(
 		return { width: totalW, height: totalH, cells };
 	}
 
-	// fit-width / uniform-cell: 統一セルサイズ
+	if (fit === 'fit-width' || fit === 'fit-min') {
+		// 列幅を最大幅（fit-width）または最小幅（fit-min）にそろえ、行の高さは
+		// その行で最も高い画像に合わせる。行の高さを全体の最大高さで固定すると、
+		// 幅に合わせて拡大した画像が収まらず、縦につぶして描くことになる（#855）。
+		const widths = sizes.map((s) => s.width);
+		const cellW = fit === 'fit-min' ? Math.min(...widths) : Math.max(...widths);
+		const scaled = sizes.map((s) => scaleToWidth(s, cellW));
+		const rowHeights = new Array(rows).fill(0) as number[];
+		for (let i = 0; i < scaled.length; i++) {
+			const row = Math.floor(i / cols);
+			rowHeights[row] = Math.max(rowHeights[row], scaled[i].h);
+		}
+		const cells: Cell[] = [];
+		let rowY = padding;
+		for (let row = 0; row < rows; row++) {
+			if (row > 0) rowY += gap;
+			for (let col = 0; col < cols; col++) {
+				const i = row * cols + col;
+				if (i >= scaled.length) break;
+				const x = padding + col * (cellW + gap);
+				const y = rowY + alignOffset(rowHeights[row], scaled[i].h, alignVal);
+				cells.push({ x, y, w: scaled[i].w, h: scaled[i].h });
+			}
+			rowY += rowHeights[row];
+		}
+		return {
+			width: cols * cellW + (cols - 1) * gap + padding * 2,
+			height: rowY + padding,
+			cells,
+		};
+	}
+
+	if (fit === 'cover') {
+		const { cellW, cellH, crops } = coverCells(sizes, alignVal);
+		const cells: Cell[] = sizes.map((_, i) => ({
+			x: padding + (i % cols) * (cellW + gap),
+			y: padding + Math.floor(i / cols) * (cellH + gap),
+			w: cellW,
+			h: cellH,
+			crop: crops[i],
+		}));
+		return {
+			width: cols * cellW + (cols - 1) * gap + padding * 2,
+			height: rows * cellH + (rows - 1) * gap + padding * 2,
+			cells,
+		};
+	}
+
+	// uniform-cell: 最大幅×最大高さの統一セルに収める
 	const cellW = Math.max(...sizes.map((s) => s.width));
 	const cellH = Math.max(...sizes.map((s) => s.height));
 
@@ -389,22 +535,10 @@ function computeGridLayout(
 		const row = Math.floor(i / cols);
 		const cellX = padding + col * (cellW + gap);
 		const cellY = padding + row * (cellH + gap);
-
-		let drawW: number;
-		let drawH: number;
-		if (fit === 'fit-width') {
-			const scaled = scaleToWidth(sizes[i], cellW);
-			drawW = scaled.w;
-			drawH = Math.min(scaled.h, cellH);
-		} else {
-			const fitted = scaleToFit(sizes[i], cellW, cellH);
-			drawW = fitted.w;
-			drawH = fitted.h;
-		}
-
-		const x = cellX + alignOffset(cellW, drawW, alignVal);
-		const y = cellY + alignOffset(cellH, drawH, alignVal);
-		cells.push({ x, y, w: drawW, h: drawH });
+		const fitted = scaleToFit(sizes[i], cellW, cellH);
+		const x = cellX + alignOffset(cellW, fitted.w, alignVal);
+		const y = cellY + alignOffset(cellH, fitted.h, alignVal);
+		cells.push({ x, y, w: fitted.w, h: fitted.h });
 	}
 
 	const totalW = cols * cellW + (cols - 1) * gap + padding * 2;
@@ -456,20 +590,24 @@ export function scaleLayout(layout: MergeLayout, scale: number): MergeLayout {
 		const y = Math.round(c.y * scale);
 		const right = Math.min(Math.round((c.x + c.w) * scale), width);
 		const bottom = Math.min(Math.round((c.y + c.h) * scale), height);
-		return {
+		const scaled: Cell = {
 			x,
 			y,
 			w: Math.max(1, right - x),
 			h: Math.max(1, bottom - y),
 		};
+		// 切り抜きは元画像に対する割合なので、縮小しても同じ値を使う
+		if (c.crop) scaled.crop = c.crop;
+		return scaled;
 	});
 	return { width, height, cells };
 }
 
 /**
  * プレビュー描画の元にする縮小画像のサイズ。画素数が maxPixels 以下になるよう縦横比を保って縮める。
- * 縮小が不要なら null。プレビューのcanvas全体が maxPixels 以下なので、どのセルも
- * この縮小画像より大きく描かれることはなく、元画像から描く場合と見た目の解像度は変わらない。
+ * 縮小が不要なら null。プレビューのcanvas全体が maxPixels 以下なので、切り抜きなしのセルは
+ * この縮小画像より大きく描かれることはなく、元画像から描く場合と見た目の解像度は変わらない
+ * （cover で大きく切り抜くセルは、プレビューだけ少し粗くなることがある。出力はフル解像度）。
  */
 export function computePreviewSourceSize(
 	width: number,
@@ -517,6 +655,7 @@ export type PasteDataLike = {
 		type: string;
 		getAsFile: () => File | null;
 	}> | null;
+	getData?: (format: string) => string;
 };
 
 /**
@@ -559,11 +698,14 @@ const NON_TEXT_INPUT_TYPES = new Set([
  * 貼り付け先が文字入力欄かどうか。文字入力欄への貼り付けは横取りしない
  * （表計算ソフトのセルのように、文字と画像の両方を持つクリップボードがあるため）。
  */
+export type PasteTargetLike = {
+	tagName?: string;
+	type?: string;
+	isContentEditable?: boolean;
+};
+
 export function isTextEntryTarget(
-	target:
-		| { tagName?: string; type?: string; isContentEditable?: boolean }
-		| null
-		| undefined,
+	target: PasteTargetLike | null | undefined,
 ): boolean {
 	if (!target) return false;
 	if (target.isContentEditable) return true;
@@ -571,6 +713,32 @@ export function isTextEntryTarget(
 	if (tag === 'TEXTAREA') return true;
 	if (tag !== 'INPUT') return false;
 	return !NON_TEXT_INPUT_TYPES.has((target.type ?? 'text').toLowerCase());
+}
+
+/** 貼り付けデータに文字（text/plain）が入っているか */
+export function hasPastedText(data: PasteDataLike | null | undefined): boolean {
+	if (!data || typeof data.getData !== 'function') return false;
+	try {
+		return data.getData('text/plain').length > 0;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * 画像を含む貼り付けを、貼り付け先の既定の動作に任せるかどうか（#855）。
+ * - 文字入力欄でなければ任せない（画像として受ける）。
+ * - contenteditable は画像そのものを受け取れるので、常に任せる。
+ * - input / textarea は、文字が入っているときだけ任せる。スクリーンショットのように
+ *   画像だけの貼り付けは入力欄に何も入らないため、数値欄にフォーカスが残っていても画像として受ける。
+ */
+export function shouldLeavePasteToTarget(
+	target: PasteTargetLike | null | undefined,
+	data: PasteDataLike | null | undefined,
+): boolean {
+	if (!isTextEntryTarget(target)) return false;
+	if (target?.isContentEditable) return true;
+	return hasPastedText(data);
 }
 
 // ---------------------------------------------------------------------------
@@ -621,7 +789,7 @@ export function mergeImages(
  */
 export function drawMerged(
 	ctx: CanvasRenderingContext2D,
-	bitmaps: CanvasImageSource[],
+	bitmaps: ImageBitmap[],
 	layout: MergeLayout,
 	opts: MergeOptions,
 ): void {
@@ -637,7 +805,23 @@ export function drawMerged(
 	for (let i = 0; i < bitmaps.length; i++) {
 		const cell = layout.cells[i];
 		if (!cell) continue;
-		ctx.drawImage(bitmaps[i], cell.x, cell.y, cell.w, cell.h);
+		const source = bitmaps[i];
+		if (cell.crop) {
+			// 切り抜きは渡された画像（フル解像度またはプレビュー用の縮小版）の実寸に掛ける
+			ctx.drawImage(
+				source,
+				cell.crop.x * source.width,
+				cell.crop.y * source.height,
+				cell.crop.w * source.width,
+				cell.crop.h * source.height,
+				cell.x,
+				cell.y,
+				cell.w,
+				cell.h,
+			);
+		} else {
+			ctx.drawImage(source, cell.x, cell.y, cell.w, cell.h);
+		}
 	}
 }
 

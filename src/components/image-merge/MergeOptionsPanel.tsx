@@ -28,9 +28,19 @@ const MODE_LABELS: Record<MergeMode, string> = {
 
 const FIT_LABELS: Record<FitPolicy, string> = {
 	original: '原寸のまま',
-	'fit-width': '幅をそろえる',
+	'fit-width': '大きい画像にそろえる（拡大）',
+	'fit-min': '小さい画像にそろえる（縮小）',
 	'uniform-cell': '統一セル（はみ出さない）',
+	cover: '切り抜いてそろえる（余白なし）',
 };
+
+const FIT_ORDER: FitPolicy[] = [
+	'original',
+	'fit-width',
+	'fit-min',
+	'uniform-cell',
+	'cover',
+];
 
 const ALIGN_LABELS: Record<MergeOptions['align'], string> = {
 	start: '先頭ぞろえ',
@@ -116,8 +126,8 @@ export function MergeOptionsPanel({
 				)}
 
 				{/* セルサイズ方針 */}
-				<div className="flex items-center gap-2">
-					<Label className="text-sm text-muted-foreground">
+				<div className="flex max-w-full items-center gap-2">
+					<Label className="shrink-0 text-sm text-muted-foreground">
 						セルサイズ方針
 					</Label>
 					<Select
@@ -127,18 +137,16 @@ export function MergeOptionsPanel({
 					>
 						<SelectTrigger
 							aria-label="セルサイズ方針"
-							className="w-[200px] h-8 rounded-lg bg-background"
+							className="w-[250px] min-w-0 shrink h-8 rounded-lg bg-background"
 						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{(['original', 'fit-width', 'uniform-cell'] as FitPolicy[]).map(
-								(f) => (
-									<SelectItem key={f} value={f}>
-										{FIT_LABELS[f]}
-									</SelectItem>
-								),
-							)}
+							{FIT_ORDER.map((f) => (
+								<SelectItem key={f} value={f}>
+									{FIT_LABELS[f]}
+								</SelectItem>
+							))}
 						</SelectContent>
 					</Select>
 				</div>
