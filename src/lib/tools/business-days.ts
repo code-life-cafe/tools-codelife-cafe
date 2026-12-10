@@ -134,7 +134,7 @@ function nationalHolidays(year: number): Array<[number, number, string]> {
 	}
 	// 2019年の皇位継承に伴う、その年限りの祝日
 	if (year === 2019) {
-		list.push([5, 1, '即位の日'], [10, 22, '即位礼正殿の儀']);
+		list.push([5, 1, '天皇の即位の日'], [10, 22, '即位礼正殿の儀の行われる日']);
 	}
 	return list;
 }

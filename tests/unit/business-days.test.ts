@@ -147,12 +147,12 @@ test('祝日: 2019〜2021年の特例（皇位継承・五輪）', () => {
 	const y2019 = holidayList(2019);
 	for (const item of [
 		'04-30 国民の休日',
-		'05-01 即位の日',
+		'05-01 天皇の即位の日',
 		'05-02 国民の休日',
 		'05-06 振替休日',
 		'08-12 振替休日',
 		'10-14 体育の日',
-		'10-22 即位礼正殿の儀',
+		'10-22 即位礼正殿の儀の行われる日',
 		'11-04 振替休日',
 	]) {
 		assert.ok(y2019.includes(item), `2019: ${item}`);
@@ -560,4 +560,25 @@ test('sanitizeBusinessDaySettings: 不正な値は既定値に戻す', () => {
 			.customHolidays,
 		'',
 	);
+});
+
+test('祝日: 対応範囲の端（2007年・2099年）と、元日が日曜の年の振替休日', () => {
+	// 2007年: 昭和の日・みどりの日が始まった年。振替休日は 2/12・4/30・9/24・12/24
+	assert.deepEqual(
+		holidayList(2007).filter((item) => item.endsWith('振替休日')),
+		['02-12 振替休日', '04-30 振替休日', '09-24 振替休日', '12-24 振替休日'],
+	);
+	assert.ok(holidayList(2007).includes('04-29 昭和の日'));
+	assert.ok(holidayList(2007).includes('05-04 みどりの日'));
+	assert.ok(holidayList(2007).includes('12-23 天皇誕生日'));
+	assert.ok(holidayList(2099).includes('03-20 春分の日'));
+	assert.ok(holidayList(2099).includes('01-01 元日'));
+	// 元日が日曜の年は 1/2 が振替休日（年をまたがない）
+	for (const year of [2012, 2017, 2023]) {
+		assert.ok(holidayList(year).includes('01-02 振替休日'), String(year));
+	}
+	// 5/3〜5/5 のいずれかが日曜の年は 5/6 が振替休日
+	for (const year of [2008, 2009]) {
+		assert.ok(holidayList(year).includes('05-06 振替休日'), String(year));
+	}
 });

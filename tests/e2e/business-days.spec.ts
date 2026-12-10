@@ -123,6 +123,8 @@ test.describe('営業日計算', () => {
 		await expect(page.getByRole('alert')).toHaveText(
 			'結果が対応範囲（2007〜2099年）を超えました。',
 		);
+		// 営業日数の欄が原因でないエラーでは、営業日数の欄を不正として示さない
+		await expect(offset).not.toHaveAttribute('aria-invalid', 'true');
 	});
 
 	test('結果をコピーできる', async ({ page, context }) => {
@@ -133,6 +135,61 @@ test.describe('営業日計算', () => {
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 			'2026年4月28日（火）〜2026年5月8日（金）: 5営業日',
 		);
+	});
+
+	test('開始日と終了日が同じとき、コピー文の期間が逆転しない', async ({
+		page,
+		context,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.getByLabel('開始日', { exact: true }).fill('2026-12-10');
+		await page.getByLabel('終了日').fill('2026-12-10');
+		await expect(page.getByTestId('business-days-result')).toContainText(
+			'0営業日',
+		);
+		await page.getByRole('button', { name: '結果をコピー' }).click();
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+			'2026年12月10日（木）: 0営業日',
+		);
+	});
+
+	test('設定の復元と今日の自動入力だけでは計測せず、操作後の再計算で1回だけ計測する', async ({
+		page,
+	}) => {
+		const events: { event: string; props: Record<string, unknown> }[] = [];
+		await page.route('**/api/event', async (route) => {
+			events.push(JSON.parse(route.request().postData() ?? '{}'));
+			await route.fulfill({ status: 204 });
+		});
+		// 「N営業日後」を前回使った状態で開き直すと、操作なしで結果（今日の5営業日後）が出る
+		await page.evaluate(() =>
+			localStorage.setItem(
+				'tool_settings_business-days',
+				JSON.stringify({ mode: 'add' }),
+			),
+		);
+		await page.clock.install();
+		await page.reload();
+		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
+			0,
+		);
+		await expect(page.getByTestId('business-days-result')).toContainText('年');
+		// デバウンス（500ms）が確定する時間を進めても、実行・利用開始のイベントは送られない
+		await page.clock.runFor(3000);
+		const runOrEngage = () =>
+			events.filter((item) => ['tool_run', 'tool_engage'].includes(item.event));
+		expect(runOrEngage()).toEqual([]);
+
+		await page.getByLabel('営業日数（マイナスで「前」）').fill('3');
+		await page.clock.runFor(3000);
+		await expect
+			.poll(() => events.filter((item) => item.event === 'tool_run').length)
+			.toBe(1);
+		const run = events.find((item) => item.event === 'tool_run');
+		expect(run?.props).toMatchObject({
+			tool: 'business-days',
+			source: 'debounced-input',
+		});
 	});
 
 	test('設定値だけを保存し、再読み込み後に復元する（計算する日付は保存しない）', async ({

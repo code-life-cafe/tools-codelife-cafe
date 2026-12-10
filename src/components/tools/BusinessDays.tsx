@@ -66,7 +66,11 @@ function ClosedDayList({ title, days }: { title: string; days: ClosedDay[] }) {
  */
 export default function BusinessDays() {
 	const id = useId();
-	const { trackRunDebounced } = useToolAnalytics('business-days');
+	// 起算日に今日を入れるだけ・設定の復元だけでは結果が出ても実行として数えず、操作エリアを操作した後の再計算だけを計測する
+	const { trackRunDebounced, markRunInteraction } = useToolAnalytics(
+		'business-days',
+		{ requireInteractionForAutoRun: true },
+	);
 	const [settings, updateSettings] = useToolSettings<BusinessDaySettings>(
 		'business-days',
 		DEFAULT_BUSINESS_DAY_SETTINGS,
@@ -120,6 +124,12 @@ export default function BusinessDays() {
 				? `営業日数は -${MAX_OFFSET}〜${MAX_OFFSET} の整数で指定してください。`
 				: undefined;
 
+	// 営業日数の欄そのものが原因のエラーかどうか（日付の範囲外などでは付けない）
+	const offsetInvalid =
+		settings.mode === 'add' &&
+		offset.trim() !== '' &&
+		(offsetValue === null || Math.abs(offsetValue) > MAX_OFFSET);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 入力・設定の変更で結果が変わるため、再計測のトリガーとして依存に含める
 	useEffect(() => {
 		if (activeResult?.ok) {
@@ -139,13 +149,21 @@ export default function BusinessDays() {
 
 	const copyText =
 		countResult?.ok && startDay !== null && endDay !== null
-			? `${formatJapaneseDate(countResult.from)}〜${formatJapaneseDate(countResult.to)}: ${countResult.businessDays}営業日`
+			? countResult.calendarDays > 0
+				? `${formatJapaneseDate(countResult.from)}〜${formatJapaneseDate(countResult.to)}: ${countResult.businessDays}営業日`
+				: // 開始日と終了日が同じで開始日を数えない場合は、範囲が逆転しないよう1日だけを書く
+					`${formatJapaneseDate(countResult.to)}: 0営業日`
 			: addResult?.ok && startDay !== null && offsetValue !== null
 				? `${formatJapaneseDate(startDay)}の${Math.abs(offsetValue)}営業日${offsetValue < 0 ? '前' : '後'}: ${formatJapaneseDate(addResult.date)}`
 				: '';
 
 	return (
-		<div className="space-y-6">
+		<div
+			className="space-y-6"
+			onPointerDownCapture={markRunInteraction}
+			onKeyDownCapture={markRunInteraction}
+			onInputCapture={markRunInteraction}
+		>
 			<fieldset className="min-w-0">
 				<legend className="mb-2 text-sm font-medium">計算の種類</legend>
 				<div className="flex flex-wrap gap-2">
@@ -212,7 +230,7 @@ export default function BusinessDays() {
 							inputMode="numeric"
 							value={offset}
 							onChange={(e) => setOffset(e.target.value)}
-							aria-invalid={error ? true : undefined}
+							aria-invalid={offsetInvalid ? true : undefined}
 						/>
 					</div>
 				)}
