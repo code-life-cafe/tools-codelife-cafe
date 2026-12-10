@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import KanaConverter from '../components/tools/KanaConverter.tsx';
+
+const toolEntry = await getEntry('tools', 'kana-converter');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: kana-converter');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <KanaConverter client:load />
+</ToolLayout>
