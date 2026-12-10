@@ -348,6 +348,35 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'business-days',
+		title: '営業日計算（祝日対応）',
+		description:
+			'土日・日本の祝日を除いた営業日数と、N営業日後の日付を計算。年末年始や独自の休業日も設定可能。',
+		href: '/business-days/',
+		icon: 'CalendarDays',
+		categories: ['ユーティリティ'],
+		categoryColor: 'border-l-chart-2',
+		keywords: [
+			'営業日',
+			'営業日数',
+			'祝日',
+			'振替休日',
+			'納期',
+			'期日',
+			'日数計算',
+		],
+		related: ['wareki-converter', 'unix-time', 'tax'],
+		llmsFull: {
+			useCase:
+				'2つの日付の間の営業日数の計算、N営業日後（前）の日付の計算（日本の祝日・振替休日・定休日・独自の休業日を除外）',
+			inputs:
+				'開始日と終了日、または起算日と営業日数（-5000〜5000）。対応範囲は2007年〜2099年',
+			outputs: '営業日数、または日付（曜日付き）と、除外した祝日・休業日の一覧',
+			options:
+				'定休日の曜日、祝日を休みにする、年末年始（12月29日〜1月3日）を休みにする、開始日を数える、独自の休業日',
+		},
+	},
+	{
 		id: 'url-encoder',
 		title: 'URLエンコード/デコード',
 		description:
