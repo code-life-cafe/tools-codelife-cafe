@@ -289,6 +289,37 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'case-converter',
+		title: 'ケース変換・slug生成',
+		description:
+			'camelCase・snake_case・kebab-caseなど10形式へ一括変換。URL用のslugも生成できます。',
+		href: '/case-converter/',
+		icon: 'Type',
+		categories: ['開発ツール', 'テキスト変換'],
+		categoryColor: 'border-l-chart-1',
+		keywords: [
+			'ケース変換',
+			'キャメルケース',
+			'スネークケース',
+			'ケバブケース',
+			'パスカルケース',
+			'camelCase',
+			'snake_case',
+			'kebab-case',
+			'slug',
+			'命名規則',
+		],
+		related: ['kana-converter', 'zenkaku-hankaku', 'url-encoder'],
+		llmsFull: {
+			useCase:
+				'文字列のケース変換（camelCase・PascalCase・snake_case・CONSTANT_CASE・kebab-case・Train-Case・dot.case・Title Case・小文字・大文字）とURL用slugの生成',
+			inputs: 'text（変換対象文字列。複数行は1行ずつ変換）',
+			outputs: '10形式それぞれの変換結果と、slug',
+			options:
+				'slugの区切り文字（ハイフン・アンダースコア）、ASCII以外の文字を取り除くかどうか',
+		},
+	},
+	{
 		id: 'url-encoder',
 		title: 'URLエンコード/デコード',
 		description:

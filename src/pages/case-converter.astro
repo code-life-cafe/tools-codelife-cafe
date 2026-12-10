@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import CaseConverter from '../components/tools/CaseConverter.tsx';
+
+const toolEntry = await getEntry('tools', 'case-converter');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: case-converter');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <CaseConverter client:load />
+</ToolLayout>
