@@ -147,8 +147,10 @@ export function parseJsonInput(text: string): ParseResult {
 	return { ok: true, value };
 }
 
-/** 整数リテラルが Number にすると別の値になるかどうか */
+/** 数値リテラルが Number にすると別の値になるかどうか（大きい整数と、Infinity になる値） */
 function isLossyNumber(parsed: number, source: string): boolean {
+	// 309桁以上の整数や 1e999 は Infinity になり、互いに区別できなくなるので元の表記を保持する
+	if (!Number.isFinite(parsed)) return true;
 	if (!/^-?\d+$/.test(source)) return false;
 	if (Number.isSafeInteger(parsed)) return false;
 	try {
@@ -178,16 +180,24 @@ export function describeType(value: JsonValue): string {
 	return names[typeName(value)] ?? typeName(value);
 }
 
-/** キーの順序に依存しない正規化した文字列（等値判定・順序無視の照合に使う） */
-function canonicalize(value: JsonValue): string {
+/**
+ * キーの順序に依存しない正規化した文字列（順序無視の照合に使う）。
+ * sortArrays が true のときは、内側の配列も要素の並び順に依存しない形にする。
+ */
+function canonicalize(value: JsonValue, sortArrays: boolean): string {
 	if (value instanceof RawNumber) return `#${value.source}`;
 	if (Array.isArray(value)) {
-		return `[${value.map(canonicalize).join(',')}]`;
+		const items = value.map((item) => canonicalize(item, sortArrays));
+		if (sortArrays) items.sort();
+		return `[${items.join(',')}]`;
 	}
 	if (isPlainObject(value)) {
 		return `{${Object.keys(value)
 			.sort()
-			.map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`)
+			.map(
+				(key) =>
+					`${JSON.stringify(key)}:${canonicalize(value[key], sortArrays)}`,
+			)
 			.join(',')}}`;
 	}
 	return JSON.stringify(value);
@@ -289,13 +299,14 @@ export function diffJson(
 	};
 
 	const diffUnordered = (a: JsonValue[], b: JsonValue[], path: string) => {
-		// 同じ値（正規化した文字列が一致）を1対1で対応づけ、残りを追加・削除にする
+		// 同じ値（正規化した文字列が一致）を1対1で対応づけ、残りを追加・削除にする。
+		// 要素の中にある配列も、並び順の違いを無視して照合する
 		const remaining = new Map<string, number>();
-		const keysB = b.map(canonicalize);
+		const keysB = b.map((item) => canonicalize(item, true));
 		for (const key of keysB) remaining.set(key, (remaining.get(key) ?? 0) + 1);
 		const removed: number[] = [];
 		a.forEach((item, index) => {
-			const key = canonicalize(item);
+			const key = canonicalize(item, true);
 			const count = remaining.get(key) ?? 0;
 			if (count > 0) {
 				remaining.set(key, count - 1);

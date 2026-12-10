@@ -184,6 +184,46 @@ test.describe('JSON diff（構造比較）', () => {
 		expect(external).toEqual([]);
 	});
 
+	test('配列の要素の中にある配列も、並び順の違いを無視できる', async ({
+		page,
+	}) => {
+		await page
+			.getByLabel('変更前のJSON')
+			.fill('{"users":[{"roles":["a","b"]}]}');
+		await page
+			.getByLabel('変更後のJSON')
+			.fill('{"users":[{"roles":["b","a"]}]}');
+		const status = page.getByTestId('json-diff-status');
+		await expect(status).toContainText('2件の差分');
+		await page.getByLabel('配列の並び順の違いを無視する').click();
+		await expect(status).toContainText('差分はありません');
+	});
+
+	test('差分が多いときは先頭の500件だけを表示し、上限到達を知らせる', async ({
+		page,
+	}) => {
+		const numbers = (count: number, offset: number) =>
+			JSON.stringify(Array.from({ length: count }, (_, i) => i + offset));
+		await page.getByLabel('変更前のJSON').fill(numbers(501, 0));
+		await page.getByLabel('変更後のJSON').fill(numbers(501, 1000));
+		const status = page.getByTestId('json-diff-status');
+		await expect(status).toContainText('501件の差分');
+		await expect(status).not.toContainText('上限に達したため以降は省略');
+		await expect(page.getByTestId('json-diff-list').locator('li')).toHaveCount(
+			500,
+		);
+		await expect(
+			page.getByText('画面には先頭の500件を表示しています。'),
+		).toBeVisible();
+
+		await page.getByLabel('変更前のJSON').fill(numbers(5001, 0));
+		await page.getByLabel('変更後のJSON').fill(numbers(5001, 10000));
+		await expect(status).toContainText('上限に達したため以降は省略');
+		await expect(page.getByTestId('json-diff-list').locator('li')).toHaveCount(
+			500,
+		);
+	});
+
 	test('PC・スマホで操作エリアが横にはみ出さない', async ({ page }) => {
 		const long = 'x'.repeat(300);
 		await page.getByLabel('変更前のJSON').fill(`{"${long}":"${long}"}`);

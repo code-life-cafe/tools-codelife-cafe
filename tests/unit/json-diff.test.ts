@@ -99,6 +99,21 @@ test('parseJsonInput: 安全な範囲を超える整数は元の桁を保持す�
 	);
 });
 
+test('parseJsonInput: Infinity になる数値は元の表記を保持して区別する', () => {
+	const huge = `1${'0'.repeat(309)}`;
+	const huger = `2${'0'.repeat(309)}`;
+	const value = parse(`[${huge},1e999,-1e999]`) as JsonValue[];
+	assert.ok(value.every((item) => item instanceof RawNumber));
+	assert.equal(formatValue(value[1]), '1e999');
+	assert.equal(describeType(value[0]), '数値');
+	assert.deepEqual(diff(`[${huge}]`, `[${huge}]`), []);
+	assert.equal(diff(`[${huge}]`, `[${huger}]`).length, 1);
+	assert.equal(diff('[1e999]', '[2e999]').length, 1);
+	// 本物の null とは別の値として扱う（順序無視の照合でも混ざらない）
+	assert.equal(diff('[1e999]', '[null]').length, 1);
+	assert.equal(diff('[1e999,null]', '[null,null]', true).length, 2);
+});
+
 test('jsonEquals: キーの順序を無視し、型の違いは区別する', () => {
 	assert.equal(
 		jsonEquals(parse('{"a":1,"b":[1,2]}'), parse('{"b":[1,2],"a":1}')),
@@ -190,6 +205,31 @@ test('diffJson: 配列の順序を無視する', () => {
 		diff('{"t":["a","b"],"n":1}', '{"t":["b","a"],"n":2}', true),
 		[{ path: '$.n', kind: 'changed', before: 1, after: 2 }],
 	);
+	// 配列の要素の中にある配列にも効く
+	assert.deepEqual(
+		diff(
+			'{"users":[{"roles":["a","b"]}]}',
+			'{"users":[{"roles":["b","a"]}]}',
+			true,
+		),
+		[],
+	);
+	assert.deepEqual(diff('[[1,2],[3]]', '[[3],[2,1]]', true), []);
+	assert.deepEqual(
+		diff(
+			'[{"x":[[1,2],{"y":[true,null]}]}]',
+			'[{"x":[{"y":[null,true]},[2,1]]}]',
+			true,
+		),
+		[],
+	);
+	// 中身が違えば、要素ごと削除・追加になる
+	assert.deepEqual(diff('[[1,2]]', '[[2,3]]', true), [
+		{ path: '$[0]', kind: 'removed', before: [1, 2] },
+		{ path: '$[0]', kind: 'added', after: [2, 3] },
+	]);
+	// 順序を無視しない設定では、内側の並び順の違いも差分になる
+	assert.equal(diff('[[1,2]]', '[[2,1]]').length, 2);
 });
 
 test('diffJson: 特殊なキー（__proto__・記号・空文字）', () => {
