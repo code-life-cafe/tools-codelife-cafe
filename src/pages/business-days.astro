@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import BusinessDays from '../components/tools/BusinessDays.tsx';
+
+const toolEntry = await getEntry('tools', 'business-days');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: business-days');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <BusinessDays client:load />
+</ToolLayout>
