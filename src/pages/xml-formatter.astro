@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import XmlFormatter from '../components/tools/XmlFormatter.tsx';
+
+const toolEntry = await getEntry('tools', 'xml-formatter');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: xml-formatter');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <XmlFormatter client:load />
+</ToolLayout>
