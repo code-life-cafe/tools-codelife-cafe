@@ -16,6 +16,7 @@ import {
 	sanitizeXmlSettings,
 	XmlParseError,
 	xmlDocumentToJson,
+	xmlTrim,
 } from '../../src/lib/tools/xml-formatter.ts';
 
 const format = (xml: string, indent: '2' | '4' | 'tab' = '2') =>
@@ -406,5 +407,79 @@ test('sanitizeXmlSettings: 不正な値は既定値に戻す', () => {
 			mode: 'json-to-xml',
 			indent: 'tab',
 		},
+	);
+});
+
+test('整形・圧縮: 文字とコメント・処理命令が混ざる要素の中身は変えない', () => {
+	// 文字の途中に改行やインデントを入れない
+	assert.equal(
+		format('<r><p>こんにちは<!-- 注 -->世界</p></r>'),
+		'<r>\n  <p>こんにちは<!-- 注 -->世界</p>\n</r>',
+	);
+	assert.equal(
+		format('<r><p>前<?pi d?>後</p></r>'),
+		'<r>\n  <p>前<?pi d?>後</p>\n</r>',
+	);
+	assert.equal(minify('<a> x <!--c--> </a>'), '<a> x <!--c--> </a>');
+	// 整形の前後で XML→JSON の結果が変わらない
+	const xml = '<r><p>こんにちは<!-- 注 -->世界</p></r>';
+	assert.deepEqual(toJson(format(xml)), toJson(xml));
+	assert.deepEqual(toJson(xml), { r: { p: 'こんにちは世界' } });
+	// コメントと子要素だけ（文字なし）の要素は、これまでどおり1ノード1行にする
+	assert.equal(
+		format('<a><!-- c --><b>1</b></a>'),
+		'<a>\n  <!-- c -->\n  <b>1</b>\n</a>',
+	);
+});
+
+test('整形・圧縮・XML→JSON: 全角スペースやNBSPはXMLの空白として扱わない', () => {
+	const mixed = '<p><b>太郎</b>　<b>花子</b></p>';
+	assert.equal(minify(mixed), mixed);
+	assert.equal(format(mixed), mixed);
+	assert.equal(minify('<p><b>a</b> <b>b</b></p>'), '<p><b>a</b> <b>b</b></p>');
+	// 文字だけの要素の前後の全角スペースは残し、XMLの空白だけを取り除く
+	assert.equal(
+		format('<r><a>\n  　字下げした文　\n</a></r>'),
+		'<r>\n  <a>　字下げした文　</a>\n</r>',
+	);
+	assert.deepEqual(toJson('<p>　前<b>x</b>後 </p>'), {
+		p: { b: 'x', '#text': '　前後 ' },
+	});
+	assert.equal(xmlTrim(' \t\r\n　a  \n'), '　a ');
+	// ルート要素の外では、XMLの空白以外は文字として扱いエラーにする
+	const error = parseError('<a/>\n　');
+	assert.equal(
+		error.message,
+		'ルート要素の外に文字があります（2行目 1文字目）',
+	);
+	assert.equal(error.line, 2);
+	assert.equal(error.column, 1);
+});
+
+test('整形・JSON→XML: 行数が多くても変換できる（20万行）', () => {
+	const config = { ...DEFAULT_XML_SETTINGS };
+	const count = 200_000;
+	const xml = `<r><list>${'<i>1</i>'.repeat(count)}</list></r>`;
+	const formatted = runXmlTool(xml, { ...config, mode: 'format' });
+	assert.ok(formatted.ok);
+	assert.equal(formatted.output.split('\n').length, count + 4);
+	const json = `[${Array(count).fill('1').join(',')}]`;
+	const converted = runXmlTool(json, { ...config, mode: 'json-to-xml' });
+	assert.ok(converted.ok);
+	assert.equal(converted.output.split('\n').length, count + 3);
+});
+
+test('parseXml: DOCTYPEの内部サブセットにあるコメント・処理命令の引用符や括弧を数えない', () => {
+	const doc = parseXml(
+		`<!DOCTYPE a [ <!-- it's ok ] > --> <?pi it's ]?> ]><a/>`,
+	);
+	assert.equal(doc.root.name, 'a');
+	assert.equal(
+		format(`<!DOCTYPE a [ <!-- it's ok --> ]><a/>`),
+		`<!DOCTYPE a [ <!-- it's ok --> ]>\n<a/>`,
+	);
+	assert.equal(
+		parseError('<!DOCTYPE a [ <!-- 閉じない ]><a/>').message,
+		'DOCTYPE宣言が閉じられていません（1行目 1文字目）',
 	);
 });

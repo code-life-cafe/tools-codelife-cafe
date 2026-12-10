@@ -119,6 +119,17 @@ export function parseXml(input: string): XmlDocument {
 			const char = text[pos];
 			if (quote) {
 				if (char === quote) quote = '';
+			} else if (text.startsWith('<!--', pos)) {
+				// 内部サブセットのコメントは、中の引用符や括弧を数えずに読み飛ばす
+				const end = text.indexOf('-->', pos + 4);
+				if (end < 0) break;
+				pos = end + 3;
+				continue;
+			} else if (text.startsWith('<?', pos)) {
+				const end = text.indexOf('?>', pos + 2);
+				if (end < 0) break;
+				pos = end + 2;
+				continue;
 			} else if (char === '"' || char === "'") {
 				quote = char;
 			} else if (char === '[') {
@@ -150,8 +161,11 @@ export function parseXml(input: string): XmlDocument {
 			pos = next < 0 ? text.length : next;
 			const value = text.slice(start, pos);
 			if (stack.length === 0) {
-				if (value.trim() !== '') {
-					fail('ルート要素の外に文字があります', start + value.search(/\S/));
+				if (xmlTrim(value) !== '') {
+					fail(
+						'ルート要素の外に文字があります',
+						start + value.search(/[^ \t\r\n]/),
+					);
 				}
 				continue;
 			}
@@ -334,9 +348,17 @@ function serializeLeaf(node: Exclude<XmlNode, XmlElement>): string {
 	}
 }
 
-/** 空白だけのテキストかどうか */
+/**
+ * XMLの空白（スペース・タブ・CR・LF）だけを前後から取り除く。
+ * String.prototype.trim は全角スペースやNBSPも取り除くが、それらはXMLでは文字データなので使わない。
+ */
+export function xmlTrim(value: string): string {
+	return value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+}
+
+/** XMLの空白だけのテキストかどうか */
 function isBlankText(node: XmlNode): boolean {
-	return node.type === 'text' && node.value.trim() === '';
+	return node.type === 'text' && xmlTrim(node.value) === '';
 }
 
 /** 元の表記のまま連結する（空白も含めて変更しない） */
@@ -353,7 +375,8 @@ function serializeVerbatim(node: XmlNode): string {
 /**
  * 空白を変えてはいけない要素か。
  * - xml:space="preserve" が付いている
- * - 文字（またはCDATA）と子要素が混ざっている（混在内容。例: <p>これは<b>重要</b>です</p>）
+ * - 文字（またはCDATA）と、子要素・コメント・処理命令が混ざっている
+ *   （混在内容。例: <p>これは<b>重要</b>です</p>、<p>こんにちは<!-- 注 -->世界</p>）
  */
 function mustPreserve(element: XmlElement): boolean {
 	if (
@@ -368,39 +391,54 @@ function mustPreserve(element: XmlElement): boolean {
 		(child) =>
 			child.type === 'cdata' || (child.type === 'text' && !isBlankText(child)),
 	);
-	const hasElement = element.children.some((child) => child.type === 'element');
-	return hasText && hasElement;
+	const hasMarkup = element.children.some(
+		(child) =>
+			child.type === 'element' ||
+			child.type === 'comment' ||
+			child.type === 'instruction',
+	);
+	return hasText && hasMarkup;
 }
 
-function formatNode(node: XmlNode, indent: string, level: number): string[] {
+/** 整形した行を lines に追加する（大量の行でも引数の上限に当たらないよう、1行ずつ push する） */
+function formatNode(
+	node: XmlNode,
+	indent: string,
+	level: number,
+	lines: string[],
+): void {
 	const pad = indent.repeat(level);
 	if (node.type !== 'element') {
-		return [pad + serializeLeaf(node).trim()];
+		lines.push(pad + xmlTrim(serializeLeaf(node)));
+		return;
 	}
 	if (node.children.length === 0) {
-		return [pad + openTag(node, '/>')];
+		lines.push(pad + openTag(node, '/>'));
+		return;
 	}
 	if (mustPreserve(node)) {
-		return [pad + serializeVerbatim(node)];
+		lines.push(pad + serializeVerbatim(node));
+		return;
 	}
 	const meaningful = node.children.filter((child) => !isBlankText(child));
 	if (meaningful.length === 0) {
 		// 空白だけの要素は、空白を保って1行にする
-		return [pad + serializeVerbatim(node)];
+		lines.push(pad + serializeVerbatim(node));
+		return;
 	}
 	if (
 		meaningful.every((child) => child.type === 'text' || child.type === 'cdata')
 	) {
-		// 文字だけの要素は1行にまとめる（前後の空白は取り除く）
-		const content = node.children.map(serializeVerbatim).join('').trim();
-		return [`${pad}${openTag(node, '>')}${content}</${node.name}>`];
+		// 文字だけの要素は1行にまとめる（前後のXMLの空白は取り除く）
+		const content = xmlTrim(node.children.map(serializeVerbatim).join(''));
+		lines.push(`${pad}${openTag(node, '>')}${content}</${node.name}>`);
+		return;
 	}
-	const lines = [pad + openTag(node, '>')];
+	lines.push(pad + openTag(node, '>'));
 	for (const child of meaningful) {
-		lines.push(...formatNode(child, indent, level + 1));
+		formatNode(child, indent, level + 1, lines);
 	}
 	lines.push(`${pad}</${node.name}>`);
-	return lines;
 }
 
 /** 解析済みの文書をインデント付きで整形する */
@@ -409,9 +447,11 @@ export function formatXmlDocument(
 	indentType: IndentType = '2',
 ): string {
 	const indent = INDENT_STRINGS[indentType];
-	return document.children
-		.flatMap((node) => formatNode(node, indent, 0))
-		.join('\n');
+	const lines: string[] = [];
+	for (const node of document.children) {
+		formatNode(node, indent, 0, lines);
+	}
+	return lines.join('\n');
 }
 
 function minifyNode(node: XmlNode): string {
@@ -531,7 +571,7 @@ function elementToJson(element: XmlElement): JsonLike {
 		}
 	}
 	// 子要素がある場合、要素の間の空白だけの文字は捨てる
-	const content = hasChildElement ? text.trim() : text;
+	const content = hasChildElement ? xmlTrim(text) : text;
 	if (!hasChildElement && element.attributes.length === 0) {
 		return content;
 	}
@@ -637,7 +677,7 @@ function jsonToXmlLines(
 	}
 	lines.push(`${open}>`);
 	if (text !== '') lines.push(`${indent.repeat(level + 1)}${text}`);
-	lines.push(...childLines);
+	for (const line of childLines) lines.push(line);
 	lines.push(`${pad}</${name}>`);
 }
 
