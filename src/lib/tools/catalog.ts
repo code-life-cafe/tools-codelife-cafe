@@ -91,6 +91,35 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'kana-converter',
+		title: 'かな変換（ひらがな⇔カタカナ・ローマ字）',
+		description:
+			'ひらがな⇔カタカナを相互変換。かな→ローマ字（ヘボン式・訓令式）、ローマ字→かなにも対応。',
+		href: '/kana-converter/',
+		icon: 'Languages',
+		categories: ['テキスト変換'],
+		categoryColor: 'border-l-primary',
+		keywords: [
+			'ひらがな',
+			'カタカナ',
+			'ローマ字',
+			'ヘボン式',
+			'訓令式',
+			'かな変換',
+			'フリガナ',
+			'romaji',
+		],
+		related: ['zenkaku-hankaku', 'char-count', 'unicode-converter'],
+		llmsFull: {
+			useCase:
+				'ひらがな⇔カタカナの相互変換、かな→ローマ字（ヘボン式・訓令式）、ローマ字→ひらがな・カタカナの変換',
+			inputs: 'text（変換対象文字列）, 変換の種類（5種類）',
+			outputs: '変換後の文字列（漢字・変換できない文字はそのまま）',
+			options:
+				'ローマ字の方式（ヘボン式・訓令式）、長音「ー」の書き方（ハイフン・母音を重ねる・長音符号）、大文字出力、半角カタカナの変換',
+		},
+	},
+	{
 		id: 'char-count',
 		title: '文字数カウント',
 		description:

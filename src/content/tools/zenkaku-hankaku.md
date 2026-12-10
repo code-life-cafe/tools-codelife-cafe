@@ -33,6 +33,7 @@ faq:
   - q: "入力したテキストはサーバーに送信されますか？"
     a: "送信されません。変換処理はブラウザ内のJavaScriptだけで行われ、入力テキストが外部サーバーへ送信されることはありません。"
 related:
+  - "kana-converter"
   - "char-count"
   - "unicode-converter"
   - "text-diff"
