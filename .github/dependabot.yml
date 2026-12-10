@@ -16,8 +16,17 @@ updates:
         patterns: ["astro", "@astrojs/*"]
       react:
         patterns: ["react", "react-dom", "@types/react*"]
+      # PlaywrightはCIコンテナのimage tag（.github/workflows/）と揃える必要があり、
+      # 人間承認（C）が要る。ほかのdev依存の取り込みを止めないよう別PRに分ける（#830）。
+      playwright:
+        patterns: ["@playwright/test", "playwright", "playwright-core"]
       dev-deps:
         dependency-type: "development"
+        update-types: ["minor", "patch"]
+      # 本番依存のminor/patchを1本にまとめ、PRの数と、mainが進むたびの作り直しを減らす。
+      # majorは影響が大きいので従来どおり個別PRにする。
+      prod-deps:
+        dependency-type: "production"
         update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"
     directory: "/"

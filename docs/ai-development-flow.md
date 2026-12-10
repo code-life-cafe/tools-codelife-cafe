@@ -84,7 +84,7 @@ PR購読（`subscribe_pr_activity`）はCI・レビュー・merge等のイベン
 
 ### レビュー完了信号
 
-完了信号は上記の独立レビュー記録（`claude-review:v1`）だけ。ローカルの自己点検・実装セッション自身の「確認した」という報告・コメント不在・Codex等の旧信号は代替にならない。記録が未取得・旧SHA・形式不正の間は未確認としてMergeせず、`wait-review` で再照合する（技術待ち。修正3周に数えない）。レビュー用サブエージェントを起動できない場合（利用上限等）は待ち状態と再開条件を記録して止め、他のモデルやCodexへ自動で切り替えない。CI内の `npm audit` は必要な依存検査だが、独立レビューの代用にはしない。旧Grok Bot運用ループ・Codex連携は歴史記録であり、現行フローでは使わない（[AGENTS.md](../AGENTS.md#歴史記録-旧運用と旧例外)）。
+完了信号は上記の独立レビュー記録（`claude-review:v1`）だけ。ローカルの自己点検・実装セッション自身の「確認した」という報告・コメント不在・Codex等の旧信号は代替にならない。記録が未取得・旧SHA・形式不正の間は未確認としてMergeせず、`wait-review` で再照合する（技術待ち。修正3周に数えない）。レビュー用サブエージェントを起動できない場合（利用上限等）は待ち状態と再開条件を記録して止め、他のモデルやCodexへ自動で切り替えない。CI内の `npm audit` は必要な依存検査だが、独立レビューの代用にはしない。旧Grok Bot運用ループ・Codex連携は歴史記録であり、現行フローでは使わない（[AGENTS.md](../AGENTS.md#prのマージ判断と実行)）。
 
 進行照合は `reviewState` で `clean`・`findings`（blocking未解決）・`unavailable`（記録なし）・`stale`（旧head）・`unknown`（形式不正・矛盾・未確認項目・時刻不正）を区別する。不明値を合格にも実指摘にも補完しない。`unavailable` / `stale` / `unknown` は `wait-review`（修正提案・修正周回消費なし）、`findings` は `blocked` とする。
 
@@ -100,6 +100,17 @@ PR購読（`subscribe_pr_activity`）はCI・レビュー・merge等のイベン
 両方の最新PRコミットの成功と独立レビュー、Risk Classに応じた人間承認をMerge前に確認する。未起動・取消・skip・失敗は成功扱いにしない。既存deploy.ymlはmain pushからE2Eを再利用し、成功後にdeployする。lint Workflowとは独立しているため、Merge前の必須チェック設定とmainへの直接push制限は外部の運用境界である。
 
 `.claude/hooks/post-edit.mjs` はローカルの整形・対象unitの補助に留まり、CIを代替しない。E2Eは共通fixtureで広告通信を遮断し、SWも無効化するので、privacyやPWA固有の変更ではそれを証明できる別の観測が必要。
+
+### 公開後の確認と切り戻し
+
+deploy.ymlの `production-smoke` は、公開SHA（build-info.json）の一致、wordcloudの生成・再生成、主要ツールのページ表示（HTTP 200・client:loadのハイドレーション完了・同一オリジンのページエラー/コンソールエラー0件）を確認する（`scripts/production-smoke.mjs`）。対象ページの一覧は `scripts/lib/production-smoke.mjs` の `SMOKE_PAGES` にある。失敗は公開確認失敗であり、Deployの成功と混同しない。
+
+本番で不具合が見つかった場合の切り戻し:
+
+1. 原因のMerge commitを特定し、Issueに症状・公開SHA・smokeの証拠を記録する。
+2. そのMerge commitを `git revert` するPRを作り、通常フロー（必須CI `lint` / `e2e`・同一headの独立レビュー・Merge条件）で進める。revert PRの区分は元のPRと同じとし、元がCならrevertにも人間承認が要る。ゲートの迂回・force push・mainへの直接pushはしない。
+3. Merge後、既存Deployと `production-smoke` の成功、公開SHAをIssueに記録する。
+4. Cloudflare Pagesの管理画面から直前のデプロイへ戻す即時ロールバックは、Claudeの権限外であり人間が行う。行った場合も、mainとの差を残さないよう上記のrevert PRで追いつかせる。
 
 ## 03 Optional QA Runbook
 
