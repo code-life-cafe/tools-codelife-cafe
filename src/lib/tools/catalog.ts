@@ -1096,6 +1096,34 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'pdf-rotate',
+		title: 'PDF回転',
+		description:
+			'PDFのページを90度単位で回転して保存。全ページ・指定ページに対応。外部送信なし。',
+		href: '/pdf-rotate/',
+		icon: 'RotateCw',
+		categories: ['PDF'],
+		categoryColor: 'border-l-destructive',
+		keywords: [
+			'PDF回転',
+			'向き',
+			'横向き',
+			'逆さま',
+			'90度',
+			'保存',
+			'アップロードしない',
+		],
+		related: ['pdf-split', 'pdf-merge', 'pdf-compress'],
+		llmsFull: {
+			useCase:
+				'PDFの全ページまたは指定ページを右90°・180°・左90°に回転して保存し直す（ページの回転情報のみ変更し、内容・順番は変えない）',
+			inputs:
+				'pdfFile（PDF、100MBまで。暗号化PDFは非対応）, pages（全ページ または「1,3-5」形式の指定）',
+			outputs: '回転済みPDF（{元のファイル名}_rotated.pdf）',
+			options: 'angle（右に90° | 180° | 左に90°）',
+		},
+	},
+	{
 		id: 'pdf-compress',
 		title: 'PDF圧縮',
 		description:
