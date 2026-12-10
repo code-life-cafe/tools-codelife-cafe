@@ -61,7 +61,7 @@ Claude CodeはPR作成・レビュー依頼で担当を終えず、Issue/PRに�
 
 レビューの実行は [.claude/agents/independent-reviewer.md](../.claude/agents/independent-reviewer.md) のサブエージェントを、Claude Code本体とは別の実行として起動する。対象PRの完全SHA・ACと、`git diff` を書き出した作業用ファイルのパスを渡す（レビュー担当はRead/Grep/Globのみで、書き込み・実行はできない）。実装者の説明だけで合格にせず、実差分・AC・テストを読んだ結果を返させる。
 
-**公開後の検証**は、既存の `deploy.yml` にある `production-smoke` ジョブの結果だけを自動の証拠にする。`deploy` ジョブで `dist/build-info.json`（コミットSHA・run ID。公開リポジトリで既知の値のみ）をbuild後・公開前に生成して公開し、`production-smoke` が固定の公開URL（tools.codelife.cafe）に対して、HTTP 200、`build-info.json` のSHAが今回のmerge SHAと一致すること（CDN反映待ちで最大約5分再試行）、既知の短いダミー入力でのワードクラウド生成・再生成を確認する。計測は `X-CLC-Synthetic` と計測リクエストの遮断で汚さない。結果（run ID・attempt・merge SHA・URL・HTTP・操作結果）は job summary と artifact `production-smoke-<run>-<attempt>` に残る。通信（本文読取を含む）には1回15秒、全体に約5分（スクリプト全体は10分、jobは20分）の上限があり、期限切れでも失敗の証拠を保存する。Merge後の判定は、Deploy runの集約表示（in_progressのまま残ることがある）を待たず、同じrun・attemptの `deploy` と `production-smoke` の両jobの完了・成功で判断し、1つでも未完了・失敗・欠落・別attemptなら進めない。進行照合のREST/GraphQLにも1回20秒・全体3分の上限がある。失敗はジョブ失敗＝公開確認失敗で、Deploy成功とは区別する。本番の実ブラウザでの目視やダウンロード内容までは含まない。誰かのコメント文字列は公開確認の証拠にしない。`production-smoke` が無いDeploy（導入前のrun）は `verify-production` として手動確認する。復旧はこの差分のrevert。
+**公開後の検証**は、既存の `deploy.yml` にある `production-smoke` ジョブの結果だけを自動の証拠にする。`deploy` ジョブで `dist/build-info.json`（コミットSHA・run ID。公開リポジトリで既知の値のみ）をbuild後・公開前に生成して公開し、`production-smoke` が固定の公開URL（tools.codelife.cafe）に対して、HTTP 200、`build-info.json` のSHAが今回のmerge SHAと一致すること（CDN反映待ちで最大約5分再試行）、既知の短いダミー入力でのワードクラウド生成・再生成と、主要ツールのページ表示（下の「公開後の確認と切り戻し」）を確認する。計測は `X-CLC-Synthetic` と計測リクエストの遮断で汚さない。結果（run ID・attempt・merge SHA・URL・HTTP・操作結果）は job summary と artifact `production-smoke-<run>-<attempt>` に残る。通信（本文読取を含む）には1回15秒、全体に約5分（スクリプト全体は10分、jobは20分）の上限があり、期限切れでも失敗の証拠を保存する。Merge後の判定は、Deploy runの集約表示（in_progressのまま残ることがある）を待たず、同じrun・attemptの `deploy` と `production-smoke` の両jobの完了・成功で判断し、1つでも未完了・失敗・欠落・別attemptなら進めない。進行照合のREST/GraphQLにも1回20秒・全体3分の上限がある。失敗はジョブ失敗＝公開確認失敗で、Deploy成功とは区別する。本番の実ブラウザでの目視やダウンロード内容までは含まない。誰かのコメント文字列は公開確認の証拠にしない。`production-smoke` が無いDeploy（導入前のrun）は `verify-production` として手動確認する。復旧はこの差分のrevert。
 
 PR購読（`subscribe_pr_activity`）はCI・レビュー・merge等のイベントで再開する実在の手段。複数PRが依存する場合は、各PRを購読し、イベントごとに本スクリプトで再取得して次の一手だけを実行する。日次21時・週次月08:52の読み取り専用の棚卸しを実装トリガーにはしない。
 
@@ -103,12 +103,12 @@ PR購読（`subscribe_pr_activity`）はCI・レビュー・merge等のイベン
 
 ### 公開後の確認と切り戻し
 
-deploy.ymlの `production-smoke` は、公開SHA（build-info.json）の一致、wordcloudの生成・再生成、主要ツールのページ表示（HTTP 200・client:loadのハイドレーション完了・同一オリジンのページエラー/コンソールエラー0件）を確認する（`scripts/production-smoke.mjs`）。対象ページの一覧は `scripts/lib/production-smoke.mjs` の `SMOKE_PAGES` にある。失敗は公開確認失敗であり、Deployの成功と混同しない。
+deploy.ymlの `production-smoke` は、公開SHA（build-info.json）の一致、wordcloudの生成・再生成、主要ツールのページ表示（HTTP 200・client:loadのハイドレーション完了・ページの未処理例外0件・同一オリジンまたは発生元不明のコンソールエラー0件。smokeが遮断した計測リクエストの失敗は除く）を確認する（`scripts/production-smoke.mjs`）。対象ページの一覧は `scripts/lib/production-smoke.mjs` の `SMOKE_PAGES` にある。失敗は公開確認失敗であり、Deployの成功と混同しない。
 
 本番で不具合が見つかった場合の切り戻し:
 
 1. 原因のMerge commitを特定し、Issueに症状・公開SHA・smokeの証拠を記録する。
-2. そのMerge commitを `git revert` するPRを作り、通常フロー（必須CI `lint` / `e2e`・同一headの独立レビュー・Merge条件）で進める。revert PRの区分は元のPRと同じとし、元がCならrevertにも人間承認が要る。ゲートの迂回・force push・mainへの直接pushはしない。
+2. そのMerge commitを `git revert` するPRを作り、通常フロー（必須CI `lint` / `e2e`・同一headの独立レビュー・Merge条件）で進める。revert PRの区分は元のPRと同じとし、revertの差分が別の境界（セキュリティ修正の取り消しなど）を変える場合は、より厳しい区分で扱う。元がCならrevertにも人間承認が要る。ゲートの迂回・force push・mainへの直接pushはしない。
 3. Merge後、既存Deployと `production-smoke` の成功、公開SHAをIssueに記録する。
 4. Cloudflare Pagesの管理画面から直前のデプロイへ戻す即時ロールバックは、Claudeの権限外であり人間が行う。行った場合も、mainとの差を残さないよう上記のrevert PRで追いつかせる。
 

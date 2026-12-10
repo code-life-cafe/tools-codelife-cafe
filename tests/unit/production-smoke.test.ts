@@ -363,3 +363,37 @@ test('summarize は主要ページの件数と失敗したページの理由を�
 	const notRun = summarize({ ...common, ok: false, pages: null });
 	assert.match(notRun, /主要ページ: 未実行/);
 });
+
+test('summarize は主要ページの成功件数と、例外で確認できなかった場合を書き分ける', () => {
+	const common = {
+		baseUrl: BASE,
+		expectedSha: SHA,
+		runId: '9',
+		runAttempt: '1',
+		http: { status: 200 },
+		buildInfo: { matched: { sha: SHA }, history: [1] },
+		operation: { ok: true },
+	};
+	const ok = summarize({
+		...common,
+		ok: true,
+		pages: {
+			ok: true,
+			results: [
+				evaluatePageCheck({ path: '/a/', status: 200, hydrated: true }),
+			],
+		},
+	});
+	assert.match(ok, /主要ページ: 成功\(1\/1件\)/);
+	const err = summarize({
+		...common,
+		ok: false,
+		pages: { ok: false, error: 'launch失敗', results: [] },
+	});
+	assert.match(err, /主要ページ: 失敗: launch失敗/);
+});
+
+test('URLとして解釈できない発生元のコンソールエラーは数える（見逃さない側に倒す）', () => {
+	const errors = relevantConsoleErrors(BASE, [{ text: 'x', url: 'not a url' }]);
+	assert.equal(errors.length, 1);
+});

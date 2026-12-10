@@ -71,8 +71,8 @@ function waitForHydration(page) {
 }
 
 // 主要ツールのページを開き、HTTP・ハイドレーション・ページエラー/コンソールエラーを確認する。
-async function checkPages(context, blocked) {
-	const results = [];
+// 結果は渡された配列へ1件ずつ足す（全体期限で打ち切られても、確認済みのページは証拠に残る）。
+async function checkPages(context, blocked, results) {
 	for (const path of SMOKE_PAGES) {
 		const page = await context.newPage();
 		page.setDefaultTimeout(30_000);
@@ -110,7 +110,7 @@ async function checkPages(context, blocked) {
 			}),
 		);
 	}
-	return { ok: results.every((r) => r.ok), results };
+	return results.every((r) => r.ok);
 }
 
 async function operate() {
@@ -145,8 +145,13 @@ async function operate() {
 			result.operation = { ok: false, error: String(e?.message ?? e) };
 		}
 		result.operation.blockedAnalyticsRequests = blocked.length;
+		result.pages = { ok: false, results: [] };
 		try {
-			result.pages = await checkPages(context, blocked);
+			result.pages.ok = await checkPages(
+				context,
+				blocked,
+				result.pages.results,
+			);
 		} catch (e) {
 			result.pages = { ok: false, error: String(e?.message ?? e), results: [] };
 		}
