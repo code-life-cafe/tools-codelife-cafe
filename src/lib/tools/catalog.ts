@@ -605,6 +605,34 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'xml-formatter',
+		title: 'XML整形・XML⇔JSON変換',
+		description:
+			'XMLを見やすく整形・圧縮。XML→JSON、JSON→XMLの変換と構文エラーの位置表示に対応。',
+		href: '/xml-formatter/',
+		icon: 'FileCode',
+		categories: ['開発ツール', 'データ処理'],
+		categoryColor: 'border-l-chart-1',
+		keywords: [
+			'XML',
+			'整形',
+			'フォーマット',
+			'圧縮',
+			'XML JSON 変換',
+			'構文チェック',
+			'pretty print',
+		],
+		related: ['json-formatter', 'yaml-json-toml', 'json-csv'],
+		llmsFull: {
+			useCase:
+				'XMLの整形（インデント）・圧縮、XML→JSON変換、JSON→XML変換、XMLの構文（整形式）チェック',
+			inputs: 'XML文字列、またはJSON文字列（200万文字まで）',
+			outputs:
+				'整形または圧縮したXML、JSON（属性は@名前、文字は#text）、エラー時は行・文字位置付きのメッセージ',
+			options: '変換の種類（4種類）、インデント（スペース2・4、タブ）',
+		},
+	},
+	{
 		id: 'yaml-json-toml',
 		title: 'YAML ⇔ JSON ⇔ TOML 変換',
 		description:
