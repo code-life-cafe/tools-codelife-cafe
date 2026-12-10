@@ -483,3 +483,65 @@ test('parseXml: DOCTYPEの内部サブセットにあるコメント・処理命
 		'DOCTYPE宣言が閉じられていません（1行目 1文字目）',
 	);
 });
+
+test('isValidXmlName / jsonToXml: 全角スペースなど、XMLの名前に使えない文字を含むキーはエラーにする', () => {
+	for (const name of [
+		'氏\u3000名',
+		'a\u2003b',
+		'a\u00a0b',
+		'a\u2028b',
+		'a\u2019b',
+		'a×',
+		'÷a',
+		'a\ud800',
+		'\u0301a',
+	]) {
+		assert.equal(isValidXmlName(name), false, JSON.stringify(name));
+	}
+	// 日本語・アクセント付き・中黒（2文字目以降）・U+10000 以上の漢字は使える
+	for (const name of ['氏名', 'é', 'a·b', '\u{20BB7}野', 'a\u0301']) {
+		assert.equal(isValidXmlName(name), true, JSON.stringify(name));
+	}
+	const config = { ...DEFAULT_XML_SETTINGS, mode: 'json-to-xml' as const };
+	assert.deepEqual(runXmlTool('{"氏\u3000名":"山田"}', config), {
+		ok: false,
+		error:
+			'「氏\u3000名」はXMLの要素名に使えません（先頭は文字か _、空白や記号は使えません）。',
+	});
+	assert.equal(runXmlTool('{"r":{"@a\u3000b":"1"}}', config).ok, false);
+	assert.equal(runXmlTool('{"\u{20BB7}野":"1"}', config).ok, true);
+	// XMLの解析でも、名前の途中の全角スペースは名前に含めない
+	assert.equal(
+		parseError('<氏\u3000名/>').message,
+		'属性の前に空白が必要です（1行目 3文字目）',
+	);
+	assert.equal(parseXml('<\u{20BB7}野 x="1"/>').root.name, '\u{20BB7}野');
+});
+
+test('xmlTrim: 途中に長い空白の連続があっても時間がかからない', () => {
+	const value = `x${' '.repeat(500_000)}y`;
+	const started = performance.now();
+	assert.equal(xmlTrim(`\n ${value}\t\r\n`), value);
+	assert.ok(performance.now() - started < 1000);
+	assert.equal(xmlTrim(''), '');
+	assert.equal(xmlTrim(' \t\r\n'), '');
+});
+
+test('jsonToXml: ネストはXMLの解析と同じ200段まで（出力をそのまま整形できる）', () => {
+	const nestedJson = (depth: number) => {
+		let value: unknown = '1';
+		for (let i = 0; i < depth; i++) value = { a: value };
+		return JSON.stringify(value);
+	};
+	const config = { ...DEFAULT_XML_SETTINGS, mode: 'json-to-xml' as const };
+	const ok = runXmlTool(nestedJson(MAX_DEPTH), config);
+	assert.ok(ok.ok);
+	assert.equal(
+		runXmlTool(ok.output, { ...DEFAULT_XML_SETTINGS, mode: 'format' }).ok,
+		true,
+	);
+	assert.deepEqual(runXmlTool(nestedJson(MAX_DEPTH + 1), config), {
+		ok: false,
+		error: `ネストが深すぎます（${MAX_DEPTH}段まで）。`,
+	});
+});

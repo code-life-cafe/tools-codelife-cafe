@@ -46,17 +46,26 @@ export class XmlParseError extends Error {
 	}
 }
 
-const NAME_START = /[:A-Z_a-zÀ-�]/;
-const NAME_CHAR = /[-.0-9:A-Z_a-z·À-�]/;
+// XML 1.0（第5版）の NameStartChar / NameChar。全角スペース（U+3000）や U+2000 台の空白・記号、× ÷ は名前に使えない。
+// 文字列を UTF-16 の1単位ずつ調べるため、U+10000 以上（サロゲートの上位 D800〜DB7F と下位）は単位ごとに許可する。
+const NAME_START_RANGES =
+	':A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD';
+const NAME_START = new RegExp(`[${NAME_START_RANGES}\\uD800-\\uDB7F]`);
+const NAME_CHAR = new RegExp(
+	`[${NAME_START_RANGES}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F\\u2040\\uD800-\\uDB7F\\uDC00-\\uDFFF]`,
+);
+// 名前全体の検査用（コードポイント単位。対になっていないサロゲートは通さない）
+const NAME_START_CP =
+	'[:A-Z_a-z\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2FF}\\u{370}-\\u{37D}\\u{37F}-\\u{1FFF}\\u{200C}\\u{200D}\\u{2070}-\\u{218F}\\u{2C00}-\\u{2FEF}\\u{3001}-\\u{D7FF}\\u{F900}-\\u{FDCF}\\u{FDF0}-\\u{FFFD}\\u{10000}-\\u{EFFFF}]';
+const NAME_PATTERN = new RegExp(
+	`^${NAME_START_CP}(?:${NAME_START_CP}|[\\-.0-9\\u{B7}\\u{300}-\\u{36F}\\u{203F}\\u{2040}])*$`,
+	'u',
+);
 const WHITESPACE = /[ \t\r\n]/;
 
 /** XMLの名前（要素名・属性名）として使えるか */
 export function isValidXmlName(name: string): boolean {
-	if (name.length === 0 || !NAME_START.test(name[0])) return false;
-	for (let i = 1; i < name.length; i++) {
-		if (!NAME_CHAR.test(name[i])) return false;
-	}
-	return true;
+	return NAME_PATTERN.test(name);
 }
 
 function positionOf(text: string, index: number) {
@@ -353,7 +362,16 @@ function serializeLeaf(node: Exclude<XmlNode, XmlElement>): string {
  * String.prototype.trim は全角スペースやNBSPも取り除くが、それらはXMLでは文字データなので使わない。
  */
 export function xmlTrim(value: string): string {
-	return value.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+	// 正規表現だと途中の長い空白の連続で時間がかかるため、前後から1文字ずつ調べる
+	let start = 0;
+	let end = value.length;
+	while (start < end && isXmlSpace(value.charCodeAt(start))) start += 1;
+	while (end > start && isXmlSpace(value.charCodeAt(end - 1))) end -= 1;
+	return start === 0 && end === value.length ? value : value.slice(start, end);
+}
+
+function isXmlSpace(code: number): boolean {
+	return code === 0x20 || code === 0x09 || code === 0x0d || code === 0x0a;
 }
 
 /** XMLの空白だけのテキストかどうか */
@@ -610,7 +628,7 @@ function jsonToXmlLines(
 	level: number,
 	lines: string[],
 ) {
-	if (level > MAX_DEPTH) {
+	if (level >= MAX_DEPTH) {
 		throw new JsonToXmlError(`ネストが深すぎます（${MAX_DEPTH}段まで）。`);
 	}
 	if (!isValidXmlName(name)) {
