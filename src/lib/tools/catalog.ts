@@ -874,7 +874,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 				'imageFiles（画像ファイル群）, mode（vertical | horizontal | grid）, columns（グリッド列数）, gap（余白）, padding（外周）, background（背景色）',
 			outputs: '結合済み画像ファイル（PNG / JPEG / WebP）',
 			options:
-				'結合モード、列数、余白、外周、背景色（透過可）、セルサイズ方針、揃え、出力形式・品質',
+				'結合モード、列数、余白、外周、背景色（透過可）、セルサイズ方針（原寸・大きい画像にそろえる・小さい画像にそろえる・統一セル・切り抜いてそろえる）、揃え、出力形式・品質',
 		},
 	},
 	{

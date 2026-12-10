@@ -24,13 +24,13 @@ import {
 	exportCanvas,
 	extractPastedImages,
 	type ImageSize,
-	isTextEntryTarget,
 	loadImageBitmap,
 	MAX_FILE_COUNT,
 	type MergeOptions,
 	mergeImages,
 	releaseCanvas,
 	scaleLayout,
+	shouldLeavePasteToTarget,
 	validateBatch,
 	validateImageFile,
 	waitForNextPaint,
@@ -218,12 +218,20 @@ export function ImageMergePage() {
 
 	// 貼り付け（Ctrl+V / ⌘V）で画像を追加する（#790）。paste イベントだけを使い、
 	// クリップボードの読み取り許可は求めない。画像を含まない貼り付けと、
-	// 文字入力欄への貼り付けは既定の動作のままにする。
+	// 文字入力欄への文字を含む貼り付けは既定の動作のままにする。数値欄にフォーカスが
+	// 残っていても、画像だけの貼り付けは画像として受ける（#855）。
 	useEffect(() => {
 		const onPaste = (event: ClipboardEvent) => {
-			if (isTextEntryTarget(event.target as HTMLElement | null)) return;
 			const images = extractPastedImages(event.clipboardData);
 			if (images.length === 0) return;
+			if (
+				shouldLeavePasteToTarget(
+					event.target as HTMLElement | null,
+					event.clipboardData,
+				)
+			) {
+				return;
+			}
 			event.preventDefault();
 			if (busyRef.current) return;
 			void handleFilesSelect(images);

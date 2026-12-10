@@ -8,11 +8,13 @@ import { test } from 'node:test';
 import {
 	assertCanvasWithinLimit,
 	buildMergedFilename,
+	computeCoverCrop,
 	computeLayout,
 	computePreviewScale,
 	computePreviewSourceSize,
 	DEFAULT_MERGE_OPTIONS,
 	extractPastedImages,
+	hasPastedText,
 	type ImageSize,
 	isTextEntryTarget,
 	MAX_CANVAS_DIMENSION,
@@ -23,6 +25,7 @@ import {
 	mimeForFormat,
 	PREVIEW_MAX_PIXELS,
 	scaleLayout,
+	shouldLeavePasteToTarget,
 	validateBatch,
 	validateImageFile,
 } from '../../src/lib/tools/image-merge.ts';
@@ -612,5 +615,341 @@ test('isTextEntryTarget: ボタン・スライダー・色・ファイル選択�
 	assert.equal(isTextEntryTarget({ tagName: 'BODY' }), false);
 	for (const type of ['range', 'color', 'file', 'checkbox', 'radio']) {
 		assert.equal(isTextEntryTarget({ tagName: 'INPUT', type }), false);
+	}
+});
+
+// ---------------------------------------------------------------------------
+// 数値欄での貼り付け（#855）
+// ---------------------------------------------------------------------------
+
+function pasteData(text: string | null) {
+	return {
+		files: [fakeFile('shot.png', 'image/png')],
+		getData: (format: string) =>
+			format === 'text/plain' && text !== null ? text : '',
+	};
+}
+
+test('hasPastedText: text/plain が空でなければ true', () => {
+	assert.equal(hasPastedText(pasteData('A1')), true);
+	assert.equal(hasPastedText(pasteData('')), false);
+	assert.equal(hasPastedText(pasteData(null)), false);
+	assert.equal(hasPastedText(null), false);
+	assert.equal(hasPastedText({}), false);
+	assert.equal(
+		hasPastedText({
+			getData: () => {
+				throw new Error('読めない');
+			},
+		}),
+		false,
+	);
+});
+
+test('shouldLeavePasteToTarget: 入力欄でも、文字のない貼り付けは画像として受ける', () => {
+	const number = { tagName: 'INPUT', type: 'number' };
+	assert.equal(shouldLeavePasteToTarget(number, pasteData(null)), false);
+	assert.equal(shouldLeavePasteToTarget(number, pasteData('')), false);
+	assert.equal(
+		shouldLeavePasteToTarget({ tagName: 'TEXTAREA' }, pasteData(null)),
+		false,
+	);
+});
+
+test('shouldLeavePasteToTarget: 入力欄への文字を含む貼り付けと contenteditable は既定の動作に任せる', () => {
+	assert.equal(
+		shouldLeavePasteToTarget(
+			{ tagName: 'INPUT', type: 'number' },
+			pasteData('12'),
+		),
+		true,
+	);
+	assert.equal(
+		shouldLeavePasteToTarget({ tagName: 'TEXTAREA' }, pasteData('A1')),
+		true,
+	);
+	assert.equal(
+		shouldLeavePasteToTarget(
+			{ tagName: 'DIV', isContentEditable: true },
+			pasteData(null),
+		),
+		true,
+	);
+});
+
+test('shouldLeavePasteToTarget: 入力欄以外は文字があっても任せない（画像として受ける）', () => {
+	assert.equal(
+		shouldLeavePasteToTarget({ tagName: 'BODY' }, pasteData('A1')),
+		false,
+	);
+	assert.equal(
+		shouldLeavePasteToTarget({ tagName: 'BUTTON' }, pasteData('A1')),
+		false,
+	);
+	assert.equal(shouldLeavePasteToTarget(null, pasteData('A1')), false);
+});
+
+// ---------------------------------------------------------------------------
+// サイズ方針: 小さい画像にそろえる（fit-min）・切り抜いてそろえる（cover）・グリッドのゆがみ（#855）
+// ---------------------------------------------------------------------------
+
+const RED_SIZE: ImageSize = { width: 120, height: 80 };
+const BLUE_SIZE: ImageSize = { width: 80, height: 60 };
+
+/** セルの縦横比が元画像（切り抜き後）の縦横比と同じ（丸めの1px以内）= ゆがんでいない */
+function assertNotDistorted(
+	size: ImageSize,
+	cell: { w: number; h: number; crop?: { w: number; h: number } },
+	label: string,
+) {
+	const srcW = size.width * (cell.crop?.w ?? 1);
+	const srcH = size.height * (cell.crop?.h ?? 1);
+	const expectedH = (cell.w / srcW) * srcH;
+	const expectedW = (cell.h / srcH) * srcW;
+	assert.ok(
+		Math.abs(cell.h - expectedH) <= 1 || Math.abs(cell.w - expectedW) <= 1,
+		`${label}: ${srcW}x${srcH} を ${cell.w}x${cell.h} に描いていてゆがんでいる`,
+	);
+}
+
+test('vertical/fit-min: 全画像が最小幅に縮小され、拡大される画像はない', () => {
+	const layout = computeLayout(
+		[RED_SIZE, BLUE_SIZE],
+		opts({ mode: 'vertical', fit: 'fit-min', gap: 10, padding: 5 }),
+	);
+	// 赤 120x80 → 80x53、青は 80x60 のまま
+	assert.deepEqual(layout.cells, [
+		{ x: 5, y: 5, w: 80, h: 53 },
+		{ x: 5, y: 68, w: 80, h: 60 },
+	]);
+	assert.equal(layout.width, 90);
+	assert.equal(layout.height, 5 + 53 + 10 + 60 + 5);
+});
+
+test('horizontal/fit-min: 全画像が最小高さに縮小される', () => {
+	const layout = computeLayout(
+		[RED_SIZE, BLUE_SIZE],
+		opts({ mode: 'horizontal', fit: 'fit-min', gap: 0, padding: 0 }),
+	);
+	// 赤 120x80 → 90x60、青は 80x60 のまま
+	assert.deepEqual(layout.cells, [
+		{ x: 0, y: 0, w: 90, h: 60 },
+		{ x: 90, y: 0, w: 80, h: 60 },
+	]);
+	assert.equal(layout.width, 170);
+	assert.equal(layout.height, 60);
+});
+
+test('grid/fit-min: 列幅は最小幅、行の高さはその行で最も高い画像', () => {
+	const tall: ImageSize = { width: 80, height: 200 };
+	const layout = computeLayout(
+		[RED_SIZE, BLUE_SIZE, tall],
+		opts({
+			mode: 'grid',
+			columns: 2,
+			fit: 'fit-min',
+			gap: 4,
+			padding: 0,
+			align: 'start',
+		}),
+	);
+	assert.deepEqual(layout.cells, [
+		{ x: 0, y: 0, w: 80, h: 53 },
+		{ x: 84, y: 0, w: 80, h: 60 },
+		{ x: 0, y: 64, w: 80, h: 200 },
+	]);
+	assert.equal(layout.width, 164);
+	assert.equal(layout.height, 60 + 4 + 200);
+});
+
+test('fit-min: どのモードでも元より大きく描かれる画像はない', () => {
+	const sizes: ImageSize[] = [
+		{ width: 300, height: 100 },
+		{ width: 90, height: 400 },
+		{ width: 200, height: 200 },
+	];
+	for (const mode of ['vertical', 'horizontal', 'grid'] as const) {
+		const layout = computeLayout(
+			sizes,
+			opts({ mode, columns: 2, fit: 'fit-min' }),
+		);
+		layout.cells.forEach((cell, i) => {
+			assert.ok(cell.w <= sizes[i].width, `${mode} ${i}: 幅が拡大された`);
+			assert.ok(cell.h <= sizes[i].height, `${mode} ${i}: 高さが拡大された`);
+			assertNotDistorted(sizes[i], cell, `${mode} ${i}`);
+		});
+	}
+});
+
+test('grid/fit-width: 縦横比の違う画像が混ざってもゆがまない（#855 回帰）', () => {
+	// 修正前は青(80x60)を幅120へ拡大した 120x90 が、セル高さ80に切り詰められ 120x80 で描かれていた
+	const layout = computeLayout(
+		[RED_SIZE, BLUE_SIZE],
+		opts({
+			mode: 'grid',
+			columns: 2,
+			fit: 'fit-width',
+			gap: 0,
+			padding: 0,
+			align: 'center',
+		}),
+	);
+	assert.deepEqual(layout.cells, [
+		{ x: 0, y: 5, w: 120, h: 80 },
+		{ x: 120, y: 0, w: 120, h: 90 },
+	]);
+	assert.equal(layout.width, 240);
+	assert.equal(layout.height, 90);
+	assertNotDistorted(RED_SIZE, layout.cells[0], '赤');
+	assertNotDistorted(BLUE_SIZE, layout.cells[1], '青');
+});
+
+test('grid/fit-width: 同じ大きさの画像だけなら出力サイズは従来どおり（行×セル）', () => {
+	const sizes: ImageSize[] = new Array(5).fill({ width: 100, height: 60 });
+	const layout = computeLayout(
+		sizes,
+		opts({ mode: 'grid', columns: 2, fit: 'fit-width', gap: 10, padding: 20 }),
+	);
+	assert.equal(layout.width, 2 * 100 + 10 + 40);
+	assert.equal(layout.height, 3 * 60 + 2 * 10 + 40);
+	assert.deepEqual(layout.cells[4], { x: 20, y: 160, w: 100, h: 60 });
+});
+
+test('grid/fit-width: 行ごとの高さが違っても、次の行は前の行の高さの分だけ下がる', () => {
+	const sizes: ImageSize[] = [
+		{ width: 100, height: 50 },
+		{ width: 100, height: 150 },
+		{ width: 100, height: 30 },
+	];
+	const layout = computeLayout(
+		sizes,
+		opts({
+			mode: 'grid',
+			columns: 2,
+			fit: 'fit-width',
+			gap: 0,
+			padding: 0,
+			align: 'end',
+		}),
+	);
+	assert.deepEqual(layout.cells, [
+		{ x: 0, y: 100, w: 100, h: 50 },
+		{ x: 100, y: 0, w: 100, h: 150 },
+		{ x: 0, y: 150, w: 100, h: 30 },
+	]);
+	assert.equal(layout.height, 180);
+});
+
+test('computeCoverCrop: はみ出す側だけを切り、位置は align に従う', () => {
+	// 120x80 を 80x60 のセルへ: 0.75倍で 90x60 → 横を 80/90 だけ残す
+	const center = computeCoverCrop(RED_SIZE, 80, 60, 'center');
+	assert.ok(Math.abs(center.w - 80 / 90) < 1e-9);
+	assert.equal(center.h, 1);
+	assert.ok(Math.abs(center.x - (1 - 80 / 90) / 2) < 1e-9);
+	assert.equal(center.y, 0);
+
+	assert.equal(computeCoverCrop(RED_SIZE, 80, 60, 'start').x, 0);
+	const end = computeCoverCrop(RED_SIZE, 80, 60, 'end');
+	assert.ok(Math.abs(end.x + end.w - 1) < 1e-9);
+
+	// 縦長を横長のセルへ: 縦を切る
+	const tall = computeCoverCrop({ width: 100, height: 400 }, 100, 100, 'end');
+	assert.equal(tall.w, 1);
+	assert.equal(tall.h, 0.25);
+	assert.equal(tall.y, 0.75);
+});
+
+test('computeCoverCrop: 同じ縦横比・不正なサイズは切り抜きなし（全体）', () => {
+	const full = { x: 0, y: 0, w: 1, h: 1 };
+	assert.deepEqual(computeCoverCrop(BLUE_SIZE, 80, 60, 'center'), full);
+	assert.deepEqual(computeCoverCrop(BLUE_SIZE, 40, 30, 'end'), full);
+	assert.deepEqual(
+		computeCoverCrop({ width: 0, height: 10 }, 10, 10, 'center'),
+		full,
+	);
+	assert.deepEqual(computeCoverCrop(BLUE_SIZE, 0, 10, 'center'), full);
+});
+
+test('cover: 全セルが最小幅×最小高さで、余白なく並び、ゆがまない', () => {
+	const sizes: ImageSize[] = [RED_SIZE, BLUE_SIZE, { width: 100, height: 300 }];
+	const cases = [
+		{ mode: 'vertical', width: 80, height: 180 },
+		{ mode: 'horizontal', width: 240, height: 60 },
+		{ mode: 'grid', width: 160, height: 120 },
+	] as const;
+	for (const c of cases) {
+		const layout = computeLayout(
+			sizes,
+			opts({ mode: c.mode, columns: 2, fit: 'cover', gap: 0, padding: 0 }),
+		);
+		assert.equal(layout.width, c.width, `${c.mode} 幅`);
+		assert.equal(layout.height, c.height, `${c.mode} 高さ`);
+		layout.cells.forEach((cell, i) => {
+			assert.equal(cell.w, 80, `${c.mode} ${i} セル幅`);
+			assert.equal(cell.h, 60, `${c.mode} ${i} セル高さ`);
+			assert.ok(cell.crop, `${c.mode} ${i} 切り抜きあり`);
+			assertNotDistorted(sizes[i], cell, `${c.mode} ${i}`);
+		});
+	}
+});
+
+test('cover: gap と padding が反映され、グリッドのセル位置が正しい', () => {
+	const layout = computeLayout(
+		[RED_SIZE, BLUE_SIZE, RED_SIZE],
+		opts({ mode: 'grid', columns: 2, fit: 'cover', gap: 10, padding: 20 }),
+	);
+	assert.equal(layout.width, 2 * 80 + 10 + 40);
+	assert.equal(layout.height, 2 * 60 + 10 + 40);
+	assert.deepEqual(
+		layout.cells.map((c) => [c.x, c.y]),
+		[
+			[20, 20],
+			[110, 20],
+			[20, 90],
+		],
+	);
+});
+
+test('cover 以外の方針のセルには切り抜きが付かない', () => {
+	for (const fit of [
+		'original',
+		'fit-width',
+		'fit-min',
+		'uniform-cell',
+	] as const) {
+		for (const mode of ['vertical', 'horizontal', 'grid'] as const) {
+			const layout = computeLayout([RED_SIZE, BLUE_SIZE], opts({ mode, fit }));
+			for (const cell of layout.cells) {
+				assert.equal(cell.crop, undefined, `${mode}/${fit}`);
+			}
+		}
+	}
+});
+
+test('scaleLayout: 切り抜き（割合）は縮小しても同じ値を引き継ぐ', () => {
+	const layout = computeLayout(
+		[
+			{ width: 4000, height: 3000 },
+			{ width: 3000, height: 3000 },
+		],
+		opts({ mode: 'vertical', fit: 'cover', gap: 0, padding: 0 }),
+	);
+	const scaled = scaleLayout(layout, 0.25);
+	assert.equal(scaled.width, 750);
+	assert.deepEqual(scaled.cells[0].crop, layout.cells[0].crop);
+	assert.deepEqual(scaled.cells[1].crop, layout.cells[1].crop);
+	assert.equal(scaled.cells[0].crop?.w, 0.75);
+});
+
+test('1枚だけなら fit-min・cover とも原寸で切り抜きなし', () => {
+	for (const fit of ['fit-min', 'cover'] as const) {
+		for (const mode of ['vertical', 'horizontal', 'grid'] as const) {
+			const layout = computeLayout([RED_SIZE], opts({ mode, fit }));
+			assert.equal(layout.width, 120, `${mode}/${fit}`);
+			assert.equal(layout.height, 80, `${mode}/${fit}`);
+			const { crop, ...box } = layout.cells[0];
+			assert.deepEqual(box, { x: 0, y: 0, w: 120, h: 80 });
+			if (crop) assert.deepEqual(crop, { x: 0, y: 0, w: 1, h: 1 });
+		}
 	}
 });
