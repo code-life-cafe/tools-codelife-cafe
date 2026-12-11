@@ -7,14 +7,47 @@ const FIXTURES = path.join(process.cwd(), 'tests', 'e2e', 'fixtures');
 const PDF_5PAGES = path.join(FIXTURES, 'sample-5pages.pdf');
 const ENCRYPTED = path.join(FIXTURES, 'encrypted.pdf');
 
-const fileInput = (page: import('@playwright/test').Page) =>
-	page.locator('input[type="file"]');
+type Page = import('@playwright/test').Page;
+
+const fileInput = (page: Page) => page.locator('input[type="file"]');
 
 /** PDFを投入してページ数表示（読み込み完了）を待つ */
-async function uploadPdf(page: import('@playwright/test').Page) {
+async function uploadPdf(page: Page) {
 	await fileInput(page).setInputFiles(PDF_5PAGES);
 	await expect(page.getByTestId('pdf-page-count')).toContainText('全5ページ');
 }
+
+type GateWindow = typeof window & {
+	gateNextRead?: boolean;
+	releaseRead?: () => void;
+};
+
+/**
+ * File.prototype.arrayBuffer を差し替え、slow.pdf の読み込み、または
+ * gateNextRead を立てた後の最初の読み込みを releaseRead() まで止める
+ * （file.slice() は Blob なので先頭5バイトの検証は止めない）。
+ */
+async function installReadGate(page: Page) {
+	await page.addInitScript(() => {
+		const w = window as GateWindow;
+		const read = File.prototype.arrayBuffer;
+		File.prototype.arrayBuffer = async function (this: File) {
+			if (this.name === 'slow.pdf' || w.gateNextRead) {
+				w.gateNextRead = false;
+				await new Promise<void>((resolve) => {
+					w.releaseRead = resolve;
+				});
+			}
+			return read.call(this);
+		};
+	});
+}
+
+const waitForGate = (page: Page) =>
+	page.waitForFunction(() => !!(window as GateWindow).releaseRead);
+
+const releaseGate = (page: Page) =>
+	page.evaluate(() => (window as GateWindow).releaseRead?.());
 
 /** ZIPバイナリの PK シグネチャと EOCD のエントリ数を検証する */
 function expectZipEntries(buf: Buffer, expected: number) {
@@ -141,5 +174,87 @@ test.describe('PDF分割・ページ抽出', () => {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await uploadPdf(page);
 		await expect(page.getByRole('tab', { name: '範囲で分割' })).toBeVisible();
+	});
+});
+
+test.describe('PDF分割: 読み込み・処理中の選び直しとクリア（#869）', () => {
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await installReadGate(page);
+		await createToolPage('pdf-split').goto();
+	});
+
+	test('読み込み中に検証で落ちるファイルを選び直すと、読み込み中表示が消える', async ({
+		page,
+	}) => {
+		await fileInput(page).setInputFiles({
+			name: 'slow.pdf',
+			mimeType: 'application/pdf',
+			buffer: fs.readFileSync(PDF_5PAGES),
+		});
+		await waitForGate(page);
+		const loadingText = page.getByText('PDFを読み込み中…', { exact: true });
+		await expect(loadingText).toBeVisible();
+		await fileInput(page).setInputFiles({
+			name: 'fake.pdf',
+			mimeType: 'application/pdf',
+			buffer: Buffer.from('これはPDFではありません'),
+		});
+		await expect(page.getByRole('alert')).toContainText(
+			'PDFファイルとして読み込めません',
+		);
+		await expect(loadingText).toHaveCount(0);
+		await releaseGate(page);
+		await expect(page.getByTestId('pdf-page-count')).toHaveCount(0);
+	});
+
+	test('範囲・抽出の入力欄のアクセシブルネームが見えているラベルと一致する', async ({
+		page,
+	}) => {
+		await uploadPdf(page);
+		for (const [tab, id, expected, hint] of [
+			['範囲で分割', 'range-input', '分割範囲', /各範囲が個別のPDFになります/],
+			['ページ抽出', 'extract-input', '抽出ページ', /1つのPDFにまとまります/],
+		] as const) {
+			await page.getByRole('tab', { name: tab }).click();
+			await expect(page.locator(`label[for="${id}"]`)).toHaveText(expected);
+			const input = page.getByRole('textbox', { name: expected, exact: true });
+			await expect(input).toBeVisible();
+			await expect(input).toHaveAccessibleDescription(hint);
+		}
+	});
+
+	test('処理中に「選択をクリア」すると、自動ダウンロードされない', async ({
+		page,
+	}) => {
+		const downloads: string[] = [];
+		page.on('download', (d) => downloads.push(d.suggestedFilename()));
+		await uploadPdf(page);
+		await page.getByRole('tab', { name: 'ページ抽出' }).click();
+		await page.getByLabel('抽出ページ').fill('2,4');
+		await page.evaluate(() => {
+			(window as GateWindow).gateNextRead = true;
+		});
+		await page.getByRole('button', { name: '抽出してダウンロード' }).click();
+		await waitForGate(page);
+		await expect(page.getByText('処理中…')).toBeVisible();
+		await page.getByRole('button', { name: '選択をクリア' }).click();
+		await releaseGate(page);
+		await expect(page.getByText('処理中…')).toHaveCount(0);
+		await expect(page.getByTestId('split-results')).toHaveCount(0);
+
+		// 中断した処理より後に始めた処理のダウンロードだけが届く
+		await fileInput(page).setInputFiles({
+			name: 'second.pdf',
+			mimeType: 'application/pdf',
+			buffer: fs.readFileSync(PDF_5PAGES),
+		});
+		await expect(page.getByTestId('pdf-page-count')).toContainText('全5ページ');
+		await page.getByRole('tab', { name: 'ページ抽出' }).click();
+		await page.getByLabel('抽出ページ').fill('2,4');
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '抽出してダウンロード' }).click();
+		await downloadPromise;
+		expect(downloads).toEqual(['second_extract.pdf']);
+		await expect(page.getByTestId('split-results')).toBeVisible();
 	});
 });

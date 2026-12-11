@@ -44,15 +44,24 @@ export function PdfSplitPage() {
 	const [mode, setMode] = useState<SplitMode>('range');
 	const [rangeInput, setRangeInput] = useState('');
 	const [extractInput, setExtractInput] = useState('');
-	const { processing, progress, result, clearResult, error, setError, run } =
-		useSingleResultProcessing<SplitResult>({
-			fallbackErrorMessage: '処理に失敗しました。',
-		});
+	const {
+		processing,
+		progress,
+		result,
+		clearResult,
+		error,
+		setError,
+		run,
+		cancel,
+	} = useSingleResultProcessing<SplitResult>({
+		fallbackErrorMessage: '処理に失敗しました。',
+	});
 	const outputs = result?.outputs ?? [];
 	const zipBlob = result?.zipBlob ?? null;
 	const zipName = result?.zipName ?? '';
 	// 読み込み中に別ファイルが選択された場合、古い loadPdfInfo の結果で
-	// 新しい選択を上書きしないためのリクエストトークン
+	// 新しい選択を上書きしないためのリクエストトークン。
+	// 「選択をクリア」でも進めるため、処理中にクリアされたかの判定にも使う。
 	const loadIdRef = useRef(0);
 
 	const baseName = useMemo(
@@ -90,6 +99,9 @@ export function PdfSplitPage() {
 	const handleFileSelect = useCallback(
 		async (selected: File) => {
 			const loadId = ++loadIdRef.current;
+			// 前の読み込み中に選び直した場合、前の読み込みの finally は
+			// loadId 不一致で setLoading(false) しないため、ここで戻す
+			setLoading(false);
 			setError(null);
 			resetOutputs();
 			setFile(null);
@@ -130,6 +142,8 @@ export function PdfSplitPage() {
 
 	const handleClear = useCallback(() => {
 		loadIdRef.current++;
+		// 処理中なら中断し、結果の表示・自動ダウンロードを行わない
+		cancel();
 		setLoading(false);
 		setFile(null);
 		setPageCount(0);
@@ -137,7 +151,7 @@ export function PdfSplitPage() {
 		setRangeInput('');
 		setExtractInput('');
 		resetOutputs();
-	}, [resetOutputs, setError]);
+	}, [cancel, resetOutputs, setError]);
 
 	const handleRun = useCallback(async () => {
 		if (!file || pageCount === 0) return;
@@ -155,6 +169,9 @@ export function PdfSplitPage() {
 			ranges = mode === 'extract' ? [parsed.ranges.flat()] : parsed.ranges;
 		}
 
+		const loadId = loadIdRef.current;
+		// 処理中に「選択をクリア」された場合は、ダウンロード・エラー表示をしない
+		const isCleared = () => loadId !== loadIdRef.current;
 		await run(ranges.length, async (onProgress) => {
 			try {
 				// bytes はこのスコープ内のみで保持し、処理完了後に参照を解放する
@@ -171,7 +188,7 @@ export function PdfSplitPage() {
 				}));
 
 				if (files.length === 1) {
-					downloadBlob(files[0].blob, files[0].fileName);
+					if (!isCleared()) downloadBlob(files[0].blob, files[0].fileName);
 					return { outputs: files, zipBlob: null, zipName: '' };
 				}
 
@@ -181,15 +198,16 @@ export function PdfSplitPage() {
 						files.map((f, i) => ({ name: names[i], data: f.blob })),
 					);
 					const zipName = `${baseName}_split.zip`;
-					downloadBlob(zip, zipName);
+					if (!isCleared()) downloadBlob(zip, zipName);
 					return { outputs: files, zipBlob: zip, zipName };
 				} catch (zipErr) {
 					// ZIP化に失敗しても分割済みファイル自体は個別ダウンロード可能な状態で残す
-					setError(
-						zipErr instanceof Error
-							? `ZIP作成に失敗しました: ${zipErr.message}`
-							: 'ZIP作成に失敗しました。',
-					);
+					if (!isCleared())
+						setError(
+							zipErr instanceof Error
+								? `ZIP作成に失敗しました: ${zipErr.message}`
+								: 'ZIP作成に失敗しました。',
+						);
 					return { outputs: files, zipBlob: null, zipName: '' };
 				}
 			} catch (err) {
@@ -270,35 +288,41 @@ export function PdfSplitPage() {
 							<TabsTrigger value="single">1ページずつ分割</TabsTrigger>
 						</TabsList>
 						<TabsContent value="range" className="space-y-2">
-							<label
-								className="text-sm text-muted-foreground"
-								htmlFor="range-input"
-							>
-								分割する範囲をカンマ区切りで指定します。各範囲が個別のPDFになります。
+							<label className="text-sm font-medium" htmlFor="range-input">
+								分割範囲
 							</label>
+							<p
+								id="range-input-hint"
+								className="text-sm text-muted-foreground"
+							>
+								カンマ区切りで指定します。各範囲が個別のPDFになります。
+							</p>
 							<Input
 								id="range-input"
 								value={rangeInput}
 								onChange={(e) => setRangeInput(e.target.value)}
 								placeholder={`例: 1-3,4-${pageCount}`}
 								disabled={processing}
-								aria-label="分割範囲"
+								aria-describedby="range-input-hint"
 							/>
 						</TabsContent>
 						<TabsContent value="extract" className="space-y-2">
-							<label
-								className="text-sm text-muted-foreground"
-								htmlFor="extract-input"
-							>
-								抽出するページを指定します。指定したページが1つのPDFにまとまります。
+							<label className="text-sm font-medium" htmlFor="extract-input">
+								抽出ページ
 							</label>
+							<p
+								id="extract-input-hint"
+								className="text-sm text-muted-foreground"
+							>
+								指定したページが1つのPDFにまとまります。
+							</p>
 							<Input
 								id="extract-input"
 								value={extractInput}
 								onChange={(e) => setExtractInput(e.target.value)}
 								placeholder="例: 2,4,6-8"
 								disabled={processing}
-								aria-label="抽出ページ"
+								aria-describedby="extract-input-hint"
 							/>
 						</TabsContent>
 						<TabsContent value="single">
