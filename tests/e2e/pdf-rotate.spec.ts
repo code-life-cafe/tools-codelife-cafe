@@ -17,6 +17,38 @@ async function uploadPdf(page: Page) {
 	await expect(page.getByTestId('pdf-page-count')).toContainText('全5ページ');
 }
 
+type GateWindow = typeof window & {
+	gateNextRead?: boolean;
+	releaseRead?: () => void;
+};
+
+/**
+ * File.prototype.arrayBuffer を差し替え、slow.pdf の読み込み、または
+ * gateNextRead を立てた後の最初の読み込みを releaseRead() まで止める
+ * （file.slice() は Blob なので先頭5バイトの検証は止めない）。
+ */
+async function installReadGate(page: Page) {
+	await page.addInitScript(() => {
+		const w = window as GateWindow;
+		const read = File.prototype.arrayBuffer;
+		File.prototype.arrayBuffer = async function (this: File) {
+			if (this.name === 'slow.pdf' || w.gateNextRead) {
+				w.gateNextRead = false;
+				await new Promise<void>((resolve) => {
+					w.releaseRead = resolve;
+				});
+			}
+			return read.call(this);
+		};
+	});
+}
+
+const waitForGate = (page: Page) =>
+	page.waitForFunction(() => !!(window as GateWindow).releaseRead);
+
+const releaseGate = (page: Page) =>
+	page.evaluate(() => (window as GateWindow).releaseRead?.());
+
 /** ダウンロードしたPDFの各ページの /Rotate 値を返す */
 async function downloadedRotations(
 	download: import('@playwright/test').Download,
@@ -165,5 +197,81 @@ test.describe('PDF回転', () => {
 
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await expect(page.getByRole('radio', { name: '全ページ' })).toBeVisible();
+	});
+});
+
+test.describe('PDF回転: 読み込み・処理中の選び直しとクリア（#869）', () => {
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await installReadGate(page);
+		await createToolPage('pdf-rotate').goto();
+	});
+
+	test('読み込み中に検証で落ちるファイルを選び直すと、読み込み中表示が消える', async ({
+		page,
+	}) => {
+		await fileInput(page).setInputFiles({
+			name: 'slow.pdf',
+			mimeType: 'application/pdf',
+			buffer: fs.readFileSync(PDF_5PAGES),
+		});
+		await waitForGate(page);
+		const loadingText = page.getByText('PDFを読み込み中…', { exact: true });
+		await expect(loadingText).toBeVisible();
+		await fileInput(page).setInputFiles({
+			name: 'fake.pdf',
+			mimeType: 'application/pdf',
+			buffer: Buffer.from('これはPDFではありません'),
+		});
+		await expect(page.getByRole('alert')).toContainText(
+			'PDFファイルとして読み込めません',
+		);
+		await expect(loadingText).toHaveCount(0);
+		await releaseGate(page);
+		await expect(page.getByTestId('pdf-page-count')).toHaveCount(0);
+	});
+
+	test('ページ指定欄のアクセシブルネームが見えているラベルと一致する', async ({
+		page,
+	}) => {
+		await uploadPdf(page);
+		await page.getByRole('radio', { name: '指定ページ' }).click();
+		const labelText = '回転するページ番号';
+		await expect(page.locator('label[for="pdf-rotate-pages"]')).toHaveText(
+			labelText,
+		);
+		const input = page.getByRole('textbox', { name: labelText, exact: true });
+		await expect(input).toBeVisible();
+		await expect(input).toHaveAccessibleDescription(/カンマ区切りで指定します/);
+	});
+
+	test('処理中に「選択をクリア」すると、自動ダウンロードされない', async ({
+		page,
+	}) => {
+		const downloads: string[] = [];
+		page.on('download', (d) => downloads.push(d.suggestedFilename()));
+		await uploadPdf(page);
+		await page.evaluate(() => {
+			(window as GateWindow).gateNextRead = true;
+		});
+		await page.getByRole('button', { name: '回転してダウンロード' }).click();
+		await waitForGate(page);
+		await expect(page.getByText('処理中…')).toBeVisible();
+		await page.getByRole('button', { name: '選択をクリア' }).click();
+		await releaseGate(page);
+		await expect(page.getByText('処理中…')).toHaveCount(0);
+		await expect(page.getByTestId('rotate-result')).toHaveCount(0);
+
+		// 中断した処理より後に始めた処理のダウンロードだけが届く
+		await fileInput(page).setInputFiles({
+			name: 'second.pdf',
+			mimeType: 'application/pdf',
+			buffer: fs.readFileSync(PDF_5PAGES),
+		});
+		await expect(page.getByTestId('pdf-page-count')).toContainText('全5ページ');
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '回転してダウンロード' }).click();
+		await downloadPromise;
+		expect(downloads).toEqual(['second_rotated.pdf']);
+		await expect(page.getByTestId('rotate-result')).toBeVisible();
 	});
 });

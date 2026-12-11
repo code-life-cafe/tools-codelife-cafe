@@ -48,11 +48,12 @@ export default function PdfRotate() {
 	const [angle, setAngle] = useState<RotateAngle>(90);
 	const [target, setTarget] = useState<TargetMode>('all');
 	const [pagesInput, setPagesInput] = useState('');
-	const { processing, result, clearResult, error, setError, run } =
+	const { processing, result, clearResult, error, setError, run, cancel } =
 		useSingleResultProcessing<RotateOutput>({
 			fallbackErrorMessage: '処理に失敗しました。',
 		});
-	// 読み込み中に別ファイルが選択された場合、古い読み込み結果で上書きしないためのトークン
+	// 読み込み中に別ファイルが選択された場合、古い読み込み結果で上書きしないためのトークン。
+	// 「選択をクリア」でも進めるため、処理中にクリアされたかの判定にも使う。
 	const loadIdRef = useRef(0);
 
 	const baseName = useMemo(
@@ -80,6 +81,9 @@ export default function PdfRotate() {
 	const handleFileSelect = useCallback(
 		async (selected: File) => {
 			const loadId = ++loadIdRef.current;
+			// 前の読み込み中に選び直した場合、前の読み込みの finally は
+			// loadId 不一致で setLoading(false) しないため、ここで戻す
+			setLoading(false);
 			setError(null);
 			clearResult();
 			setFile(null);
@@ -120,13 +124,15 @@ export default function PdfRotate() {
 
 	const handleClear = useCallback(() => {
 		loadIdRef.current++;
+		// 処理中なら中断し、結果の表示・自動ダウンロードを行わない
+		cancel();
 		setLoading(false);
 		setFile(null);
 		setPageCount(0);
 		setError(null);
 		setPagesInput('');
 		clearResult();
-	}, [clearResult, setError]);
+	}, [cancel, clearResult, setError]);
 
 	const handleRun = useCallback(async () => {
 		if (!file || pageCount === 0) return;
@@ -137,6 +143,7 @@ export default function PdfRotate() {
 			pages = parsed.ranges.flat();
 		}
 		const selectedAngle = angle;
+		const loadId = loadIdRef.current;
 		await run(1, async (onProgress) => {
 			try {
 				// bytes はこのスコープ内のみで保持し、処理完了後に参照を解放する
@@ -151,7 +158,8 @@ export default function PdfRotate() {
 					type: 'application/pdf',
 				});
 				const fileName = rotatedFileName(baseName);
-				downloadBlob(blob, fileName);
+				// 処理中に「選択をクリア」された場合はダウンロードしない
+				if (loadId === loadIdRef.current) downloadBlob(blob, fileName);
 				return {
 					blob,
 					fileName,
@@ -266,11 +274,17 @@ export default function PdfRotate() {
 						{target === 'pages' && (
 							<div className="space-y-1">
 								<label
-									className="text-sm text-muted-foreground"
+									className="text-sm font-medium"
 									htmlFor="pdf-rotate-pages"
 								>
-									回転するページをカンマ区切りで指定します（範囲は「1-3」、最後までは「8-」）。
+									回転するページ番号
 								</label>
+								<p
+									id="pdf-rotate-pages-hint"
+									className="text-sm text-muted-foreground"
+								>
+									カンマ区切りで指定します（範囲は「1-3」、最後までは「8-」）。
+								</p>
 								<Input
 									id="pdf-rotate-pages"
 									value={pagesInput}
@@ -280,10 +294,11 @@ export default function PdfRotate() {
 									}}
 									placeholder="例: 1,3-5"
 									disabled={processing}
-									aria-label="回転するページ番号"
 									aria-invalid={showParseErrors || undefined}
 									aria-describedby={
-										showParseErrors ? 'pdf-rotate-page-errors' : undefined
+										showParseErrors
+											? 'pdf-rotate-pages-hint pdf-rotate-page-errors'
+											: 'pdf-rotate-pages-hint'
 									}
 								/>
 							</div>
