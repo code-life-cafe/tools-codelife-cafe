@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import ImageToPdf from '../components/tools/ImageToPdf.tsx';
+
+const toolEntry = await getEntry('tools', 'image-to-pdf');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: image-to-pdf');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <ImageToPdf client:load />
+</ToolLayout>
