@@ -1144,7 +1144,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		related: ['pdf-merge', 'image-compress', 'pdf-to-image'],
 		llmsFull: {
 			useCase:
-				'複数の画像（JPEG/PNG/WebP）を並べ替えて、1枚1ページの1つのPDFにする（JPEG・PNGは再圧縮せず、写真のEXIF回転情報を反映）',
+				'複数の画像（JPEG/PNG/WebP）を並べ替えて、1枚1ページの1つのPDFにする（JPEGは再圧縮せずに埋め込み、PNGは可逆圧縮。写真のEXIF回転情報を反映）',
 			inputs:
 				'imageFiles（JPEG/PNG/WebP、最大30枚・1枚50MB・合計300MB。HEICは非対応）',
 			outputs: 'PDF（1枚なら{元のファイル名}.pdf、複数なら images.pdf）',

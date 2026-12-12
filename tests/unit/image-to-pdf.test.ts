@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import zlib from 'node:zlib';
 import { ORIENTATION_TRANSFORMS } from '../../src/lib/tools/exif.ts';
 import {
 	buildImagePdf,
@@ -468,6 +469,90 @@ test('buildImagePdf: JPEGは再圧縮せず元のバイト列のまま埋め込�
 		) as import('pdf-lib').PDFRawStream[];
 	assert.equal(images.length, 1);
 	assert.deepEqual(images[0].contents, jpeg);
+});
+
+/** 8bit RGB の PNG を組み立てる（フィルタ0・IDAT 1つ）。画素値が既知の入力を作るため */
+function makeRgbPng(
+	width: number,
+	height: number,
+	pixel: (x: number, y: number) => [number, number, number],
+): Uint8Array {
+	const raw = Buffer.alloc((width * 3 + 1) * height);
+	for (let y = 0; y < height; y++) {
+		const row = y * (width * 3 + 1);
+		raw[row] = 0; // filter: None
+		for (let x = 0; x < width; x++) {
+			raw.set(pixel(x, y), row + 1 + x * 3);
+		}
+	}
+	const chunk = (type: string, data: Buffer) => {
+		const len = Buffer.alloc(4);
+		len.writeUInt32BE(data.length);
+		const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+		const crc = Buffer.alloc(4);
+		crc.writeUInt32BE(zlib.crc32(body));
+		return Buffer.concat([len, body, crc]);
+	};
+	const ihdr = Buffer.alloc(13);
+	ihdr.writeUInt32BE(width, 0);
+	ihdr.writeUInt32BE(height, 4);
+	ihdr[8] = 8; // bit depth
+	ihdr[9] = 2; // color type: RGB
+	return new Uint8Array(
+		Buffer.concat([
+			Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+			chunk('IHDR', ihdr),
+			chunk('IDAT', zlib.deflateSync(raw)),
+			chunk('IEND', Buffer.alloc(0)),
+		]),
+	);
+}
+
+test('buildImagePdf: 8bitのPNGは画素値を変えずに（可逆圧縮で）埋め込む', async () => {
+	const width = 7;
+	const height = 5;
+	const pixel = (x: number, y: number): [number, number, number] => [
+		(x * 37 + y) % 256,
+		(y * 53 + 1) % 256,
+		(x * y * 11 + 200) % 256,
+	];
+	const bytes = await buildImagePdf(
+		[
+			{
+				name: 'p.png',
+				bytes: makeRgbPng(width, height, pixel),
+				mime: 'image/png',
+			},
+		],
+		settings(),
+	);
+	const { PDFDocument, PDFRawStream, PDFName } = await import('pdf-lib');
+	const doc = await PDFDocument.load(bytes);
+	const images = doc.context
+		.enumerateIndirectObjects()
+		.map(([, obj]) => obj)
+		.filter(
+			(obj) =>
+				obj instanceof PDFRawStream &&
+				obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'),
+		) as import('pdf-lib').PDFRawStream[];
+	assert.equal(images.length, 1);
+	const dict = images[0].dict;
+	assert.equal(dict.get(PDFName.of('Filter')), PDFName.of('FlateDecode'));
+	assert.equal(
+		(
+			dict.get(PDFName.of('BitsPerComponent')) as import('pdf-lib').PDFNumber
+		).asNumber(),
+		8,
+	);
+	const decoded = zlib.inflateSync(images[0].contents);
+	const expected = Buffer.alloc(width * height * 3);
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			expected.set(pixel(x, y), (y * width + x) * 3);
+		}
+	}
+	assert.deepEqual(new Uint8Array(decoded), new Uint8Array(expected));
 });
 
 test('buildImagePdf: 壊れた画像はファイル名付きの日本語エラー、空の入力もエラー', async () => {

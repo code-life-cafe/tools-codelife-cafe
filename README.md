@@ -82,7 +82,7 @@
 | ツール | 説明 |
 |--------|------|
 | [PDF結合](https://tools.codelife.cafe/pdf-merge/) | 複数のPDF・画像（JPEG/PNG）を1つのPDFに結合。並べ替え対応（完全ローカル実行） |
-| [画像→PDF変換](https://tools.codelife.cafe/image-to-pdf/) | JPG・PNG・WebPを並べ替えて1つのPDFに。A4・A3・B5・レター／画像サイズ、向き・余白を指定。JPEG・PNGは再圧縮せず、写真の向きも反映（完全ローカル実行） |
+| [画像→PDF変換](https://tools.codelife.cafe/image-to-pdf/) | JPG・PNG・WebPを並べ替えて1つのPDFに。A4・A3・B5・レター／画像サイズ、向き・余白を指定。JPEGは再圧縮せず、写真の向きも反映（完全ローカル実行） |
 | [PDF分割・ページ抽出](https://tools.codelife.cafe/pdf-split/) | 範囲指定で分割・抽出・1ページずつ分割。ZIP一括ダウンロード対応（完全ローカル実行） |
 | [PDF回転](https://tools.codelife.cafe/pdf-rotate/) | 全ページ・指定ページを右90°・180°・左90°に回転して保存。回転情報のみ変更し画質は劣化しない（完全ローカル実行） |
 | [PDF圧縮](https://tools.codelife.cafe/pdf-compress/) | 文字・リンクを保ったままの最適化と、スキャンPDF向けの画像化圧縮（明示選択）。縮まない場合は元ファイルを保持（完全ローカル実行） |

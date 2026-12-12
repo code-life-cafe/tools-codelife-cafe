@@ -1,8 +1,9 @@
 // image-to-pdf.ts — 画像→PDF変換のコアロジック（純粋関数中心）
 // 処理はすべてブラウザ内で完結し、サーバーへの送信は行わない。
 // pdf-lib は本モジュール内でのみ dynamic import し、他ツールのバンドルに影響させない。
-// JPEG / PNG は再圧縮せずにそのまま埋め込み、JPEG の EXIF Orientation は
-// 変換行列で反映する（画素を描き直さないため画質は変わらない）。
+// JPEG は再圧縮せずにそのまま埋め込む。PNG は pdf-lib が画素をデコードして
+// 可逆圧縮（Flate）で埋め込み直す（8bit化・色プロファイルは省かれる）。
+// JPEG の EXIF Orientation は変換行列で反映する（画素を描き直さない）。
 
 import { yieldToEventLoop } from '../async.ts';
 import {

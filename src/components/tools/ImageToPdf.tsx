@@ -466,7 +466,7 @@ export default function ImageToPdf() {
 			)}
 
 			<p className="text-xs text-muted-foreground">
-				JPEG・PNGは再圧縮せずにそのまま埋め込みます（WebPはPNGに変換して埋め込みます）。スマホで撮った写真の向き（回転情報）も反映します。HEIC形式には対応していません。
+				JPEGは再圧縮せずにそのまま埋め込みます。PNGは画素を保ったまま可逆圧縮で埋め込みます（16bitのPNGは8bitになります）。WebPはPNGに変換して埋め込みます。スマホで撮った写真の向き（回転情報）も反映します。HEIC形式には対応していません。
 			</p>
 		</div>
 	);
