@@ -193,6 +193,15 @@ fs.writeFileSync(
 			})
 			.toBuffer(),
 	);
+	// EXIF Orientation=6（右に90°回転して表示）付きJPEG（画像→PDFの向き反映の検証用）。
+	// 保存画素は64×48、見た目は48×64。
+	fs.writeFileSync(
+		path.join(fixturesDir, 'image-to-pdf-orient6.jpg'),
+		await src()
+			.jpeg({ quality: 92 })
+			.withMetadata({ orientation: 6 })
+			.toBuffer(),
+	);
 }
 
 // 7. ハッシュツール用の固定内容テキスト（期待ハッシュ値が決定的になる）

@@ -13,9 +13,17 @@ export type MergeImageItem = {
 	height: number;
 };
 
+/** 一覧の表示に必要な項目（画像→PDF など他ツールからも使う） */
+export type SortableImageItem = Pick<
+	MergeImageItem,
+	'id' | 'file' | 'previewUrl'
+>;
+
 interface SortableImageListProps {
-	items: MergeImageItem[];
+	items: SortableImageItem[];
 	disabled?: boolean;
+	/** 一覧の aria-label（既定: 結合する画像の一覧） */
+	label?: string;
 	onReorder: (from: number, to: number) => void;
 	onRemove: (id: string) => void;
 }
@@ -23,6 +31,7 @@ interface SortableImageListProps {
 export function SortableImageList({
 	items,
 	disabled = false,
+	label = '結合する画像の一覧（順序を変更できます）',
 	onReorder,
 	onRemove,
 }: SortableImageListProps) {
@@ -70,7 +79,7 @@ export function SortableImageList({
 		<ol
 			ref={listRef}
 			className="flex flex-wrap gap-3"
-			aria-label="結合する画像の一覧（順序を変更できます）"
+			aria-label={label}
 			data-testid="merge-image-list"
 		>
 			{items.map((item, index) => (

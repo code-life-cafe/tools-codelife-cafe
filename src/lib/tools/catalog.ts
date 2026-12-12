@@ -1124,6 +1124,35 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'image-to-pdf',
+		title: '画像→PDF変換',
+		description:
+			'JPG・PNG・WebPを並べ替えて1つのPDFに。A4などの用紙サイズ・余白を指定。外部送信なし。',
+		href: '/image-to-pdf/',
+		icon: 'FileImage',
+		categories: ['PDF', '画像'],
+		categoryColor: 'border-l-destructive',
+		keywords: [
+			'画像をPDFに',
+			'JPG PDF 変換',
+			'PNG PDF 変換',
+			'写真をPDFに',
+			'A4',
+			'まとめる',
+			'アップロードしない',
+		],
+		related: ['pdf-merge', 'image-compress', 'pdf-to-image'],
+		llmsFull: {
+			useCase:
+				'複数の画像（JPEG/PNG/WebP）を並べ替えて、1枚1ページの1つのPDFにする（JPEG・PNGは再圧縮せず、写真のEXIF回転情報を反映）',
+			inputs:
+				'imageFiles（JPEG/PNG/WebP、最大30枚・1枚50MB・合計300MB。HEICは非対応）',
+			outputs: 'PDF（1枚なら{元のファイル名}.pdf、複数なら images.pdf）',
+			options:
+				'pageSize（画像に合わせる | A4 | A3 | B5（JIS） | レター）, orientation（自動 | 縦 | 横）, margin（なし | 10mm | 20mm）',
+		},
+	},
+	{
 		id: 'pdf-compress',
 		title: 'PDF圧縮',
 		description:

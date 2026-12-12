@@ -25,6 +25,8 @@ export const FILE_SIZE_LIMITS_MB = {
 	IMAGE_EDIT: 50,
 	/** EXIF表示・削除（exif.ts） */
 	EXIF: 50,
+	/** 画像→PDF変換（image-to-pdf.ts） */
+	IMAGE_TO_PDF: 50,
 	/** 画像→Base64変換。テキスト化でサイズが約1.37倍に膨張するため他の画像ツールより低め（image-base64.ts） */
 	IMAGE_BASE64: 10,
 	/** メタデータ一括表示・削除（image-metadata.ts） */

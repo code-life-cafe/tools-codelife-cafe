@@ -27,6 +27,10 @@ npx tsx scripts/generate-heic-fixture.ts
 - **検証**: 生成物は `libheif-js`（本ツールの HEIC デコード経路と同一）でデコードできることを確認済み（64×48・画素一致）。
 - **要件**: 生成には **ffmpeg(libx265)** が必要。CI ではこのスクリプトを実行せず、コミット済みの `.heic` をそのまま使う。出力は決定的（固定サイズ・固定描画）。
 
+## 画像→PDF（image-to-pdf）用フィクスチャ
+
+- `image-to-pdf-orient6.jpg`: `scripts/generate-fixtures.ts`（sharp `.withMetadata({ orientation: 6 })`）。`convert-sample.*` と同じ64×48の画素に EXIF Orientation=6（右に90°回転して表示）を付けたJPEG。見た目は48×64。向き反映（縦横の入れ替わり）の検証用。
+
 ## encrypted.pdf（暗号化PDF）
 
 - **生成方法**: `npx tsx scripts/generate-encrypted-fixture.ts`
