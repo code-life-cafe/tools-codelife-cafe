@@ -45,6 +45,8 @@ export default function QrReader() {
 	const modeTabsId = useId();
 	const [results, setResults] = useState<ScanResult[]>([]);
 	const [autosave, setAutosave] = useState(false);
+	// 複数画像の読み取り中に自動保存をOFFにしても、開始時の値で保存し続けないよう最新値を持つ
+	const autosaveRef = useRef(false);
 	const [beepEnabled, setBeepEnabled] = useState(false);
 	const [toastMessage, setToastMessage] = useState<string | null>(null);
 	const [reducedMotion] = useState(
@@ -60,6 +62,7 @@ export default function QrReader() {
 	useEffect(() => {
 		const savedAutosave = loadAutosaveSetting();
 		setAutosave(savedAutosave);
+		autosaveRef.current = savedAutosave;
 		if (savedAutosave) {
 			const stored = loadResults();
 			if (stored && stored.length > 0) {
@@ -103,7 +106,7 @@ export default function QrReader() {
 		trackRun();
 		setResults((prev) => {
 			const next = addResult(prev, rawValue, source);
-			if (autosave) saveResults(next);
+			if (autosaveRef.current) saveResults(next);
 			return next;
 		});
 	};
@@ -124,6 +127,7 @@ export default function QrReader() {
 
 	const handleAutosaveChange = (enabled: boolean) => {
 		setAutosave(enabled);
+		autosaveRef.current = enabled;
 		saveAutosaveSetting(enabled);
 		if (enabled) {
 			saveResults(results);

@@ -191,6 +191,14 @@ test('一括変換: TSV/CSVへのエクスポートができる', () => {
 	assert.ok(csv.startsWith('入力,形式'));
 });
 
+test('一括変換: 解釈できない行の数式はそのまま出力せず、負の時刻は変えない', () => {
+	const formula = '=HYPERLINK("https://example.com")';
+	const rows = convertBatch(`${formula}\n-100`, 'UTC');
+	const lines = batchRowsToDelimitedText(rows, '\t').split('\n');
+	assert.ok(lines[1].startsWith('"\'=HYPERLINK('), lines[1]);
+	assert.ok(lines[2].startsWith('-100\t'), lines[2]);
+});
+
 test('タイムゾーン: JST/UTC/任意TZで出力が異なる', () => {
 	const candidates = detectTimestampCandidates('1783385779');
 	const instant = candidates[0].instantNanos;

@@ -314,7 +314,9 @@ function importAwsRate(inner: string): ScheduleImportResult {
 	}
 	const value = Number.parseInt(match[1], 10);
 	const unitRaw = match[2].toLowerCase();
-	const unit = RATE_UNITS[unitRaw];
+	const unit = Object.hasOwn(RATE_UNITS, unitRaw)
+		? RATE_UNITS[unitRaw]
+		: undefined;
 	if (!unit) {
 		return fail(
 			`rate式の単位「${match[2]}」を解釈できません（minute(s)・hour(s)・day(s)）。`,

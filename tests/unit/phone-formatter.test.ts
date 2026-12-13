@@ -248,6 +248,17 @@ test('generateCsvOutput: UTF-8 BOMを先頭に付与する', () => {
 	assert.ok(csv.includes('固定電話'));
 });
 
+test('generateCsvOutput: 入力列の数式を無害化し、国際表記の番号は変えない', () => {
+	const csv = generateCsvOutput(
+		processBulk(['=HYPERLINK("https://example.com")', '+81 90-1234-5678'])
+			.results,
+		['input', 'e164'],
+	);
+	const [, formulaRow, phoneRow] = csv.split('\r\n');
+	assert.ok(formulaRow.startsWith('"\'=HYPERLINK('), formulaRow);
+	assert.equal(phoneRow, '+81 90-1234-5678,+819012345678');
+});
+
 // ============================================================
 // validateCsvFile
 // ============================================================
