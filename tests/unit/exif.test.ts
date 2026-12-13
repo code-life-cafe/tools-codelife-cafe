@@ -947,3 +947,12 @@ test('表示対象のタグがない TIFF は EXIF なしとする', () => {
 	const plain = buildTiff('II', [ifdEntry('II', 0x0100, 3, 1, 16)]);
 	assert.equal(parseExif(new Uint8Array(plain)).hasExif, false);
 });
+
+test('EOI が欠けたまま次の画像（独自の EXIF を含む）が続いても、その EXIF を出力しない', () => {
+	const main = [0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22];
+	const second = buildJpegWithExif(buildGpsTiff('II'));
+	const result = stripMetadata(new Uint8Array([...main, ...second]), 'jpeg');
+	assert.deepEqual(Array.from(result.data), main);
+	assert.equal(Buffer.from(result.data).includes(Buffer.from('Exif')), false);
+	assert.match(result.warnings[0], /追加データ/);
+});

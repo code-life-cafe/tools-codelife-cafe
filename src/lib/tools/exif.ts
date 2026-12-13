@@ -771,6 +771,14 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			i++;
 			continue;
 		}
+		// 主画像の SOI（先頭）より後に SOI が来たら、EOI が欠けたまま次の画像が
+		// 始まっている。次の画像は独自の EXIF・GPS を持ち得るため、ここで打ち切る。
+		if (marker === 0xd8) {
+			warnings.push(
+				'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。',
+			);
+			break;
+		}
 		if (marker === 0xd9) {
 			// 主画像の EOI で打ち切る。後ろに連結された副画像（モーションフォト・
 			// HDR のゲインマップなど）は独自の EXIF・GPS を持ち得るため出力しない。
