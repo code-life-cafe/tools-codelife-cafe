@@ -100,6 +100,23 @@ test.describe('郵便番号→住所変換', () => {
 		expect([buf[0], buf[1], buf[2]]).toEqual([0xef, 0xbb, 0xbf]);
 	});
 
+	test('一括変換: 形式エラー行の数式はCSVで無害化される', async ({ page }) => {
+		await page.getByRole('tab', { name: '一括変換' }).click();
+		await page
+			.getByRole('textbox', { name: '一括変換する郵便番号' })
+			.fill('100-0001\n=1+SUM(A1)');
+		await page.getByRole('button', { name: '住所に変換' }).click();
+		await expect(
+			page.getByRole('cell', { name: '千代田', exact: true }),
+		).toBeVisible();
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: /CSVダウンロード/ }).click();
+		const csv = fs.readFileSync(await (await downloadPromise).path(), 'utf8');
+		expect(csv).toContain("\r\n'=1+SUM(A1),");
+		expect(csv).toContain('\r\n100-0001,');
+	});
+
 	test('一括変換: 変換後に入力を変更すると旧結果とCSVが失効し、再変換で新入力の結果になる', async ({
 		page,
 	}) => {

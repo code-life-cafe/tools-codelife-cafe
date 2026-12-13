@@ -366,6 +366,58 @@ test.describe('QRコード読み取りツール: 自動保存', () => {
 		await expect(list.getByRole('listitem')).toHaveCount(1);
 	});
 
+	test('複数画像の読み取り中に自動保存をOFFにすると、残りの結果も保存しない', async ({
+		page,
+		createToolPage,
+	}) => {
+		// 2枚目以降のデコードを遅らせ、処理中にOFFへ切り替える時間を作る
+		await page.addInitScript(() => {
+			const original = Worker.prototype.postMessage;
+			let count = 0;
+			Worker.prototype.postMessage = function (
+				message,
+				transfer: Transferable[] | StructuredSerializeOptions = [],
+			) {
+				const options = Array.isArray(transfer) ? { transfer } : transfer;
+				if (message?.type === 'decodeImageFile' && ++count > 1) {
+					setTimeout(() => original.call(this, message, options), 4000);
+				} else original.call(this, message, options);
+			};
+		});
+		const toolPage = createToolPage('qr-reader');
+		await toolPage.goto();
+
+		const autosaveSwitch = page.getByRole('switch', {
+			name: '読み取り結果を自動保存',
+		});
+		await autosaveSwitch.click();
+		await page.getByRole('button', { name: '同意して有効にする' }).click();
+
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await page
+			.getByLabel('QRコード画像を選択')
+			.setInputFiles([fixture('single-qr.png'), fixture('wifi-qr.png')]);
+
+		const list = page.getByRole('list', { name: 'QRコード読み取り結果一覧' });
+		const stored = () =>
+			page.evaluate(() => localStorage.getItem('qr-reader:results'));
+		await expect(list.getByRole('listitem')).toHaveCount(1, {
+			timeout: 15000,
+		});
+		await expect.poll(stored).not.toBeNull();
+
+		await autosaveSwitch.click();
+		await page.getByRole('button', { name: '無効にして削除する' }).click();
+		expect(await stored()).toBeNull();
+		await expect(list.getByRole('listitem')).toHaveCount(1);
+
+		// 2枚目の結果は一覧に出るが、ストレージには書き戻されない
+		await expect(list.getByRole('listitem')).toHaveCount(2, {
+			timeout: 15000,
+		});
+		expect(await stored()).toBeNull();
+	});
+
 	test('自動保存ON→OFFで確認後にストレージが削除され、リロードしても空のまま', async ({
 		page,
 		createToolPage,

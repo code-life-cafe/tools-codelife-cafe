@@ -114,7 +114,8 @@ function resolveToken(
 	fieldLabel: string,
 ): number {
 	const lower = token.trim().toLowerCase();
-	if (spec.aliases && lower in spec.aliases) {
+	// `in` だと constructor や __proto__ などの継承プロパティにも一致するため hasOwn で調べる
+	if (spec.aliases && Object.hasOwn(spec.aliases, lower)) {
 		return spec.aliases[lower];
 	}
 	if (!/^-?\d+$/.test(lower)) {

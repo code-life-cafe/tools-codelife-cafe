@@ -119,6 +119,12 @@ test('EventBridgeの年の指定は反映しない旨を注意する', () => {
 
 // --- AWS EventBridge rate() ---
 
+test('rate式: Object由来のプロパティ名を単位として受け付けない', () => {
+	const r = importScheduleExpression('rate(5 constructor)');
+	assert.equal(r.success, false);
+	assert.match(r.success ? '' : r.error, /単位「constructor」を解釈できません/);
+});
+
 test('rate式をcron式の目安へ換算する', () => {
 	const cases: [string, string | null][] = [
 		['rate(1 minute)', '* * * * *'],

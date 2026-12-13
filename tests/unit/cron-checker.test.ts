@@ -25,6 +25,32 @@ test('標準5フィールドをパースできる', () => {
 	assert.deepEqual(s.daysOfWeek.values, [1]);
 });
 
+test('Object由来のプロパティ名を月・曜日の別名として受け付けない', () => {
+	// `__proto__-constructor` は範囲検査をすり抜けて無限ループになるため、
+	// 別プロセスで時間制限を付けて確かめる。
+	const script = `
+		import { CronParseError, parseCronExpression } from './src/lib/tools/cron-checker.ts';
+		for (const e of [
+			'0 0 1 constructor *',
+			'0 0 * * constructor',
+			'0 0 1 __proto__-constructor *',
+		]) {
+			try {
+				parseCronExpression(e);
+				process.exit(1);
+			} catch (error) {
+				if (!(error instanceof CronParseError)) process.exit(2);
+			}
+		}
+	`;
+	const result = spawnSync(
+		process.execPath,
+		['--input-type=module', '--max-old-space-size=256', '-e', script],
+		{ timeout: 15_000 },
+	);
+	assert.equal(result.status, 0, result.stderr?.toString());
+});
+
 test('秒付き6フィールドをパースできる', () => {
 	const s = parseCronExpression('*/5 * * * * *');
 	assert.equal(s.hasSeconds, true);

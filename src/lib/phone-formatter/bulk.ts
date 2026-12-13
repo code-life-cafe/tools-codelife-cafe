@@ -3,6 +3,7 @@
  * 複数の電話番号をCSV形式で入力・変換・出力する
  */
 import Papa from 'papaparse';
+import { neutralizeCsvFormula } from '../tools/csv-formula.ts';
 import { getNumberTypeLabel } from './classify.ts';
 import type { ParseResult } from './types.ts';
 
@@ -68,7 +69,7 @@ export function generateCsvOutput(
 		for (const col of includeColumns) {
 			switch (col) {
 				case 'input':
-					row[columnLabels[col]] = result.input;
+					row[columnLabels[col]] = neutralizeCsvFormula(result.input);
 					break;
 				case 'e164':
 					row[columnLabels[col]] = result.formats?.e164 ?? '';

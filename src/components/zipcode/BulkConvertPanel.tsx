@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { downloadBlob } from '@/lib/download';
+import { neutralizeCsvFormula } from '@/lib/tools/csv-formula';
 import { buildCsvBlob } from '@/lib/tools/json-csv';
 import {
 	type BulkResult,
@@ -36,7 +37,7 @@ function remarkOf(r: BulkResult): string {
 
 function toCsvRow(r: BulkResult): string[] {
 	return [
-		r.input,
+		neutralizeCsvFormula(r.input),
 		r.zip ?? '',
 		r.prefecture ?? '',
 		r.city ?? '',

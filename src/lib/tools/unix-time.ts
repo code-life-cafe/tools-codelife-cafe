@@ -6,6 +6,8 @@
 // v2 で Snowflake・FILETIME・Cocoa・Excelシリアル値等を追加する際は、
 // FORMAT_REGISTRY にエントリを増やすだけで拡張できるようにしている。
 
+import { neutralizeCsvFormula } from './csv-formula.ts';
+
 export type TimestampFormatId =
 	| 'unix-s'
 	| 'unix-ms'
@@ -771,15 +773,16 @@ export function batchRowsToDelimitedText(
 		CSV_HEADER.map((h) => escapeCsvField(h, delimiter)).join(delimiter),
 	];
 	for (const row of rows) {
+		const input = neutralizeCsvFormula(row.input);
 		const fields = row.ok
 			? [
-					row.input,
+					input,
 					row.formatLabel,
 					row.isoUtc,
 					row.unixSeconds,
 					row.unixMilliseconds,
 				]
-			: [row.input, 'エラー', row.error ?? '', '', ''];
+			: [input, 'エラー', row.error ?? '', '', ''];
 		lines.push(fields.map((f) => escapeCsvField(f, delimiter)).join(delimiter));
 	}
 	return lines.join('\n');
