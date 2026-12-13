@@ -52,6 +52,29 @@ test('古い画像の読み込み完了が新しい不正入力のエラーを�
 	await expect(page.getByTestId('decode-download')).toHaveCount(0);
 });
 
+test('SVG のプレビューはサイトと同じオリジンの blob: URL にしない', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('image-base64').goto();
+	await page.getByTestId('tab-decode').click();
+	const svg =
+		'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>';
+	await page
+		.getByTestId('decode-input')
+		.fill(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+	const preview = page.getByTestId('decode-preview');
+	await expect(preview).toBeVisible();
+	await expect(preview).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+
+	// ダウンロードは従来どおり SVG のまま保存できる
+	const downloadPromise = page.waitForEvent('download');
+	await page.getByTestId('decode-download').click();
+	const download = await downloadPromise;
+	expect(download.suggestedFilename()).toBe('decoded.svg');
+	expect(readFileSync(await download.path(), 'utf8')).toBe(svg);
+});
+
 for (const [name, invalid] of [
 	['テキスト', 'data:text/plain;base64,aGVsbG8='],
 	['画像MIMEを付けたテキスト', 'data:image/png;base64,aGVsbG8='],

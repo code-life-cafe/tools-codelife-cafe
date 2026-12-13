@@ -42,6 +42,15 @@ function truncate(s: string): string {
 	return s.length > PREVIEW_LENGTH ? `${s.slice(0, PREVIEW_LENGTH)}…` : s;
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(reader.result as string);
+		reader.onerror = () => reject(new Error('画像を読み込めません。'));
+		reader.readAsDataURL(blob);
+	});
+}
+
 export function ImageBase64Page() {
 	const { trackRun, trackRunDebounced } = useToolAnalytics('image-base64');
 	const [mode, setMode] = useState<Mode>('encode');
@@ -129,11 +138,20 @@ export function ImageBase64Page() {
 		const timer = setTimeout(async () => {
 			try {
 				const { blob, mime, ext } = dataUriToBlob(decodeInput);
-				url = URL.createObjectURL(blob);
+				// SVG はスクリプトを含み得る。blob: URL はこのサイトと同じオリジンになり、
+				// プレビューを新しいタブで開くとスクリプトがサイトの保存データを読めるため、
+				// オリジンを持たない data: URL で表示する。
+				let previewUrl: string;
+				if (mime === 'image/svg+xml') {
+					previewUrl = await blobToDataUrl(blob);
+				} else {
+					url = URL.createObjectURL(blob);
+					previewUrl = url;
+				}
 				// MIMEやBase64の構文だけでは画像の破損を判定できない。
 				// ローカルBlobを画像として読み込めた場合だけ結果を公開する。
 				const image = new Image();
-				image.src = url;
+				image.src = previewUrl;
 				try {
 					await image.decode();
 				} catch {
@@ -142,7 +160,7 @@ export function ImageBase64Page() {
 					);
 				}
 				if (cancelled) return;
-				setDecodedUrl(url);
+				setDecodedUrl(previewUrl);
 				setDecodedMime(mime);
 				setDecodedExt(ext);
 				setDecodedBlob(blob);

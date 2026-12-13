@@ -810,3 +810,140 @@ test('validateBatch: 正常なファイル数で ok', () => {
 	const result = validateBatch(files);
 	assert.equal(result.ok, true);
 });
+
+// ---------------------------------------------------------------------------
+// 位置情報が残る・見落とされる経路（TIFF / WebP / 詰め物バイト / EOI 後のデータ）
+// ---------------------------------------------------------------------------
+
+/** GPS（北緯35度・東経139度）だけを持つ TIFF */
+function buildGpsTiff(bo: ByteOrder): number[] {
+	const gpsIfdStart = 8 + 2 + 12 + 4;
+	const dataStart = gpsIfdStart + 2 + 4 * 12 + 4;
+	return buildTiff(
+		bo,
+		[ifdEntry(bo, 0x8825, 4, 1, gpsIfdStart)],
+		[
+			...u16(4, bo),
+			...ifdEntryInlineAscii(bo, 0x0001, 2, 'N\0'),
+			...ifdEntry(bo, 0x0002, 5, 3, dataStart),
+			...ifdEntryInlineAscii(bo, 0x0003, 2, 'E\0'),
+			...ifdEntry(bo, 0x0004, 5, 3, dataStart + 24),
+			...u32(0, bo),
+			...rational(bo, 35, 1),
+			...rational(bo, 0, 1),
+			...rational(bo, 0, 1),
+			...rational(bo, 139, 1),
+			...rational(bo, 0, 1),
+			...rational(bo, 0, 1),
+		],
+	);
+}
+
+function webpChunk(fourcc: string, data: number[]): number[] {
+	const pad = data.length % 2 === 1 ? [0] : [];
+	return [...asciiBytes(fourcc), ...u32le(data.length), ...data, ...pad];
+}
+
+function buildWebp(chunks: number[][]): Uint8Array {
+	const body = [...asciiBytes('WEBP'), ...chunks.flat()];
+	return new Uint8Array([
+		...asciiBytes('RIFF'),
+		...u32le(body.length),
+		...body,
+	]);
+}
+
+const VP8X = webpChunk('VP8X', [0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+test('TIFF ファイルの GPS を検出する', () => {
+	for (const bo of ['II', 'MM'] as const) {
+		const result = parseExif(new Uint8Array(buildGpsTiff(bo)));
+		assert.equal(result.hasExif, true, bo);
+		assert.equal(result.hasGps, true, bo);
+		assert.equal(result.gps?.lat, 35);
+	}
+});
+
+test('WebP の EXIF チャンクの GPS を検出する（"Exif\\0\\0" の前置あり・なし）', () => {
+	const tiff = buildGpsTiff('II');
+	for (const data of [tiff, [...asciiBytes('Exif'), 0, 0, ...tiff]]) {
+		// 奇数長のチャンクを前に置き、偶数境界へのそろえも確かめる
+		const webp = buildWebp([
+			VP8X,
+			webpChunk('ICCP', [1, 2, 3]),
+			webpChunk('EXIF', data),
+		]);
+		const result = parseExif(webp);
+		assert.equal(result.hasGps, true);
+		assert.equal(result.gps?.lng, 139);
+	}
+	assert.equal(parseExif(buildWebp([VP8X])).hasExif, false);
+});
+
+test('マーカー前に 0xFF の詰め物がある JPEG でも GPS を検出し、削除できる', () => {
+	const withExif = buildJpegWithExif(buildGpsTiff('II'));
+	const padded = new Uint8Array([
+		0xff,
+		0xd8,
+		0xff,
+		0xff,
+		...withExif.subarray(2),
+	]);
+	assert.equal(parseExif(padded).hasGps, true);
+
+	const stripped = stripMetadata(padded, 'jpeg');
+	assert.equal(parseExif(stripped.data).hasExif, false);
+	assert.equal(Buffer.from(stripped.data).includes(Buffer.from('Exif')), false);
+});
+
+test('EOI の後ろに連結された副画像（独自の EXIF を含む）と MPF の索引を出力しない', () => {
+	const mpfPayload = [...asciiBytes('MPF'), 0, 0x49, 0x49, 0x2a, 0];
+	const app2Mpf = [0xff, 0xe2, ...u16be(mpfPayload.length + 2), ...mpfPayload];
+	const main = [
+		0xff,
+		0xd8,
+		...app2Mpf,
+		0xff,
+		0xda,
+		0x00,
+		0x02,
+		// 0xFF00 のスタッフィングと RST0 は画像データの一部
+		0x11,
+		0xff,
+		0x00,
+		0x22,
+		0xff,
+		0xd0,
+		0x33,
+		0xff,
+		0xd9,
+	];
+	const second = buildJpegWithExif(buildGpsTiff('II'));
+	const input = new Uint8Array([...main, ...second]);
+
+	const result = stripMetadata(input, 'jpeg');
+	assert.deepEqual(Array.from(result.data), [
+		0xff,
+		0xd8,
+		...main.slice(2 + app2Mpf.length),
+	]);
+	assert.equal(result.warnings.length, 1);
+	assert.match(result.warnings[0], /追加データ/);
+});
+
+test('複数スキャンの JPEG（プログレッシブ）は2つ目以降のスキャンも残す', () => {
+	const exifApp1 = buildJpegWithExif(buildGpsTiff('II')).subarray(2, -6);
+	const scans = [
+		0xff, 0xda, 0x00, 0x02, 0x01, 0x02, 0xff, 0xc4, 0x00, 0x03, 0x09, 0xff,
+		0xda, 0x00, 0x02, 0x03, 0x04, 0xff, 0xd9,
+	];
+	const input = new Uint8Array([0xff, 0xd8, ...exifApp1, ...scans]);
+	const result = stripMetadata(input, 'jpeg');
+	assert.deepEqual(Array.from(result.data), [0xff, 0xd8, ...scans]);
+	assert.equal(result.warnings.length, 0);
+});
+
+test('表示対象のタグがない TIFF は EXIF なしとする', () => {
+	const plain = buildTiff('II', [ifdEntry('II', 0x0100, 3, 1, 16)]);
+	assert.equal(parseExif(new Uint8Array(plain)).hasExif, false);
+});
