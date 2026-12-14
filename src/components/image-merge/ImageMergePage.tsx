@@ -5,6 +5,7 @@
 
 import { Copy, Download, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
@@ -422,11 +423,12 @@ export function ImageMergePage() {
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<p className="text-sm font-semibold">プレビュー</p>
 					<div className="flex flex-wrap items-center gap-2">
-						<Button
+						<BusyButton
 							type="button"
 							variant="outline"
 							onClick={() => void handleCopy()}
-							disabled={busy || items.length === 0 || !outputSize}
+							busy={busy}
+							disabled={!busy && (items.length === 0 || !outputSize)}
 						>
 							{copying ? (
 								<Loader2 className="mr-1 h-4 w-4 animate-spin" />
@@ -434,11 +436,12 @@ export function ImageMergePage() {
 								<Copy className="mr-1 h-4 w-4" />
 							)}
 							結合画像をコピー
-						</Button>
-						<Button
+						</BusyButton>
+						<BusyButton
 							type="button"
 							onClick={() => void handleDownload()}
-							disabled={busy || items.length === 0 || !outputSize}
+							busy={busy}
+							disabled={!busy && (items.length === 0 || !outputSize)}
 						>
 							{busy && !copying ? (
 								<Loader2 className="mr-1 h-4 w-4 animate-spin" />
@@ -446,7 +449,7 @@ export function ImageMergePage() {
 								<Download className="mr-1 h-4 w-4" />
 							)}
 							結合画像をダウンロード
-						</Button>
+						</BusyButton>
 					</div>
 				</div>
 				{/* 出力サイズは別の行に置き、表示の有無で見出しの折り返しが変わらないようにする */}

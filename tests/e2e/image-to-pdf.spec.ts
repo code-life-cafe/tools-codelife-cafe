@@ -249,23 +249,10 @@ test.describe('画像→PDF変換', () => {
 			const { violations } = await new AxeBuilder({ page })
 				.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
 				.analyze();
-			// 選択中の切り替えボタンの文字色コントラスト（共通部品、3.74:1）だけは
-			// #874 で直すまで除外する（他のルール・他の要素は除外しない）
-			const remaining = violations
-				.map((v) => ({
-					id: v.id,
-					targets: v.nodes
-						.filter(
-							(n) =>
-								!(
-									v.id === 'color-contrast' &&
-									n.html.includes('data-slot="toggle-group-item"') &&
-									n.html.includes('data-state="on"')
-								),
-						)
-						.map((n) => n.target.join(' ')),
-				}))
-				.filter((v) => v.targets.length > 0);
+			const remaining = violations.map((v) => ({
+				id: v.id,
+				targets: v.nodes.map((n) => n.target.join(' ')),
+			}));
 			expect(remaining, `${width}px`).toEqual([]);
 			const overflow = await page.evaluate(
 				() =>
@@ -275,4 +262,49 @@ test.describe('画像→PDF変換', () => {
 			expect(overflow, `${width}px で横スクロールが出ない`).toBe(false);
 		}
 	});
+
+	// #874: 選択中の切り替えボタン（共通の ToggleGroupItem）と、outline のホバー時の
+	// 文字色コントラストが、ライト・ダークとも4.5:1以上（axe color-contrast 違反0）
+	for (const colorScheme of ['light', 'dark'] as const) {
+		test.describe(colorScheme, () => {
+			test.use({ colorScheme });
+			test(`選択中・ホバー中の切り替えボタンの文字が読める濃さ（${colorScheme}）`, async ({
+				page,
+			}) => {
+				await fileInput(page).setInputFiles([BLUE_80x60]);
+				await expect(list(page).getByRole('listitem')).toHaveCount(1);
+				await expect(page.locator('html')).toHaveClass(
+					colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+				);
+				const selected = page.locator(
+					'[data-slot="toggle-group-item"][data-state="on"]',
+				);
+				await expect(selected.first()).toBeVisible();
+				// 選択中であることは色以外（aria-checked）でも伝わる
+				await expect(page.getByRole('radio', { name: 'A4' })).toHaveAttribute(
+					'aria-checked',
+					'true',
+				);
+				const unselected = page
+					.locator('[data-slot="toggle-group-item"][data-state="off"]')
+					.first();
+				await unselected.hover();
+				await page.evaluate(() =>
+					Promise.all(
+						document
+							.getAnimations()
+							.filter((a) => a.effect?.getTiming().iterations !== Infinity)
+							.map((a) => a.finished.catch(() => undefined)),
+					),
+				);
+				const { violations } = await new AxeBuilder({ page })
+					.include('[data-slot="toggle-group-item"]')
+					.withRules(['color-contrast'])
+					.analyze();
+				expect(
+					violations.flatMap((v) => v.nodes.map((n) => n.target.join(' '))),
+				).toEqual([]);
+			});
+		});
+	}
 });

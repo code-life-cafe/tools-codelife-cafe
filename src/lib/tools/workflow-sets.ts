@@ -58,7 +58,7 @@ export const workflowSets: readonly WorkflowSet[] = [
 		id: 'developer',
 		name: '開発者ツール',
 		description:
-			'JSONの整形、ハッシュ値的計算、Base64エンコード、正規表現の検証など、開発作業中に頻出するデータのデバッグやエンコードを行います。',
+			'JSONの整形、ハッシュ値の計算、Base64エンコード、正規表現の検証など、開発作業中に頻出するデータのデバッグやエンコードを行います。',
 		steps: ['json-formatter', 'hash', 'base64', 'regex-tester'],
 	},
 ];
