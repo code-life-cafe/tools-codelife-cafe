@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
+import { BusyButton } from '@/components/common/BusyButton';
 import CopyButton from '@/components/common/CopyButton';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -233,14 +233,14 @@ export function BcryptPanel() {
 						コストを1上げるごとに計算時間は約2倍になります。完了まで数秒以上かかることがあります。
 					</p>
 				)}
-				<Button
+				<BusyButton
 					type="button"
 					onClick={handleGenerate}
-					disabled={generating}
+					busy={generating}
 					data-testid="bcrypt-generate"
 				>
 					{generating ? '生成中…' : '生成する'}
-				</Button>
+				</BusyButton>
 				<output className="block min-h-5 text-sm" aria-live="polite">
 					{generating && (
 						<span className="text-muted-foreground">
@@ -332,15 +332,16 @@ export function BcryptPanel() {
 						です。照合に時間がかかり、始めると途中で止められません（止めるにはページを再読み込みしてください）。
 					</p>
 				)}
-				<Button
+				<BusyButton
 					type="button"
 					variant="outline"
 					onClick={handleVerify}
-					disabled={verifying || !parsedHash?.ok}
+					busy={verifying}
+					disabled={!verifying && !parsedHash?.ok}
 					data-testid="bcrypt-verify"
 				>
 					{verifying ? '照合中…' : '照合する'}
-				</Button>
+				</BusyButton>
 				<output
 					className="block min-h-5 text-sm"
 					aria-live="polite"
