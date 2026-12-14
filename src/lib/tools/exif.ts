@@ -2,8 +2,9 @@
 // 処理はすべてブラウザ内で完結し、画像はサーバーへ送信しない。
 //
 // TIFF IFD パースは DataView でゼロ依存実装。
-// メタデータ除去は JPEG セグメント除去（ピクセル非改変）を基本とし、
-// WebP/TIFF は Canvas 再エンコードにフォールバックする。
+// EXIF の表示は JPEG・TIFF・WebP に対応する。
+// メタデータ除去は JPEG のセグメント除去（ピクセル非改変）だけで、
+// WebP/TIFF の除去は未対応（stripMetadata が理由を示すエラーを返す）。
 
 import {
 	BATCH_MAX_FILE_COUNT,
@@ -132,6 +133,7 @@ const EXIF_ID = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00]; // "Exif\0\0"
 const XMP_ID_STR = 'http://ns.adobe.com/xap/1.0/\0';
 const EXTENDED_XMP_ID_STR = 'http://ns.adobe.com/xmp/extension/\0';
 const IPTC_ID_STR = 'Photoshop 3.0\0';
+const MPF_ID_STR = 'MPF\0';
 
 function matchBytes(
 	data: Uint8Array,
@@ -581,6 +583,11 @@ function findExifApp1(
 	let i = 2;
 	while (i + 4 <= bytes.length) {
 		if (bytes[i] !== 0xff) break;
+		// マーカー前の 0xFF は詰め物（JPEG 仕様 B.1.1.2）。読み飛ばして同期を保つ
+		if (bytes[i + 1] === 0xff) {
+			i++;
+			continue;
+		}
 		const marker = bytes[i + 1];
 		if (marker === 0xda || marker === 0xd9) break;
 		if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
@@ -600,9 +607,49 @@ function findExifApp1(
 	return null;
 }
 
+/** TIFF はファイル全体が EXIF と同じ IFD 構造を持つ */
+function findTiffBlock(
+	bytes: Uint8Array,
+): { tiffStart: number; tiffLength: number } | null {
+	return detectFormat(bytes) === 'tiff'
+		? { tiffStart: 0, tiffLength: bytes.length }
+		: null;
+}
+
+/** WebP（RIFF）の EXIF チャンクを探す。中身は TIFF ヘッダーから始まる */
+function findWebpExifChunk(
+	bytes: Uint8Array,
+): { tiffStart: number; tiffLength: number } | null {
+	if (detectFormat(bytes) !== 'webp') return null;
+	let i = 12;
+	while (i + 8 <= bytes.length) {
+		const size =
+			(bytes[i + 4] |
+				(bytes[i + 5] << 8) |
+				(bytes[i + 6] << 16) |
+				(bytes[i + 7] << 24)) >>>
+			0;
+		const dataStart = i + 8;
+		if (matchAscii(bytes, i, 'EXIF')) {
+			let tiffStart = dataStart;
+			let tiffLength = Math.min(size, bytes.length - dataStart);
+			// "Exif\0\0" を前置する書き出しもあるため読み飛ばす
+			if (matchBytes(bytes, tiffStart, EXIF_ID)) {
+				tiffStart += EXIF_ID.length;
+				tiffLength -= EXIF_ID.length;
+			}
+			return tiffLength >= 8 ? { tiffStart, tiffLength } : null;
+		}
+		// チャンクは偶数境界にそろえる
+		i = dataStart + size + (size % 2);
+	}
+	return null;
+}
+
 export function parseExif(bytes: Uint8Array): ExifData {
 	try {
-		const app1 = findExifApp1(bytes);
+		const tiffFile = findTiffBlock(bytes);
+		const app1 = findExifApp1(bytes) ?? tiffFile ?? findWebpExifChunk(bytes);
 		if (!app1) return EMPTY_EXIF;
 
 		const { tiffStart, tiffLength } = app1;
@@ -645,6 +692,9 @@ export function parseExif(bytes: Uint8Array): ExifData {
 			allTags.push(...gpsResult.tags);
 			gps = gpsResult.gps;
 		}
+
+		// TIFF は画像の構造自体が IFD なので、表示対象のタグがなければ EXIF なしとする
+		if (tiffFile && allTags.length === 0 && gps == null) return EMPTY_EXIF;
 
 		return {
 			hasExif: true,
@@ -709,20 +759,39 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 	let i = 2;
 	const warnings: string[] = [];
 
-	while (i + 4 <= bytes.length) {
+	while (i + 2 <= bytes.length) {
 		if (bytes[i] !== 0xff) {
 			chunks.push(bytes.subarray(i));
 			break;
 		}
 		const marker = bytes[i + 1];
 
-		if (marker === 0xda) {
-			// SOS: 以降はすべて画像データ
-			chunks.push(bytes.subarray(i));
+		// マーカー前の 0xFF は詰め物。読み飛ばして同期を保つ
+		if (marker === 0xff) {
+			i++;
+			continue;
+		}
+		// 主画像の SOI（先頭）より後に SOI が来たら、EOI が欠けたまま次の画像が
+		// 始まっている。次の画像は独自の EXIF・GPS を持ち得るため、ここで打ち切る。
+		if (marker === 0xd8) {
+			warnings.push(
+				'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。',
+			);
 			break;
 		}
 		if (marker === 0xd9) {
+			// 主画像の EOI で打ち切る。後ろに連結された副画像（モーションフォト・
+			// HDR のゲインマップなど）は独自の EXIF・GPS を持ち得るため出力しない。
 			chunks.push(bytes.subarray(i, i + 2));
+			if (i + 2 < bytes.length) {
+				warnings.push(
+					'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。',
+				);
+			}
+			break;
+		}
+		if (i + 4 > bytes.length) {
+			chunks.push(bytes.subarray(i));
 			break;
 		}
 
@@ -753,6 +822,11 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			if (isIptcApp13(bytes, payloadStart)) {
 				skip = true;
 			}
+		} else if (marker === 0xe2) {
+			// APP2 の MPF は EOI 後の副画像を指す。副画像を落とすため索引も消す
+			if (matchAscii(bytes, payloadStart, MPF_ID_STR)) {
+				skip = true;
+			}
 		}
 
 		if (!skip) {
@@ -760,6 +834,26 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 		}
 
 		i = segEnd;
+
+		if (marker === 0xda) {
+			// SOS の後はエントロピー符号化データ。次のマーカー（0xFF00 の
+			// バイトスタッフィングと RSTn を除く）まで画像データとしてそのまま写す。
+			const dataStart = i;
+			while (i + 1 < bytes.length) {
+				const next = bytes[i + 1];
+				if (
+					bytes[i] === 0xff &&
+					next !== 0x00 &&
+					next !== 0xff &&
+					!(next >= 0xd0 && next <= 0xd7)
+				) {
+					break;
+				}
+				i++;
+			}
+			if (i + 1 >= bytes.length) i = bytes.length;
+			chunks.push(bytes.subarray(dataStart, i));
+		}
 	}
 
 	let totalLen = 0;
