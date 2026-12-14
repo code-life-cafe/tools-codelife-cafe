@@ -170,11 +170,15 @@ export function FileDropzone({
 		<div className={className}>
 			<button
 				type="button"
-				disabled={disabled}
+				// disabled 属性だとファイル選択直後の処理中にフォーカスが body へ落ちるため、aria-disabled で伝える（#884）
+				aria-disabled={disabled || undefined}
 				onDragOver={handleDragOver}
 				onDragLeave={handleDragLeave}
 				onDrop={handleDrop}
-				onClick={() => fileInputRef.current?.click()}
+				onClick={() => {
+					if (disabled) return;
+					fileInputRef.current?.click();
+				}}
 				className={cn(
 					'w-full relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-8 cursor-pointer transition-all duration-200 bg-transparent',
 					isDragOver

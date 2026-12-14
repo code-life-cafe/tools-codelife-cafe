@@ -808,6 +808,31 @@ test.describe('Hash Generator Tool', () => {
 	});
 
 	test.describe('bcrypt', () => {
+		test('キーボードで生成・照合しても、フォーカスが押したボタンに残る（#884）', async ({
+			page,
+			createToolPage,
+		}) => {
+			await createToolPage('hash').goto();
+			const panel = page.getByTestId('bcrypt-panel');
+			await panel.getByLabel('パスワード', { exact: true }).fill('secret');
+			const generate = panel.getByTestId('bcrypt-generate');
+			await generate.focus();
+			await page.keyboard.press('Enter');
+			const result = panel.getByTestId('bcrypt-result');
+			await expect(result).toContainText(/\$2b\$10\$/);
+			await expect(generate).toBeFocused();
+
+			const hash = (await result.locator('p').textContent())?.trim() ?? '';
+			await panel.getByLabel('照合するパスワード').fill('secret');
+			await panel.getByLabel('bcryptハッシュ').fill(hash);
+			const verify = panel.getByTestId('bcrypt-verify');
+			await verify.focus();
+			await page.keyboard.press('Enter');
+			await expect(panel.getByTestId('bcrypt-verify-result')).toContainText(
+				'一致しました',
+			);
+			await expect(verify).toBeFocused();
+		});
 		// OpenBSD / jBCrypt の公開テストベクタ（"U*U"）
 		const VECTOR =
 			'$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW';

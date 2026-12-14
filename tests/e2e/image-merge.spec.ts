@@ -1029,8 +1029,10 @@ test.describe('ダウンロード・コピーの応答（#816）', () => {
 					const buttons = [...document.querySelectorAll('button')].filter((b) =>
 						/結合画像を(ダウンロード|コピー)/.test(b.textContent ?? ''),
 					);
+					// 処理中はフォーカスを保つため aria-disabled で無効を伝える（#884）
 					probe.drawsWhileBusy.push(
-						buttons.length === 2 && buttons.every((b) => b.disabled),
+						buttons.length === 2 &&
+							buttons.every((b) => b.getAttribute('aria-disabled') === 'true'),
 					);
 				}
 				return (draw as (...a: unknown[]) => void).apply(this, args);
@@ -1071,6 +1073,31 @@ test.describe('ダウンロード・コピーの応答（#816）', () => {
 		await expect(
 			page.getByRole('button', { name: '結合画像をダウンロード' }),
 		).toBeEnabled();
+	});
+
+	test('ファイル選択枠にフォーカスしたまま画像を読み込んでも、フォーカスが枠に残る（#884）', async ({
+		page,
+	}) => {
+		const dropzoneButton = page.getByRole('button', {
+			name: /画像をドラッグ＆ドロップ/,
+		});
+		await dropzoneButton.focus();
+		await uploadAndWait(page, [RED, BLUE]);
+		await expect(dropzoneButton).toBeEnabled();
+		await expect(dropzoneButton).toBeFocused();
+	});
+
+	test('キーボードでダウンロードしても、フォーカスがダウンロードボタンに残る（#884）', async ({
+		page,
+	}) => {
+		await uploadAndWait(page, [RED, BLUE]);
+		const button = page.getByRole('button', { name: '結合画像をダウンロード' });
+		await button.focus();
+		const downloadPromise = page.waitForEvent('download');
+		await page.keyboard.press('Enter');
+		await downloadPromise;
+		await expect(button).toBeEnabled();
+		await expect(button).toBeFocused();
 	});
 
 	test('コピー: 処理中の表示の後に結合し、書き出し後に結合用canvasを解放する', async ({
