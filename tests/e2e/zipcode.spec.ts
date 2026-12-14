@@ -158,7 +158,8 @@ test.describe('郵便番号→住所変換', () => {
 		await expect(
 			page.getByText('入力が変更されました。再変換してください。'),
 		).not.toBeVisible();
-		await expect(notice).toHaveText('');
+		// 失効の通知は消え、完了の通知に置き換わる（#884）
+		await expect(notice).toHaveText('1 行中 1 件を変換しました。');
 		await expect(
 			page.getByRole('cell', { name: '大阪市北区', exact: true }),
 		).toBeVisible();
@@ -176,6 +177,22 @@ test.describe('郵便番号→住所変換', () => {
 		await expect(
 			page.getByText('入力が変更されました。再変換してください。'),
 		).toBeVisible();
+	});
+
+	test('一括変換: キーボードで変換してもフォーカスがボタンに残り、完了を読み上げ領域で伝える（#884）', async ({
+		page,
+	}) => {
+		await page.getByRole('tab', { name: '一括変換' }).click();
+		await page
+			.getByRole('textbox', { name: '一括変換する郵便番号' })
+			.fill('100-0001\nabc');
+		const button = page.getByRole('button', { name: '住所に変換' });
+		await button.focus();
+		await page.keyboard.press('Enter');
+		await expect(page.getByRole('status')).toContainText(
+			'2 行中 1 件を変換しました。',
+		);
+		await expect(button).toBeFocused();
 	});
 
 	test('375px / 1440px でレスポンシブ表示される', async ({ page }) => {

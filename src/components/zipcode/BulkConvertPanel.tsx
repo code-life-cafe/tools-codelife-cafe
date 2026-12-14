@@ -3,6 +3,7 @@
 import { AlertTriangle, Download, Loader2 } from 'lucide-react';
 import Papa from 'papaparse';
 import { useCallback, useState } from 'react';
+import { BusyButton } from '@/components/common/BusyButton';
 import { Button } from '@/components/ui/button';
 import {
 	Table,
@@ -118,13 +119,14 @@ export function BulkConvertPanel({ onRun }: { onRun: () => void }) {
 			</div>
 
 			<div className="flex flex-wrap items-center gap-2">
-				<Button
+				<BusyButton
 					onClick={handleConvert}
-					disabled={converting || lineCount === 0 || overLimit}
+					busy={converting}
+					disabled={!converting && (lineCount === 0 || overLimit)}
 				>
 					{converting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
 					<span className="ml-1">住所に変換</span>
-				</Button>
+				</BusyButton>
 				{results && !isStale && (
 					<Button variant="outline" onClick={handleDownloadCsv}>
 						<Download className="h-4 w-4" />
@@ -148,6 +150,10 @@ export function BulkConvertPanel({ onRun }: { onRun: () => void }) {
 						入力が変更されました。再変換してください。
 					</>
 				)}
+				{/* フォーカスはボタンに残るため、完了も読み上げで伝える（#884） */}
+				{results &&
+					!isStale &&
+					`${results.length.toLocaleString()} 行中 ${successCount.toLocaleString()} 件を変換しました。`}
 			</p>
 
 			{converting && (
@@ -178,10 +184,6 @@ export function BulkConvertPanel({ onRun }: { onRun: () => void }) {
 
 			{results && !isStale && (
 				<div className="space-y-2">
-					<p className="text-sm text-muted-foreground">
-						{results.length.toLocaleString()} 行中{' '}
-						{successCount.toLocaleString()} 件を変換しました。
-					</p>
 					<div className="overflow-x-auto rounded-lg border border-border">
 						<Table>
 							<TableHeader>
