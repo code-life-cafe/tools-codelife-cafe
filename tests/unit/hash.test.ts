@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { crc32 as nodeCrc32 } from 'node:zlib';
 import {
 	compareHash,
 	createCrc32,
@@ -137,6 +138,102 @@ test('hashFile: チャンク経路とフルバッファ経路が hashText と一
 		'crc32',
 	]);
 	assert.deepEqual(fromFile, fromText);
+});
+
+test('hashFile: 計算の分割（読み取りチャンク・計算スライスの境界）でも結果が変わらず、途中で主スレッドへ戻る', async () => {
+	const content = 'CODE:LIFE hash test データ🍣'.repeat(10);
+	const file = new File([content], 'test.txt');
+	let yields = 0;
+	const fromFile = await hashFile(
+		file,
+		['md5', 'sha1', 'sha256', 'sha512', 'crc32'],
+		undefined,
+		7, // 読み取りチャンク
+		{
+			sliceSize: 3, // 7バイトのチャンクを 3・3・1 に分けて計算する
+			yieldIntervalMs: 0,
+			yieldToMain: async () => {
+				yields++;
+			},
+		},
+	);
+	const fromText = await hashText(content, [
+		'md5',
+		'sha1',
+		'sha256',
+		'sha512',
+		'crc32',
+	]);
+	assert.deepEqual(fromFile, fromText);
+	const size = new TextEncoder().encode(content).length;
+	const fullChunks = Math.floor(size / 7);
+	const rest = size % 7;
+	const expectedSlices = fullChunks * 3 + Math.ceil(rest / 3);
+	// MD5/CRC32 はスライスごと、SHA系は digest の前に1回ずつ（3種）戻る
+	assert.equal(yields, expectedSlices + 3);
+});
+
+test('hashFile: 既定の分割で数MBの入力が node:crypto・zlib と一致する', async () => {
+	// 256KiB スライス・1MiB+1 チャンクの両方の境界を跨ぐ長さ
+	const size = 3 * MB + 12345;
+	const bytes = new Uint8Array(size);
+	let x = 0x12345678;
+	for (let i = 0; i < size; i++) {
+		x = (Math.imul(x, 1103515245) + 12345) | 0;
+		bytes[i] = x >>> 24;
+	}
+	const file = new File([bytes], 'big.bin');
+	const results = await hashFile(file, ['md5', 'crc32'], undefined, MB + 1);
+	assert.equal(results.md5, nodeHash('md5', bytes));
+	assert.equal(
+		results.crc32,
+		(nodeCrc32(bytes) >>> 0).toString(16).padStart(8, '0'),
+	);
+});
+
+test('hashFile: 前回から間隔が空くまでは主スレッドへ戻さない', async () => {
+	const file = new File(['a'.repeat(100)], 'interval.txt');
+	let clock = 0;
+	let yields = 0;
+	const results = await hashFile(file, ['md5'], undefined, 100, {
+		sliceSize: 10,
+		yieldIntervalMs: 50,
+		now: () => clock,
+		yieldToMain: async () => {
+			yields++;
+		},
+	});
+	assert.equal(yields, 0, '時間が進まなければ戻さない');
+	assert.equal(results.md5, nodeHash('md5', 'a'.repeat(100)));
+
+	clock = 0;
+	yields = 0;
+	await hashFile(file, ['md5'], undefined, 100, {
+		sliceSize: 10,
+		yieldIntervalMs: 50,
+		now: () => {
+			clock += 20; // 呼ぶたびに20ms進む
+			return clock;
+		},
+		yieldToMain: async () => {
+			yields++;
+		},
+	});
+	assert.ok(yields > 0 && yields < 10, `間引いて戻す（${yields}回）`);
+});
+
+test('hashFile: SHA系だけなら計算スライスでは戻らず、digest の前に1回戻る', async () => {
+	const file = new File(['b'.repeat(100)], 'sha-only.txt');
+	let yields = 0;
+	const results = await hashFile(file, ['sha256'], undefined, 100, {
+		sliceSize: 10,
+		yieldIntervalMs: 0,
+		yieldToMain: async () => {
+			yields++;
+		},
+	});
+	assert.equal(yields, 1);
+	assert.equal(results.sha256, nodeHash('sha256', 'b'.repeat(100)));
 });
 
 test('hashFile: 空ファイル', async () => {

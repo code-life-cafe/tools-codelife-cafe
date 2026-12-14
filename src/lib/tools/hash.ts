@@ -18,6 +18,10 @@ export const MAX_FILE_SIZE = FILE_SIZE_LIMITS_MB.HASH * BYTES_PER_MB;
 export const LARGE_FILE_THRESHOLD = HASH_LARGE_FILE_THRESHOLD_BYTES;
 export const HUGE_FILE_THRESHOLD = HASH_HUGE_FILE_THRESHOLD_BYTES;
 const CHUNK_SIZE = 8 * 1024 * 1024;
+// MD5/CRC32 は主スレッドで同期計算するため、読み取りチャンクをさらに小さく分けて計算し、
+// 一定時間ごとにイベントループへ戻す（大きいファイルで操作が固まらないように。#888）
+const COMPUTE_SLICE_SIZE = 256 * 1024;
+const YIELD_INTERVAL_MS = 50;
 
 export const HASH_ALGORITHMS: readonly HashAlgorithm[] = [
 	'md5',
@@ -258,12 +262,41 @@ export async function hashText(
 	return results;
 }
 
+/** hashFile の計算分割の調整値（テスト用。通常は既定値を使う） */
+export interface HashFileScheduling {
+	/** MD5/CRC32 を一度に計算するバイト数 */
+	sliceSize?: number;
+	/** 前回イベントループへ戻してからこの時間（ms）を超えたら戻す */
+	yieldIntervalMs?: number;
+	now?: () => number;
+	yieldToMain?: () => Promise<void>;
+}
+
+/** 入力処理・描画が割り込めるように、主スレッドの制御をいったん手放す */
+function defaultYieldToMain(): Promise<void> {
+	const scheduler = (
+		globalThis as { scheduler?: { yield?: () => Promise<void> } }
+	).scheduler;
+	if (typeof scheduler?.yield === 'function') return scheduler.yield();
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 export async function hashFile(
 	file: File,
 	algorithms: readonly HashAlgorithm[],
 	onProgress?: (percent: number) => void,
 	chunkSize: number = CHUNK_SIZE,
+	scheduling: HashFileScheduling = {},
 ): Promise<HashResults> {
+	const sliceSize = Math.max(
+		1,
+		Math.floor(scheduling.sliceSize ?? COMPUTE_SLICE_SIZE),
+	);
+	const yieldIntervalMs = scheduling.yieldIntervalMs ?? YIELD_INTERVAL_MS;
+	const now = scheduling.now ?? (() => performance.now());
+	const yieldToMain = scheduling.yieldToMain ?? defaultYieldToMain;
+	let lastYieldAt = now();
+
 	const shaAlgorithms = algorithms.filter(isShaAlgorithm);
 	const incrementalAlgorithms = algorithms.filter(
 		(a): a is 'md5' | 'crc32' => a === 'md5' || a === 'crc32',
@@ -299,8 +332,21 @@ export async function hashFile(
 	for (let offset = 0; offset < file.size; offset += chunkSize) {
 		const slice = file.slice(offset, Math.min(offset + chunkSize, file.size));
 		const chunk = new Uint8Array(await slice.arrayBuffer());
-		for (const { hasher } of hashers) {
-			hasher.update(chunk);
+		// arrayBuffer() の待機でイベントループへ戻っているため、計時をやり直す
+		lastYieldAt = now();
+		for (
+			let start = 0;
+			hashers.length > 0 && start < chunk.length;
+			start += sliceSize
+		) {
+			const part = chunk.subarray(start, start + sliceSize);
+			for (const { hasher } of hashers) {
+				hasher.update(part);
+			}
+			if (now() - lastYieldAt >= yieldIntervalMs) {
+				await yieldToMain();
+				lastYieldAt = now();
+			}
 		}
 		fullBuffer?.set(chunk, offset);
 		doneUnits += chunk.length;
@@ -312,6 +358,9 @@ export async function hashFile(
 		results[algorithm] = hasher.digest();
 	}
 	for (const algorithm of shaAlgorithms) {
+		// Web Crypto の digest は大きい入力で主スレッドを長く占有するため、
+		// アルゴリズムごとに別のタスクへ分けて入力処理を挟めるようにする
+		await yieldToMain();
 		results[algorithm] = await digestSha(
 			algorithm,
 			fullBuffer ?? new Uint8Array(0),
