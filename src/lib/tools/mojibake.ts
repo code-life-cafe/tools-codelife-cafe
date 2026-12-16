@@ -1,0 +1,554 @@
+/**
+ * 文字化け解読（貼り付けたテキストの復元）。
+ *
+ * 文字化けの多くは「ある文字コードで書かれたバイト列を、別の文字コードとして読んだ」結果。
+ * 表示されている文字を「読み違えた側の文字コード」でバイト列に戻し、
+ * 「本来の文字コード」で読み直すと元の文になる。この組み合わせを総当たりし、
+ * 日本語らしい結果だけを候補として返す。
+ *
+ * バイト列への変換表は、ブラウザ・Node.js 標準の TextDecoder（WHATWG Encoding）の
+ * 逆引きとして初回に作る。文字化けを作ったデコーダーと同じ対応表を使うため、
+ * 追加の依存を持たない。DOM には依存しない。
+ */
+
+/** 入力の上限（UTF-16 のコード単位数）。超える入力は解析しない。 */
+export const MAX_MOJIBAKE_INPUT_LENGTH = 20000;
+
+/** 返す候補の上限。 */
+export const MAX_MOJIBAKE_CANDIDATES = 5;
+
+export type MojibakeEncoding =
+	| 'utf-8'
+	| 'shift_jis'
+	| 'euc-jp'
+	| 'windows-1252'
+	| 'iso-2022-jp';
+
+export const MOJIBAKE_ENCODING_LABELS: Record<MojibakeEncoding, string> = {
+	'utf-8': 'UTF-8',
+	shift_jis: 'Shift_JIS',
+	'euc-jp': 'EUC-JP',
+	'windows-1252': 'Windows-1252（ISO-8859-1）',
+	'iso-2022-jp': 'ISO-2022-JP（JIS）',
+};
+
+export type MojibakeCandidate = {
+	/** 候補の種類を表す安定したID（例: `utf-8@shift_jis`）。 */
+	id: string;
+	/** 復元したテキスト。 */
+	text: string;
+	/** 本来の文字コード。 */
+	actual: MojibakeEncoding;
+	/** 読み違えた（表示に使われた）文字コード。 */
+	shownAs: MojibakeEncoding;
+	/** 同じ取り違えが重なっていた回数（通常は1）。 */
+	times: number;
+	/** 「何を何として読み違えたか」の説明。 */
+	description: string;
+	/** 復元できずに「�」になった箇所の数（連続する欠けは1か所と数える）。0なら欠けなし。 */
+	lostCount: number;
+	/** 日本語らしさの点数（高いほど日本語らしい）。 */
+	score: number;
+};
+
+export type MojibakeReason =
+	| 'empty'
+	| 'too-long'
+	| 'ascii-only'
+	| 'has-replacement'
+	| 'has-question-marks'
+	| 'latin-incomplete'
+	| 'no-pattern';
+
+export type MojibakeResult = {
+	candidates: MojibakeCandidate[];
+	/** 候補がないとき、または候補が不完全なときの理由。 */
+	reasons: MojibakeReason[];
+	/** 入力そのものの日本語らしさ。 */
+	inputScore: number;
+};
+
+const REPLACEMENT = 0xfffd;
+/** バイト列に戻せない文字の代わりに置く、どの文字コードでも不正になるバイト。 */
+const INVALID_BYTE = 0xff;
+
+type ByteTable = Map<number, readonly number[]>;
+
+function decodeBytes(label: string, bytes: number[]): string {
+	return new TextDecoder(label).decode(Uint8Array.from(bytes));
+}
+
+/** デコード結果が「不正でない1文字」のときだけ、そのコードポイントを返す。 */
+function singleCodePoint(text: string): number | null {
+	const cp = text.codePointAt(0);
+	if (cp === undefined || cp === REPLACEMENT) return null;
+	const length = cp > 0xffff ? 2 : 1;
+	return text.length === length ? cp : null;
+}
+
+function addEntry(
+	table: ByteTable,
+	label: string,
+	bytes: readonly number[],
+): void {
+	const cp = singleCodePoint(decodeBytes(label, [...bytes]));
+	// 同じ文字に複数のバイト列がある場合（NEC特殊文字とIBM拡張文字の重複など）は、
+	// 先に登録した小さいバイト列を使う。
+	if (cp !== null && !table.has(cp)) {
+		table.set(cp, bytes);
+	}
+}
+
+function buildShiftJisTable(): ByteTable {
+	const table: ByteTable = new Map();
+	for (let b = 0; b < 0x80; b++) table.set(b, [b]);
+	for (let b = 0x80; b <= 0xff; b++) addEntry(table, 'shift_jis', [b]);
+	for (let lead = 0x81; lead <= 0xfc; lead++) {
+		if (lead > 0x9f && lead < 0xe0) continue;
+		for (let trail = 0x40; trail <= 0xfc; trail++) {
+			if (trail === 0x7f) continue;
+			addEntry(table, 'shift_jis', [lead, trail]);
+		}
+	}
+	// Windows（CP932）は、未定義の1バイトを次の文字として表示する。
+	const windowsOnly: readonly (readonly [number, number])[] = [
+		[0x80, 0x80],
+		[0xf8f0, 0xa0],
+		[0xf8f1, 0xfd],
+		[0xf8f2, 0xfe],
+		[0xf8f3, 0xff],
+	];
+	for (const [cp, byte] of windowsOnly) {
+		if (!table.has(cp)) table.set(cp, [byte]);
+	}
+	return table;
+}
+
+function buildEucJpTable(): ByteTable {
+	const table: ByteTable = new Map();
+	for (let b = 0; b < 0x80; b++) table.set(b, [b]);
+	for (let trail = 0xa1; trail <= 0xdf; trail++) {
+		addEntry(table, 'euc-jp', [0x8e, trail]);
+	}
+	for (let lead = 0xa1; lead <= 0xfe; lead++) {
+		for (let trail = 0xa1; trail <= 0xfe; trail++) {
+			addEntry(table, 'euc-jp', [lead, trail]);
+		}
+	}
+	for (let lead = 0xa1; lead <= 0xfe; lead++) {
+		for (let trail = 0xa1; trail <= 0xfe; trail++) {
+			addEntry(table, 'euc-jp', [0x8f, lead, trail]);
+		}
+	}
+	return table;
+}
+
+function buildWindows1252Table(): ByteTable {
+	const table: ByteTable = new Map();
+	for (let b = 0; b < 0x80; b++) table.set(b, [b]);
+	for (let b = 0x80; b <= 0xff; b++) addEntry(table, 'windows-1252', [b]);
+	// ISO-8859-1 として読まれた場合は 0x80〜0x9F が制御文字（U+0080〜U+009F）になる。
+	for (let b = 0x80; b <= 0x9f; b++) {
+		if (!table.has(b)) table.set(b, [b]);
+	}
+	return table;
+}
+
+const tableBuilders = {
+	shift_jis: buildShiftJisTable,
+	'euc-jp': buildEucJpTable,
+	'windows-1252': buildWindows1252Table,
+} as const;
+
+type TableEncoding = keyof typeof tableBuilders;
+
+const tableCache = new Map<TableEncoding, ByteTable>();
+
+function getTable(encoding: TableEncoding): ByteTable {
+	let table = tableCache.get(encoding);
+	if (!table) {
+		table = tableBuilders[encoding]();
+		tableCache.set(encoding, table);
+	}
+	return table;
+}
+
+/** 文字列を指定の文字コードのバイト列に戻す。戻せない文字は不正バイトにする。 */
+function encodeWith(text: string, encoding: TableEncoding): number[] {
+	const table = getTable(encoding);
+	const bytes: number[] = [];
+	for (const char of text) {
+		const cp = char.codePointAt(0) as number;
+		if (cp < 0x80) {
+			bytes.push(cp);
+			continue;
+		}
+		const mapped = table.get(cp);
+		if (mapped) {
+			for (const b of mapped) bytes.push(b);
+		} else {
+			bytes.push(INVALID_BYTE);
+		}
+	}
+	return bytes;
+}
+
+/** 連続する「�」を1つにまとめる（1バイトの欠けが複数の「�」になるため）。 */
+function collapseReplacement(text: string): string {
+	return text.replace(/\ufffd{2,}/g, '\ufffd');
+}
+
+function countReplacement(text: string): number {
+	let count = 0;
+	for (let i = 0; i < text.length; i++) {
+		if (text.charCodeAt(i) === REPLACEMENT) count++;
+	}
+	return count;
+}
+
+function stripBom(text: string): string {
+	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/** JIS第1水準の漢字かどうか（Shift_JIS で 0x889F〜0x9872）。 */
+function isLevel1Kanji(cp: number): boolean {
+	const bytes = getTable('shift_jis').get(cp);
+	if (bytes?.length !== 2) return false;
+	const code = bytes[0] * 256 + bytes[1];
+	return code >= 0x889f && code <= 0x9872;
+}
+
+/**
+ * 1文字の日本語らしさ。null は採点の対象外（ASCIIの印字可能文字と空白、欠けを表す「�」）。
+ * 文字化けに特有の文字（半角カタカナ、Latin-1の記号、JIS第2水準の漢字、制御文字、�）を
+ * 低く、ひらがな・カタカナ・JIS第1水準の漢字を高くする。
+ */
+function charWeight(cp: number): number | null {
+	if (cp < 0x80) {
+		if (cp === 0x09 || cp === 0x0a || cp === 0x0d) return null;
+		return cp < 0x20 || cp === 0x7f ? -3 : null;
+	}
+	if (cp <= 0x9f) return -4;
+	if (cp <= 0xff) return -1;
+	if (cp < 0x3000) return 0;
+	if (cp <= 0x303f) return 2;
+	if (cp <= 0x309f) return 3;
+	if (cp <= 0x30ff) return cp === 0x30fb ? 0 : 2;
+	if (cp >= 0x4e00 && cp <= 0x9fff) return isLevel1Kanji(cp) ? 1.5 : -0.5;
+	if (cp >= 0xe000 && cp <= 0xf8ff) return -3;
+	if (cp >= 0xff61 && cp <= 0xff9f) return -1;
+	if (cp >= 0xff01 && cp <= 0xff60) return 0.5;
+	if (cp === REPLACEMENT) return null;
+	return 0;
+}
+
+/** 漢字がこの文字数を超えて連続したら、超えた分の点数を下げる。 */
+const KANJI_RUN_LIMIT = 4;
+const LONG_KANJI_RUN_WEIGHT = 0.25;
+
+/**
+ * テキストの日本語らしさ（ASCII以外の文字の平均点）。ASCIIだけなら0。
+ * かなを挟まずに漢字だけが長く続く並びは、別の文字コードで読み違えた結果に多いので低くする。
+ */
+export function japaneseScore(text: string): number {
+	let sum = 0;
+	let count = 0;
+	let kanjiRun = 0;
+	for (const char of text) {
+		const cp = char.codePointAt(0) as number;
+		const weight = charWeight(cp);
+		if (cp >= 0x4e00 && cp <= 0x9fff) {
+			kanjiRun++;
+		} else {
+			kanjiRun = 0;
+		}
+		if (weight !== null) {
+			sum +=
+				kanjiRun > KANJI_RUN_LIMIT && weight > LONG_KANJI_RUN_WEIGHT
+					? LONG_KANJI_RUN_WEIGHT
+					: weight;
+			count++;
+		}
+	}
+	return count === 0 ? 0 : sum / count;
+}
+
+/** UTF-8 で3バイト以上になる文字（U+0800以上。日本語はここに入る）を含むか。 */
+function hasWideChar(text: string): boolean {
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		if (code >= 0x800 && code !== REPLACEMENT) return true;
+	}
+	return false;
+}
+
+function hasNonAscii(text: string): boolean {
+	for (let i = 0; i < text.length; i++) {
+		if (text.charCodeAt(i) >= 0x80) return true;
+	}
+	return false;
+}
+
+type Attempt = {
+	actual: MojibakeEncoding;
+	shownAs: MojibakeEncoding;
+	times: number;
+	text: string;
+};
+
+/** 総当たりする組み合わせ（読み違えた文字コード → 本来の文字コード）。 */
+const PAIRS: readonly {
+	shownAs: TableEncoding;
+	actual: Exclude<MojibakeEncoding, 'windows-1252' | 'iso-2022-jp'>;
+}[] = [
+	{ shownAs: 'shift_jis', actual: 'utf-8' },
+	{ shownAs: 'windows-1252', actual: 'utf-8' },
+	{ shownAs: 'windows-1252', actual: 'shift_jis' },
+	{ shownAs: 'windows-1252', actual: 'euc-jp' },
+	{ shownAs: 'shift_jis', actual: 'euc-jp' },
+	{ shownAs: 'euc-jp', actual: 'shift_jis' },
+	{ shownAs: 'euc-jp', actual: 'utf-8' },
+];
+
+function reinterpret(
+	text: string,
+	shownAs: TableEncoding,
+	actual: MojibakeEncoding,
+): string {
+	if (actual === 'utf-8' || !text.includes('\ufffd')) {
+		return collapseReplacement(
+			stripBom(decodeBytes(actual, encodeWith(text, shownAs))),
+		);
+	}
+	// 入力の「�」は、欠けた1〜2バイトを表す。Shift_JIS・EUC-JP は2バイトの区切りが
+	// 1バイトずれると後ろがすべて別の文字になるため、「�」で区切った部分ごとに、
+	// 先頭の1バイトを捨てた読み方も試して日本語らしいほうを採る。
+	const parts = text.split(/\ufffd+/);
+	const decoded = parts.map((part, index) => {
+		const bytes = encodeWith(part, shownAs);
+		const aligned = decodeBytes(actual, bytes);
+		if (index === 0 || bytes.length < 2) return aligned;
+		const shifted = decodeBytes(actual, bytes.slice(1));
+		return partQuality(shifted) > partQuality(aligned) ? shifted : aligned;
+	});
+	return collapseReplacement(stripBom(decoded.join('\ufffd')));
+}
+
+/** 区切った部分の読み方を比べるための点数（欠けが多いほど低い）。 */
+function partQuality(text: string): number {
+	return japaneseScore(text) - countReplacement(text);
+}
+
+const ESC = '\u001b';
+
+/**
+ * ISO-2022-JP（JIS）のエスケープ文字（ESC）が抜けて「$B...(B」のように見えるテキストを戻す。
+ * 該当する並びがなければ null。
+ */
+function restoreIso2022Jp(text: string): string | null {
+	// ESC が残っている場合も同じ処理に乗せる。
+	const source = text.replaceAll(ESC, '');
+	if (!/\$[@B]/.test(source)) return null;
+	let out = '';
+	let i = 0;
+	let converted = false;
+	while (i < source.length) {
+		const start = source.startsWith('$B', i) || source.startsWith('$@', i);
+		if (!start) {
+			out += source[i];
+			i++;
+			continue;
+		}
+		// 2バイト文字の区間。2文字ずつ進み、区切りの位置にある「(B」「(J」で終わる。
+		let j = i + 2;
+		let body = '';
+		let closed = false;
+		while (j + 1 < source.length) {
+			const pair = source.slice(j, j + 2);
+			if (pair === '(B' || pair === '(J') {
+				closed = true;
+				break;
+			}
+			const a = pair.charCodeAt(0);
+			const b = pair.charCodeAt(1);
+			if (a < 0x21 || a > 0x7e || b < 0x21 || b > 0x7e) break;
+			body += pair;
+			j += 2;
+		}
+		// 閉じの「(B」がない並びは、「$Bill」のような普通の英数字と区別できないので対象にしない。
+		if (body === '' || !closed) {
+			out += source[i];
+			i++;
+			continue;
+		}
+		const bytes = [0x1b, 0x24, 0x42];
+		for (let k = 0; k < body.length; k++) bytes.push(body.charCodeAt(k));
+		bytes.push(0x1b, 0x28, 0x42);
+		out += collapseReplacement(decodeBytes('iso-2022-jp', bytes));
+		converted = true;
+		i = j + 2;
+	}
+	return converted ? out : null;
+}
+
+function describe(attempt: Attempt): string {
+	const actual = MOJIBAKE_ENCODING_LABELS[attempt.actual];
+	if (attempt.actual === 'iso-2022-jp') {
+		return `${actual} の文章が、切り替えの制御文字が抜けたまま表示された文字化け`;
+	}
+	const shownAs = MOJIBAKE_ENCODING_LABELS[attempt.shownAs];
+	const base = `${actual} の文章を ${shownAs} として読み込んだ文字化け`;
+	return attempt.times > 1 ? `${base}（${attempt.times}回重なったもの）` : base;
+}
+
+/** 候補として採用する最低の改善幅（入力の点数との差）。 */
+const MIN_SCORE_GAIN = 0.5;
+/** 候補として採用する最低の点数。入力の点数が極端に低いときに、別の文字化けを候補にしない。 */
+const MIN_SCORE = 0.5;
+/** UTF-8 を Windows-1252 として読んだ文字化けに並ぶ文字（ã・â・Ã・Â など）。 */
+const LATIN_MOJIBAKE_PATTERN =
+	/[\u00c2\u00c3\u00e2-\u00e9][\u0080-\u00ff\u0152-\u2122]/g;
+/** 欠けた箇所（�）が、結果のASCII以外の文字に占める割合の上限。 */
+const MAX_LOST_RATIO = 0.5;
+/** UTF-8 として欠けなく読み直せた候補を優先するための加点。 */
+const CLEAN_UTF8_BONUS = 3;
+/** 最上位の候補からこの点数以上離れた候補は出さない。 */
+const MAX_RANK_GAP = 1.5;
+
+function countScored(text: string): number {
+	let count = 0;
+	for (const char of text) {
+		if (charWeight(char.codePointAt(0) as number) !== null) count++;
+	}
+	return count;
+}
+
+/**
+ * 文字化けしたテキストから、元の文の候補を日本語らしい順に返す。
+ * 入力は変更しない。
+ */
+export function analyzeMojibake(input: string): MojibakeResult {
+	if (input.trim() === '') {
+		return { candidates: [], reasons: ['empty'], inputScore: 0 };
+	}
+	if (input.length > MAX_MOJIBAKE_INPUT_LENGTH) {
+		return { candidates: [], reasons: ['too-long'], inputScore: 0 };
+	}
+
+	const inputScore = japaneseScore(input);
+	const attempts: Attempt[] = [];
+
+	if (hasNonAscii(input)) {
+		for (const pair of PAIRS) {
+			const text = reinterpret(input, pair.shownAs, pair.actual);
+			attempts.push({ ...pair, times: 1, text });
+			// UTF-8 を Windows-1252 として読んで保存し直す取り違えは、2〜3回重なることがある。
+			if (pair.shownAs === 'windows-1252' && pair.actual === 'utf-8') {
+				let current = text;
+				for (let times = 2; times <= 3; times++) {
+					if (!hasNonAscii(current) || countReplacement(current) > 0) break;
+					current = reinterpret(current, pair.shownAs, pair.actual);
+					attempts.push({ ...pair, times, text: current });
+				}
+			}
+		}
+	}
+
+	const jis = restoreIso2022Jp(input);
+	if (jis !== null) {
+		attempts.push({
+			actual: 'iso-2022-jp',
+			shownAs: 'utf-8',
+			times: 1,
+			text: jis,
+		});
+	}
+
+	const seen = new Set<string>([input]);
+	const ranked: {
+		candidate: MojibakeCandidate;
+		rank: number;
+		cleanUtf8: boolean;
+	}[] = [];
+	for (const attempt of attempts) {
+		if (seen.has(attempt.text)) continue;
+		const lostCount = countReplacement(attempt.text);
+		const scored = countScored(attempt.text);
+		const lostRatio = lostCount / Math.max(1, scored + lostCount);
+		if (lostRatio > MAX_LOST_RATIO) continue;
+		const score = japaneseScore(attempt.text);
+		// UTF-8 として1か所も欠けずに読み直せた場合は、偶然では起きにくいので点数の差を問わない。
+		const cleanUtf8 =
+			attempt.actual === 'utf-8' &&
+			lostCount === 0 &&
+			scored > 0 &&
+			score >= inputScore;
+		if (
+			!cleanUtf8 &&
+			(score < MIN_SCORE || score < inputScore + MIN_SCORE_GAIN)
+		) {
+			continue;
+		}
+		seen.add(attempt.text);
+		ranked.push({
+			cleanUtf8,
+			// 2バイトの並びは偶然 UTF-8 として成立しやすいので、加点は3バイト以上の文字があるときだけ。
+			rank:
+				score +
+				(cleanUtf8 && hasWideChar(attempt.text) ? CLEAN_UTF8_BONUS : 0) -
+				3 * lostRatio,
+			candidate: {
+				id:
+					attempt.times > 1
+						? `${attempt.actual}@${attempt.shownAs}x${attempt.times}`
+						: `${attempt.actual}@${attempt.shownAs}`,
+				text: attempt.text,
+				actual: attempt.actual,
+				shownAs: attempt.shownAs,
+				times: attempt.times,
+				description: describe(attempt),
+				lostCount,
+				score,
+			},
+		});
+	}
+
+	ranked.sort(
+		(a, b) => b.rank - a.rank || a.candidate.lostCount - b.candidate.lostCount,
+	);
+	const best = ranked[0]?.rank ?? 0;
+	const top = ranked
+		.filter((item) => item.cleanUtf8 || best - item.rank <= MAX_RANK_GAP)
+		.slice(0, MAX_MOJIBAKE_CANDIDATES)
+		.map((item) => item.candidate);
+
+	const reasons: MojibakeReason[] = [];
+	const complete = top.some((candidate) => candidate.lostCount === 0);
+	if (!complete) {
+		if (input.includes('�')) reasons.push('has-replacement');
+		if (/\?{3,}/.test(input)) reasons.push('has-question-marks');
+		if ((input.match(LATIN_MOJIBAKE_PATTERN)?.length ?? 0) >= 2) {
+			reasons.push('latin-incomplete');
+		}
+		if (top.length === 0 && reasons.length === 0) {
+			reasons.push(hasNonAscii(input) ? 'no-pattern' : 'ascii-only');
+		}
+	}
+
+	return { candidates: top, reasons, inputScore };
+}
+
+export const MOJIBAKE_REASON_MESSAGES: Record<MojibakeReason, string> = {
+	empty: '',
+	'too-long': `入力が長すぎます。${MAX_MOJIBAKE_INPUT_LENGTH.toLocaleString('ja-JP')}文字以内に分けて貼り付けてください。`,
+	'ascii-only':
+		'英数字と記号だけのテキストには、文字コードの取り違えによる文字化けは含まれません。「%E3%81%82」や「\\u3042」のような表記は、URLデコードやUnicode変換で戻せます。',
+	'has-replacement':
+		'「�」は、読み取れなかったデータが置き換えられた記号です。その部分の元のデータは残っていないため、復元できません。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
+	'has-question-marks':
+		'「???」のように「?」へ置き換わった文字は、保存や送信の時点で元のデータが失われているため、復元できません。',
+	'latin-incomplete':
+		'「ã」「â」「Ã」などが並ぶ文字化けは、間にある目に見えない文字（制御文字）がコピーのときに抜けると復元できません。文字化けしている画面で範囲を選び直して、コピーし直してください。',
+	'no-pattern':
+		'対応している文字コードの取り違えには当てはまりませんでした。文字化けしていないか、途中で一部の文字が失われている可能性があります。',
+};

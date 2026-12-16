@@ -590,12 +590,41 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		categories: ['データ処理'],
 		categoryColor: 'border-l-chart-4',
 		keywords: ['CSV', '文字化け', 'Shift_JIS', 'BOM'],
-		related: ['csv-editor', 'json-csv'],
+		related: ['csv-editor', 'json-csv', 'mojibake'],
 		llmsFull: {
 			useCase:
 				'Excel等で文字化けしたShift_JIS CSVの文字コードをUTF-8に変換・修復',
 			inputs: 'file（文字化けCSVファイル）',
 			outputs: '修復済みBOM付きUTF-8 CSVファイル',
+		},
+	},
+	{
+		id: 'mojibake',
+		title: '文字化け解読・復元',
+		description:
+			'「縺薙ｓ縺ｫ縺｡縺ｯ」のような文字化けテキストを貼り付けて元の文に復元。文字コードの取り違えを自動で判定。',
+		href: '/mojibake/',
+		icon: 'Languages',
+		categories: ['テキスト変換'],
+		categoryColor: 'border-l-primary',
+		keywords: [
+			'文字化け',
+			'文字化け 解読',
+			'文字化け 復元',
+			'文字化け 変換',
+			'文字コード',
+			'Shift_JIS',
+			'UTF-8',
+			'EUC-JP',
+			'mojibake',
+		],
+		related: ['csv-fixer', 'unicode-converter', 'url-encoder'],
+		llmsFull: {
+			useCase:
+				'文字コードの取り違えで文字化けしたテキスト（UTF-8をShift_JISやWindows-1252として読んだもの等）を貼り付けて、元の文の候補を復元',
+			inputs: '文字化けしたテキスト（20,000文字以内）',
+			outputs:
+				'復元した文の候補（日本語らしい順、最大5件）と、何を何として読み違えたかの説明、復元できなかった箇所の数',
 		},
 	},
 	{
