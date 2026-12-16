@@ -196,14 +196,18 @@ function nameObjects(
 		used.has(name) ||
 		used.has(schemaConstName(name)) ||
 		RESERVED_TYPE_NAMES.has(name);
+	// 基本名ごとに次に試す番号を覚えておき、同名の型が大量にあっても番号探しを線形に保つ
+	const nextSuffix = new Map<string, number>();
 	const unique = (base: string): string => {
-		let name = base;
-		let n = 2;
-		while (isUsed(name)) {
-			name = `${base}${n}`;
-			n += 1;
+		if (!isUsed(base)) {
+			reserve(base);
+			return base;
 		}
+		let n = nextSuffix.get(base) ?? 2;
+		while (isUsed(`${base}${n}`)) n += 1;
+		const name = `${base}${n}`;
 		reserve(name);
+		nextSuffix.set(base, n + 1);
 		return name;
 	};
 

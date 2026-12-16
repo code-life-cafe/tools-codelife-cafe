@@ -269,6 +269,43 @@ test('型名が重複したら番号を付け、ルートの型名と組み込�
 	assert.match(arrayRoot, /root: Root2;/);
 });
 
+test('同名の型が大量にある辞書型JSONも短時間で生成し、名前が重複しない', () => {
+	const entries = 30_000;
+	const dict: Record<string, unknown> = {};
+	for (let i = 0; i < entries; i += 1) dict[String(i)] = { a: { b: 1 } };
+	const json = JSON.stringify(dict);
+	assert.ok(json.length < 1_000_000);
+	for (const format of ['typescript', 'zod'] as const) {
+		const started = performance.now();
+		const out = code(json, format);
+		const elapsed = performance.now() - started;
+		// 修正前（番号を毎回2から探す実装）は2万件で約14秒かかった
+		assert.ok(elapsed < 3_000, `${format}: ${Math.round(elapsed)}ms`);
+		const declared =
+			format === 'typescript'
+				? [...out.matchAll(/^export interface (\S+) \{/gm)].map((m) => m[1])
+				: [...out.matchAll(/^export const (\S+) = /gm)].map((m) => m[1]);
+		assert.equal(declared.length, entries * 2 + 1);
+		assert.equal(new Set(declared).size, declared.length);
+	}
+	const tsOut = code(json, 'typescript');
+	assert.match(tsOut, /^ {2}"0": T0;$/m);
+	assert.match(tsOut, /^ {2}"1": T1;$/m);
+	assert.match(tsOut, /^export interface T0 \{\n {2}a: A;\n\}$/m);
+	assert.match(tsOut, /^export interface T1 \{\n {2}a: A2;\n\}$/m);
+	assert.match(tsOut, /^export interface T2 \{\n {2}a: A3;\n\}$/m);
+});
+
+test('番号付きの名前が既に使われていても重複しない', () => {
+	const tsOut = code(
+		JSON.stringify({ user2: { a: 1 }, user: { b: 1 }, x: { user: { c: 1 } } }),
+		'typescript',
+	);
+	assert.match(tsOut, /user2: User2;/);
+	assert.match(tsOut, /user: User;/);
+	assert.match(tsOut, /export interface X \{\n {2}user: User3;/);
+});
+
 test('識別子として使えないキーは引用符で囲む', () => {
 	const json = JSON.stringify({
 		'first-name': 'a',
