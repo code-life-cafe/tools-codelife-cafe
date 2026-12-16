@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import JsonToTypes from '../components/tools/JsonToTypes.tsx';
+
+const toolEntry = await getEntry('tools', 'json-to-types');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: json-to-types');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <JsonToTypes client:load />
+</ToolLayout>

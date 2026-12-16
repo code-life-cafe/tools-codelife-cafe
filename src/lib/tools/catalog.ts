@@ -184,6 +184,36 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'json-to-types',
+		title: 'JSON→型定義生成（TypeScript・Zod・JSON Schema）',
+		description:
+			'サンプルJSONからTypeScriptの型・Zodスキーマ・JSON Schemaを生成。省略可能なキーやnullも推論。',
+		href: '/json-to-types/',
+		icon: 'FileCode',
+		categories: ['開発ツール'],
+		categoryColor: 'border-l-chart-1',
+		keywords: [
+			'JSON',
+			'TypeScript',
+			'型定義',
+			'interface',
+			'Zod',
+			'JSON Schema',
+			'スキーマ',
+			'型生成',
+		],
+		related: ['json-formatter', 'json-diff', 'yaml-json-toml'],
+		llmsFull: {
+			useCase:
+				'サンプルJSONから値の形を推論し、TypeScriptの型定義・Zodスキーマ・JSON Schema（draft 2020-12）を生成',
+			inputs: 'JSON文字列（100万文字・ネスト200段まで）',
+			outputs:
+				'選んだ形式のコード（TypeScriptのinterface・type、Zodのスキーマ定数とz.inferの型、JSON Schema）',
+			options:
+				'出力形式（TypeScript / Zod / JSON Schema）、ルートの型名（既定 Root）',
+		},
+	},
+	{
 		id: 'jwt-decoder',
 		title: 'JWTデコーダー',
 		description:
