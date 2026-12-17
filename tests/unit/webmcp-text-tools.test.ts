@@ -51,7 +51,12 @@ import {
 import { xmlFormatterMcpTool } from '../../src/lib/tools/xml-formatter.mcp.ts';
 import { runXmlTool, XML_MODES } from '../../src/lib/tools/xml-formatter.ts';
 import { generateWebMcpDescriptor } from '../../src/lib/webmcp/descriptor-generator.ts';
-import { MCP_MAX_TEXT_LENGTH } from '../../src/lib/webmcp/text-tool.ts';
+import {
+	limitOutput,
+	MCP_MAX_ERROR_LENGTH,
+	MCP_MAX_OUTPUT_BYTES,
+	MCP_MAX_TEXT_LENGTH,
+} from '../../src/lib/webmcp/text-tool.ts';
 
 // 第1弾（Issue #900）で追加したテキスト入出力系 WebMCP ツールの検証。
 // 期待値は人間向けUIが使う純粋関数（src/lib/tools/*.ts）の結果と突き合わせる。
@@ -183,6 +188,13 @@ test('和暦: 不正な入力は結果を返さずエラーにする', async () 
 		/referenceDate/,
 	);
 	assert.match(await fails(westernToWareki, { year: 0 }), /year/);
+	// 対応する最古の元号（弘化、1844年）より前は「対応元号なし」を成功として返さない
+	assert.match(await fails(westernToWareki, { year: 1843 }), /year/);
+	assert.equal(
+		(await ok(westernToWareki, { year: 1844, referenceDate: REF })).wareki,
+		formatEraColumnText(convertWesternYearToResult(1844, REF)),
+	);
+	assert.equal(schemaProps(westernToWareki).year.minimum, 1844);
 	assert.match(await fails(westernToWareki, { year: 10000 }), /year/);
 	assert.match(await fails(westernToWareki, { year: 2019.5 }), /integer/);
 	assert.match(
@@ -707,4 +719,140 @@ test('共通: オブジェクト以外の入力はエラーにする', async () 
 	for (const tool of [westernToWareki, countDays, kana, jsonDiff, sql]) {
 		assert.match(await fails(tool, 'text'), /Input must be an object/);
 	}
+});
+
+// --- 独立レビュー round 1 の指摘に対する回帰テスト ---
+
+test('営業日: 日付は順不同で、早い方から数える（同じ日は includeStart がなければ0）', async () => {
+	const forward = await ok(countDays, {
+		start: '2026-12-25',
+		end: '2027-01-08',
+	});
+	const swapped = await ok(countDays, {
+		start: '2027-01-08',
+		end: '2026-12-25',
+	});
+	assert.deepEqual(swapped, forward);
+	assert.equal(swapped.from, '2026-12-26');
+	const sameDay = await ok(countDays, {
+		start: '2026-12-17',
+		end: '2026-12-17',
+	});
+	assert.equal(sameDay.businessDays, 0);
+	assert.equal(sameDay.calendarDays, 0);
+	const sameDayIncluded = await ok(countDays, {
+		start: '2026-12-17',
+		end: '2026-12-17',
+		includeStart: true,
+	});
+	assert.equal(sameDayIncluded.businessDays, 1);
+	assert.match(countDays.description, /either order/);
+});
+
+test('XML・SQL: 空の入力は空の結果を成功として返さずエラーにする', async () => {
+	assert.match(await fails(xml, { text: '' }), /XMLを入力/);
+	assert.match(await fails(xml, { text: ' \n' }), /XMLを入力/);
+	assert.match(
+		await fails(xml, { text: '', mode: 'json-to-xml' }),
+		/JSONを入力/,
+	);
+	assert.match(await fails(sql, { sql: '' }), /SQLを入力/);
+	assert.match(await fails(sql, { sql: ' \n', compress: true }), /SQLを入力/);
+});
+
+test('SQL: 圧縮は構文を検査せず、解析できないSQLは大文字にせず圧縮する（説明どおり）', async () => {
+	const broken = await ok(sql, {
+		sql: 'select (  a',
+		compress: true,
+		uppercase: true,
+	});
+	assert.equal(broken.output, 'select ( a');
+	assert.match(sql.description, /compressing does not check the syntax/);
+});
+
+test('XML: 構文エラーの文は、長い要素名を含んでも300文字までに切り詰める', async () => {
+	const error = await fails(xml, { text: `<${'a'.repeat(50_000)}>` });
+	assert.match(error, /^XMLの構文エラー/);
+	assert.equal(Array.from(error).length, MCP_MAX_ERROR_LENGTH + 1);
+	assert.ok(error.endsWith('…'));
+	const jsonError = await fails(xml, {
+		text: JSON.stringify({ [`1${'k'.repeat(50_000)}`]: 1 }),
+		mode: 'json-to-xml',
+	});
+	assert.ok(Array.from(jsonError).length <= MCP_MAX_ERROR_LENGTH + 1);
+	// 短いエラーはそのまま返す
+	assert.equal(
+		await fails(xml, { text: '<a>' }),
+		'XMLの構文エラー: タグ <a> が閉じられていません（1行目 4文字目）',
+	);
+});
+
+test('出力上限: 深い入れ子で結果が1MiBを超える入力は、省略せずエラーにする', async () => {
+	// 199段の入れ子の最深部に空要素を並べると、インデントで出力が入力の約200倍になる
+	const wide = (count: number) =>
+		`${'<a>'.repeat(199)}${'<b/>'.repeat(count)}${'</a>'.repeat(199)}`;
+	assert.match(
+		await fails(xml, { text: wide(24_000), indent: '4' }),
+		/上限1MiB/,
+	);
+	// 同じ形でも結果が上限内なら返す
+	const small = await ok(xml, { text: wide(1_000), indent: '4' });
+	assert.ok(
+		new TextEncoder().encode(JSON.stringify(small)).byteLength <=
+			MCP_MAX_OUTPUT_BYTES,
+	);
+
+	// 長いキーの深い入れ子では、差分1件ごとに長いパスが付く
+	const nest = (leaf: string) => {
+		let text = leaf;
+		for (let i = 0; i < 190; i++) text = `{"${'k'.repeat(100)}":${text}}`;
+		return text;
+	};
+	const numbers = (offset: number) =>
+		`[${Array.from({ length: 6000 }, (_, i) => i + offset).join(',')}]`;
+	assert.match(
+		await fails(jsonDiff, {
+			before: nest(numbers(0)),
+			after: nest(numbers(1)),
+		}),
+		/上限1MiB/,
+	);
+	const fewDiffs = await ok(jsonDiff, {
+		before: nest('[1,2,3]'),
+		after: nest('[1,2,4]'),
+	});
+	assert.equal(fewDiffs.changed, 1);
+});
+
+test('出力上限: 上限ちょうどは返し、1バイト超えるとエラーにする', () => {
+	// {"output":"…"} の外枠は13バイト
+	const overhead = JSON.stringify({ output: '' }).length;
+	const ascii = (bytes: number) => ({ output: 'a'.repeat(bytes - overhead) });
+	assert.equal(
+		limitOutput(ascii(MCP_MAX_OUTPUT_BYTES)).output.length,
+		MCP_MAX_OUTPUT_BYTES - overhead,
+	);
+	assert.throws(() => limitOutput(ascii(MCP_MAX_OUTPUT_BYTES + 1)), /上限1MiB/);
+	// 文字数ではなくUTF-8のバイト数で数える（「あ」は3バイト、絵文字は4バイト）
+	const kanaCount = Math.floor((MCP_MAX_OUTPUT_BYTES - overhead) / 3);
+	const rest = (MCP_MAX_OUTPUT_BYTES - overhead) % 3;
+	const kanaAtLimit = { output: 'あ'.repeat(kanaCount) + 'a'.repeat(rest) };
+	assert.equal(
+		new TextEncoder().encode(JSON.stringify(kanaAtLimit)).byteLength,
+		MCP_MAX_OUTPUT_BYTES,
+	);
+	assert.equal(limitOutput(kanaAtLimit), kanaAtLimit);
+	assert.throws(
+		() => limitOutput({ output: `${kanaAtLimit.output}a` }),
+		/上限1MiB/,
+	);
+	assert.throws(
+		() => limitOutput({ output: '😀'.repeat(MCP_MAX_OUTPUT_BYTES / 4) }),
+		/上限1MiB/,
+	);
+});
+
+test('JSON diff: before 側の上限超えもエラーにする', async () => {
+	const over = `"${'a'.repeat(MCP_MAX_TEXT_LENGTH - 1)}"`;
+	assert.match(await fails(jsonDiff, { before: over, after: '1' }), /"before"/);
 });

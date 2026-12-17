@@ -1,5 +1,9 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, MCP_MAX_TEXT_LENGTH } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	limitOutput,
+	MCP_MAX_TEXT_LENGTH,
+} from '../webmcp/text-tool.ts';
 import {
 	convertJsonToTypes,
 	DEFAULT_ROOT_NAME,
@@ -58,6 +62,6 @@ export const jsonToTypesMcpTool = defineMcpTool<
 		const result = convertJsonToTypes(input.json, input.format, input.rootName);
 		if (result.status === 'empty') throw new Error('JSONを入力してください。');
 		if (result.status === 'error') throw new Error(result.error);
-		return { code: result.code };
+		return limitOutput({ code: result.code });
 	},
 });

@@ -1257,15 +1257,15 @@
     {
       "toolId": "wareki-converter",
       "name": "western_year_to_wareki",
-      "description": "Convert a Western (Gregorian) year, optionally with month and day, to the Japanese era year (wareki) with zodiac and age. Runs entirely in the browser; no data is sent externally. / 西暦年（任意で月日）を和暦に変換し、干支と年齢も返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "description": "Convert a Western (Gregorian) year, optionally with month and day, to the Japanese era year (wareki) with zodiac and age. Eras are covered from 1844. Runs entirely in the browser; no data is sent externally. / 西暦年（任意で月日）を和暦に変換し、干支と年齢も返す。元号は1844年以降に対応する。処理はブラウザ内で完結し、外部送信は行わない。",
       "aliases": [],
       "inputSchema": {
         "type": "object",
         "properties": {
           "year": {
             "type": "integer",
-            "description": "Western year / 西暦年",
-            "minimum": 1,
+            "description": "Western year, 1844 or later / 西暦年（1844年以降）",
+            "minimum": 1844,
             "maximum": 9999
           },
           "month": {
@@ -1420,24 +1420,24 @@
     {
       "toolId": "business-days",
       "name": "count_business_days",
-      "description": "Count business days between two dates, taking Japanese national holidays into account (holidays are computed from the law, not fetched). The end date is counted; the start date is counted only when includeStart is true. Runs entirely in the browser; no data is sent externally. / 2つの日付の間の営業日数を、日本の祝日を考慮して数える（祝日は法律の規則から計算し、外部から取得しない）。終了日は数え、開始日は includeStart が true のときだけ数える。処理はブラウザ内で完結し、外部送信は行わない。",
+      "description": "Count business days between two dates, taking Japanese national holidays into account (holidays are computed from the law, not fetched). The two dates may be given in either order: counting runs from the earlier date to the later one. The later date is counted; the earlier date is counted only when includeStart is true (so the same date twice gives 0 unless includeStart is true). See from/to in the result for the range actually counted. Runs entirely in the browser; no data is sent externally. / 2つの日付の間の営業日数を、日本の祝日を考慮して数える（祝日は法律の規則から計算し、外部から取得しない）。2つの日付は順不同で、早い方から遅い方へ数える。遅い方の日は数え、早い方の日は includeStart が true のときだけ数える（同じ日を2つ指定すると、includeStart が true でなければ 0）。実際に数えた範囲は結果の from / to で確認できる。処理はブラウザ内で完結し、外部送信は行わない。",
       "aliases": [],
       "inputSchema": {
         "type": "object",
         "properties": {
           "start": {
             "type": "string",
-            "description": "Start date, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
+            "description": "One end of the range, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
             "maxLength": 20
           },
           "end": {
             "type": "string",
-            "description": "End date, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
+            "description": "Other end of the range, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
             "maxLength": 20
           },
           "includeStart": {
             "type": "boolean",
-            "description": "Count the start date as well (default: false) / 開始日も数える（省略時: false）",
+            "description": "Count the earlier date as well (default: false) / 早い方の日も数える（省略時: false）",
             "default": false
           },
           "closedWeekdays": {
@@ -1886,7 +1886,7 @@
     {
       "toolId": "xml-formatter",
       "name": "format_xml",
-      "description": "Format (indent) or minify XML, or convert between XML and JSON.. Runs entirely in the browser; no data is sent externally. / XMLを整形（インデント）・圧縮する。XMLとJSONの相互変換もできる。処理はブラウザ内で完結し、外部送信は行わない。",
+      "description": "Format (indent) or minify XML, or convert between XML and JSON. Empty input and syntax errors are returned as errors. Runs entirely in the browser; no data is sent externally. / XMLを整形（インデント）・圧縮する。XMLとJSONの相互変換もできる。空の入力と構文エラーはエラーとして返す。処理はブラウザ内で完結し、外部送信は行わない。",
       "aliases": [],
       "inputSchema": {
         "type": "object",
@@ -1942,7 +1942,7 @@
     {
       "toolId": "sql-formatter",
       "name": "format_sql",
-      "description": "Format SQL with line breaks and indentation, or compress it to one line. The SQL is only reformatted, never executed. Runs entirely in the browser; no data is sent externally. / SQLを改行・インデント付きで整形する。1行への圧縮もできる。SQLは整形するだけで実行しない。処理はブラウザ内で完結し、外部送信は行わない。",
+      "description": "Format SQL with line breaks and indentation, or compress it to one line. The SQL is only reformatted, never executed. Formatting reports syntax errors; compressing does not check the syntax. Runs entirely in the browser; no data is sent externally. / SQLを改行・インデント付きで整形する。1行への圧縮もできる。SQLは整形するだけで実行しない。整形では構文エラーをエラーとして返すが、圧縮では構文を検査しない。処理はブラウザ内で完結し、外部送信は行わない。",
       "aliases": [],
       "inputSchema": {
         "type": "object",
@@ -1976,7 +1976,7 @@
           },
           "uppercase": {
             "type": "boolean",
-            "description": "Convert keywords to upper case (default: false) / キーワードを大文字にする（省略時: false）",
+            "description": "Convert keywords to upper case (default: false). With compress, SQL that cannot be parsed is compressed without upper-casing / キーワードを大文字にする（省略時: false）。compress と併用したとき、解析できないSQLは大文字にせず圧縮だけ行う",
             "default": false
           },
           "compress": {

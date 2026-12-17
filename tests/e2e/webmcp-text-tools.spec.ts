@@ -248,10 +248,10 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 		]);
 		expect(
 			await execute(page, 'convert_kana', {
-				text: 'らーめん',
+				text: `らーめん ${CANARY}`,
 				mode: 'hira-to-kata',
 			}),
-		).toEqual({ result: 'ラーメン' });
+		).toEqual({ result: `ラーメン ${CANARY}` });
 		// schema にない値は実行時にも拒否する
 		expect(
 			(await execute(page, 'convert_kana', { text: 'あ', mode: 'x' })).isError,
@@ -271,13 +271,14 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 			.toBeGreaterThan(0);
 		expect(
 			await execute(page, 'convert_case', {
-				text: 'user profile id',
-				format: 'camel',
+				text: `user profile ${CANARY}`,
+				format: 'kebab',
 			}),
-		).toEqual({ result: 'userProfileId' });
+		).toEqual({ result: `user-profile-${CANARY.replaceAll('_', '-')}` });
 		expect(
-			await execute(page, 'generate_slug', { text: 'Hello, World!' }),
-		).toEqual({ result: 'hello-world' });
+			await execute(page, 'generate_slug', { text: `Hello, ${CANARY}!` }),
+		).toEqual({ result: `hello-${CANARY.replaceAll('_', '-')}` });
+		await expectNoLeak(page);
 
 		await createToolPage('json-diff').goto();
 		await expect
@@ -308,11 +309,13 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 			)
 			.toBe(true);
 		const types = await execute(page, 'json_to_types', {
-			json: '{"id":1}',
+			json: `{"id":1,"${CANARY}":"x"}`,
 			rootName: 'user',
 		});
 		expect(String(types.code)).toContain('User');
 		expect(String(types.code)).toContain('id: number');
+		expect(String(types.code)).toContain(`${CANARY}: string`);
+		await expectNoLeak(page);
 
 		await createToolPage('xml-formatter').goto();
 		await expect
@@ -325,10 +328,13 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 			)
 			.toBe(true);
 		expect(
-			await execute(page, 'format_xml', { text: '<a><b>t</b></a>' }),
-		).toEqual({ output: '<a>\n  <b>t</b>\n</a>' });
+			await execute(page, 'format_xml', {
+				text: `<a><b>${CANARY}</b></a>`,
+			}),
+		).toEqual({ output: `<a>\n  <b>${CANARY}</b>\n</a>` });
 		expect((await execute(page, 'format_xml', { text: '<a>' })).isError).toBe(
 			true,
 		);
+		await expectNoLeak(page);
 	});
 });

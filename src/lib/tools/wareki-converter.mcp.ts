@@ -7,6 +7,7 @@ import {
 	formatAgeColumnText,
 	formatEraColumnText,
 	isValidDate,
+	MIN_SUPPORTED_YEAR,
 	normalizeWarekiInput,
 } from './wareki-converter.ts';
 
@@ -136,15 +137,15 @@ export const westernToWarekiMcpTool = defineMcpTool<
 	toolId: 'wareki-converter',
 	name: 'western_year_to_wareki',
 	description: describeLocalTool(
-		'Convert a Western (Gregorian) year, optionally with month and day, to the Japanese era year (wareki) with zodiac and age.',
-		'西暦年（任意で月日）を和暦に変換し、干支と年齢も返す。',
+		`Convert a Western (Gregorian) year, optionally with month and day, to the Japanese era year (wareki) with zodiac and age. Eras are covered from ${MIN_SUPPORTED_YEAR}.`,
+		`西暦年（任意で月日）を和暦に変換し、干支と年齢も返す。元号は${MIN_SUPPORTED_YEAR}年以降に対応する。`,
 	),
 	params: {
 		year: {
 			type: 'integer',
-			minimum: 1,
+			minimum: MIN_SUPPORTED_YEAR,
 			maximum: MAX_WESTERN_YEAR,
-			description: 'Western year / 西暦年',
+			description: `Western year, ${MIN_SUPPORTED_YEAR} or later / 西暦年（${MIN_SUPPORTED_YEAR}年以降）`,
 		},
 		...DATE_PARAMS,
 	},

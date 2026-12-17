@@ -1,5 +1,10 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, MCP_MAX_TEXT_LENGTH } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	joinWithinLimit,
+	limitOutput,
+	MCP_MAX_TEXT_LENGTH,
+} from '../webmcp/text-tool.ts';
 import {
 	countEntries,
 	diffJson,
@@ -84,11 +89,15 @@ export const jsonDiffMcpTool = defineMcpTool<JsonDiffInput, JsonDiffOutput>({
 		const { entries, truncated } = diffJson(before.value, after.value, {
 			ignoreArrayOrder: input.ignoreArrayOrder,
 		});
-		return {
+		return limitOutput({
 			identical: entries.length === 0,
 			...countEntries(entries),
-			diff: formatDiffAsText(entries),
+			// 深い入れ子ではパスの繰り返しで差分が入力の数百倍になるため、1件ずつ足して上限を確かめる
+			diff: joinWithinLimit(
+				entries.map((entry) => formatDiffAsText([entry])),
+				'\n',
+			),
 			truncated,
-		};
+		});
 	},
 });

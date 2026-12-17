@@ -148,26 +148,26 @@ export const countBusinessDaysMcpTool = defineMcpTool<CountInput, CountOutput>({
 	toolId: 'business-days',
 	name: 'count_business_days',
 	description: describeLocalTool(
-		'Count business days between two dates, taking Japanese national holidays into account (holidays are computed from the law, not fetched). The end date is counted; the start date is counted only when includeStart is true.',
-		'2つの日付の間の営業日数を、日本の祝日を考慮して数える（祝日は法律の規則から計算し、外部から取得しない）。終了日は数え、開始日は includeStart が true のときだけ数える。',
+		'Count business days between two dates, taking Japanese national holidays into account (holidays are computed from the law, not fetched). The two dates may be given in either order: counting runs from the earlier date to the later one. The later date is counted; the earlier date is counted only when includeStart is true (so the same date twice gives 0 unless includeStart is true). See from/to in the result for the range actually counted.',
+		'2つの日付の間の営業日数を、日本の祝日を考慮して数える（祝日は法律の規則から計算し、外部から取得しない）。2つの日付は順不同で、早い方から遅い方へ数える。遅い方の日は数え、早い方の日は includeStart が true のときだけ数える（同じ日を2つ指定すると、includeStart が true でなければ 0）。実際に数えた範囲は結果の from / to で確認できる。',
 	),
 	params: {
 		start: {
 			type: 'string',
 			maxLength: MAX_DATE_LENGTH,
-			description: `Start date, ${DATE_FORMAT_NOTE}`,
+			description: `One end of the range, ${DATE_FORMAT_NOTE}`,
 		},
 		end: {
 			type: 'string',
 			maxLength: MAX_DATE_LENGTH,
-			description: `End date, ${DATE_FORMAT_NOTE}`,
+			description: `Other end of the range, ${DATE_FORMAT_NOTE}`,
 		},
 		includeStart: {
 			type: 'boolean',
 			required: false,
 			default: DEFAULT_BUSINESS_DAY_SETTINGS.includeStart,
 			description:
-				'Count the start date as well (default: false) / 開始日も数える（省略時: false）',
+				'Count the earlier date as well (default: false) / 早い方の日も数える（省略時: false）',
 		},
 		...RULE_PARAMS,
 	},

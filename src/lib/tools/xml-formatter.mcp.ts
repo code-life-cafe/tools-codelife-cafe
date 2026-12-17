@@ -1,5 +1,10 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, MCP_MAX_TEXT_LENGTH } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	limitOutput,
+	MCP_MAX_TEXT_LENGTH,
+	shortenError,
+} from '../webmcp/text-tool.ts';
 import {
 	DEFAULT_XML_SETTINGS,
 	INDENT_TYPES,
@@ -26,8 +31,8 @@ export const xmlFormatterMcpTool = defineMcpTool<
 	toolId: 'xml-formatter',
 	name: 'format_xml',
 	description: describeLocalTool(
-		'Format (indent) or minify XML, or convert between XML and JSON..',
-		'XMLを整形（インデント）・圧縮する。XMLとJSONの相互変換もできる。',
+		'Format (indent) or minify XML, or convert between XML and JSON. Empty input and syntax errors are returned as errors.',
+		'XMLを整形（インデント）・圧縮する。XMLとJSONの相互変換もできる。空の入力と構文エラーはエラーとして返す。',
 	),
 	params: {
 		text: {
@@ -58,11 +63,19 @@ export const xmlFormatterMcpTool = defineMcpTool<
 	},
 	annotations: { readOnlyHint: true, untrustedContentHint: true },
 	handler(input) {
+		if (input.text.trim() === '') {
+			throw new Error(
+				input.mode === 'json-to-xml'
+					? 'JSONを入力してください。'
+					: 'XMLを入力してください。',
+			);
+		}
 		const result = runXmlTool(input.text, {
 			mode: input.mode,
 			indent: input.indent,
 		});
-		if (!result.ok) throw new Error(result.error);
-		return { output: result.output };
+		// 構文エラーの文は入力した要素名・キー名を含むため、長さを抑える
+		if (!result.ok) throw new Error(shortenError(result.error));
+		return limitOutput({ output: result.output });
 	},
 });

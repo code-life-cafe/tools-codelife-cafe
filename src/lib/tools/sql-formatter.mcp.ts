@@ -1,5 +1,9 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, MCP_MAX_TEXT_LENGTH } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	limitOutput,
+	MCP_MAX_TEXT_LENGTH,
+} from '../webmcp/text-tool.ts';
 import type { IndentStyle, SqlDialect } from './sql-formatter.ts';
 
 const DIALECTS = [
@@ -46,8 +50,8 @@ export const sqlFormatterMcpTool = defineMcpTool<
 	toolId: 'sql-formatter',
 	name: 'format_sql',
 	description: describeLocalTool(
-		'Format SQL with line breaks and indentation, or compress it to one line. The SQL is only reformatted, never executed.',
-		'SQLを改行・インデント付きで整形する。1行への圧縮もできる。SQLは整形するだけで実行しない。',
+		'Format SQL with line breaks and indentation, or compress it to one line. The SQL is only reformatted, never executed. Formatting reports syntax errors; compressing does not check the syntax.',
+		'SQLを改行・インデント付きで整形する。1行への圧縮もできる。SQLは整形するだけで実行しない。整形では構文エラーをエラーとして返すが、圧縮では構文を検査しない。',
 	),
 	params: {
 		sql: {
@@ -76,7 +80,7 @@ export const sqlFormatterMcpTool = defineMcpTool<
 			required: false,
 			default: false,
 			description:
-				'Convert keywords to upper case (default: false) / キーワードを大文字にする（省略時: false）',
+				'Convert keywords to upper case (default: false). With compress, SQL that cannot be parsed is compressed without upper-casing / キーワードを大文字にする（省略時: false）。compress と併用したとき、解析できないSQLは大文字にせず圧縮だけ行う',
 		},
 		compress: {
 			type: 'boolean',
@@ -95,6 +99,7 @@ export const sqlFormatterMcpTool = defineMcpTool<
 	annotations: { readOnlyHint: true, untrustedContentHint: true },
 	async handler(input) {
 		// 整形ライブラリは画面と同じく、使うときにだけ読み込む（#749）
+		if (input.sql.trim() === '') throw new Error('SQLを入力してください。');
 		const { formatSql } = await import('./sql-format.ts');
 		const result = formatSql(input.sql, {
 			dialect: input.dialect,
@@ -103,6 +108,6 @@ export const sqlFormatterMcpTool = defineMcpTool<
 			compress: input.compress,
 		});
 		if (result.error) throw new Error(summarizeSqlError(result.error));
-		return { output: result.output };
+		return limitOutput({ output: result.output });
 	},
 });
