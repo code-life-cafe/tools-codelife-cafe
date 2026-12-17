@@ -6,6 +6,7 @@ import { Check, Clipboard, Download, X } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { copyText } from '@/lib/clipboard';
+import { downloadBlob } from '@/lib/download';
 import type { TranscriptSegment } from '@/lib/transcribe/protocol';
 import { toPlainText } from '@/lib/transcribe/segments';
 import { toSrt } from '@/lib/transcribe/srt';
@@ -20,15 +21,7 @@ type ExportBarProps = {
 
 function download(text: string, filename: string, mime: string): void {
 	const blob = new Blob([text], { type: `${mime};charset=utf-8` });
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = filename;
-	document.body.appendChild(link);
-	link.click();
-	document.body.removeChild(link);
-	// click 直後の revoke はダウンロード失敗の原因になるため遅延させる
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
+	downloadBlob(blob, filename);
 }
 
 function stripExtension(name: string): string {

@@ -1,5 +1,6 @@
 import { FileCode, FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { downloadBlob } from '@/lib/download';
 import type {
 	PlacedWord,
 	WordCloudLayoutOptions,
@@ -35,14 +36,7 @@ export function ExportButtons({
 	const handleDownloadCsv = () => {
 		const csvContent = toCsv(frequencies);
 		const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `wordcloud-${getFormattedTimestamp()}.csv`;
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-		URL.revokeObjectURL(url);
+		downloadBlob(blob, `wordcloud-${getFormattedTimestamp()}.csv`);
 	};
 
 	const handleDownloadSvg = () => {
@@ -50,14 +44,7 @@ export function ExportButtons({
 		const blob = new Blob([svgContent], {
 			type: 'image/svg+xml;charset=utf-8;',
 		});
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `wordcloud-${getFormattedTimestamp()}.svg`;
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-		URL.revokeObjectURL(url);
+		downloadBlob(blob, `wordcloud-${getFormattedTimestamp()}.svg`);
 	};
 
 	const handleDownloadPng = () => {
@@ -77,14 +64,7 @@ export function ExportButtons({
 				ctx.drawImage(img, 0, 0);
 				canvas.toBlob((pngBlob) => {
 					if (pngBlob) {
-						const pngUrl = URL.createObjectURL(pngBlob);
-						const a = document.createElement('a');
-						a.href = pngUrl;
-						a.download = `wordcloud-${getFormattedTimestamp()}.png`;
-						document.body.appendChild(a);
-						a.click();
-						document.body.removeChild(a);
-						URL.revokeObjectURL(pngUrl);
+						downloadBlob(pngBlob, `wordcloud-${getFormattedTimestamp()}.png`);
 					}
 				}, 'image/png');
 			}
