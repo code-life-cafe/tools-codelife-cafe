@@ -19,6 +19,18 @@ import {
 	sanitizeSlugSettings,
 	slugify,
 } from '@/lib/tools/case-converter';
+import {
+	caseConverterMcpTool,
+	slugMcpTool,
+} from '@/lib/tools/case-converter.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/case-converter.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [
+	generateWebMcpDescriptor(caseConverterMcpTool),
+	generateWebMcpDescriptor(slugMcpTool),
+];
 
 const SEPARATOR_LABELS: Record<SlugSeparator, string> = {
 	'-': 'ハイフン（-）',
@@ -69,6 +81,11 @@ function ResultRow({
  * useToolSettings で保存するのはslugの設定値だけで、入力本文は保存しない。
  */
 export default function CaseConverter() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const id = useId();
 	const { trackRunDebounced } = useToolAnalytics('case-converter');
 	const [slugSettings, updateSlugSettings] = useToolSettings<SlugSettings>(

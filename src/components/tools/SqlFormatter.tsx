@@ -35,8 +35,14 @@ import {
 	type SqlFormatOptions,
 	sanitizeSqlFormatterSettings,
 } from '@/lib/tools/sql-formatter';
+import { sqlFormatterMcpTool } from '@/lib/tools/sql-formatter.mcp';
 import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/sql-formatter.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(sqlFormatterMcpTool)];
 
 type FormatSqlFn = typeof FormatSql;
 
@@ -58,6 +64,11 @@ function prefetchFormatSql() {
 }
 
 export default function SqlFormatter() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const { trackRun, trackRunDebounced, trackSharedUrlOpen } =
 		useToolAnalytics('sql-formatter');
 	const [input, setInput] = useState('');

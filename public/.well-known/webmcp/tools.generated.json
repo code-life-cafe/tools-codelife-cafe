@@ -1253,6 +1253,758 @@
         "readOnlyHint": true,
         "untrustedContentHint": true
       }
+    },
+    {
+      "toolId": "wareki-converter",
+      "name": "western_year_to_wareki",
+      "description": "Convert a Western (Gregorian) year, optionally with month and day, to the Japanese era year (wareki) with zodiac and age. Runs entirely in the browser; no data is sent externally. / 西暦年（任意で月日）を和暦に変換し、干支と年齢も返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "Western year / 西暦年",
+            "minimum": 1,
+            "maximum": 9999
+          },
+          "month": {
+            "type": "integer",
+            "description": "Month (1-12). Give both month and day to pin the era on a changeover year and to get an exact age. / 月（1〜12）。月と日の両方を指定すると、改元年の元号を1つに確定し、満年齢を確定する",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "day": {
+            "type": "integer",
+            "description": "Day of month (1-31) / 日（1〜31）",
+            "minimum": 1,
+            "maximum": 31
+          },
+          "referenceDate": {
+            "type": "string",
+            "description": "Reference date for the age, YYYY-MM-DD (default: today on this device) / 年齢計算の基準日（YYYY-MM-DD。省略時は端末の今日）",
+            "maxLength": 10
+          }
+        },
+        "required": [
+          "year"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "westernYear": {
+            "type": "integer",
+            "description": "Western year / 西暦年"
+          },
+          "wareki": {
+            "type": "string",
+            "description": "Japanese era year(s), joined by \" / \" when the year spans two eras / 和暦（改元年など複数候補は \" / \" 区切り）"
+          },
+          "eraCandidates": {
+            "type": "array",
+            "description": "Era candidates as {eraName, eraYear, label} / 元号候補（eraName・eraYear・label）"
+          },
+          "zodiac": {
+            "type": "string",
+            "description": "Zodiac sign / 干支"
+          },
+          "age": {
+            "type": "string",
+            "description": "Age on the reference date as text (a range when month/day are omitted) / 基準日時点の年齢（月日未指定は範囲）"
+          },
+          "referenceDate": {
+            "type": "string",
+            "description": "Reference date used for the age / 年齢計算に使った基準日"
+          },
+          "notices": {
+            "type": "array",
+            "description": "Caveats / 注意書き"
+          }
+        },
+        "required": [
+          "westernYear",
+          "wareki",
+          "eraCandidates",
+          "zodiac",
+          "age",
+          "referenceDate",
+          "notices"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "wareki-converter",
+      "name": "wareki_to_western_year",
+      "description": "Convert a Japanese era year (wareki) such as \"令和6年\", \"平成元年\" or \"S60\" to the Western year with zodiac and age. Runs entirely in the browser; no data is sent externally. / 「令和6年」「平成元年」「S60」などの和暦を西暦年に変換し、干支と年齢も返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wareki": {
+            "type": "string",
+            "description": "Era name (or abbreviation) and era year, e.g. 令和6年, 昭和六十年, H31 / 元号（略記可）と年。例: 令和6年、昭和六十年、H31",
+            "maxLength": 50
+          },
+          "month": {
+            "type": "integer",
+            "description": "Month (1-12). Give both month and day to pin the era on a changeover year and to get an exact age. / 月（1〜12）。月と日の両方を指定すると、改元年の元号を1つに確定し、満年齢を確定する",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "day": {
+            "type": "integer",
+            "description": "Day of month (1-31) / 日（1〜31）",
+            "minimum": 1,
+            "maximum": 31
+          },
+          "referenceDate": {
+            "type": "string",
+            "description": "Reference date for the age, YYYY-MM-DD (default: today on this device) / 年齢計算の基準日（YYYY-MM-DD。省略時は端末の今日）",
+            "maxLength": 10
+          }
+        },
+        "required": [
+          "wareki"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "westernYear": {
+            "type": "integer",
+            "description": "Western year / 西暦年"
+          },
+          "wareki": {
+            "type": "string",
+            "description": "Japanese era year(s), joined by \" / \" when the year spans two eras / 和暦（改元年など複数候補は \" / \" 区切り）"
+          },
+          "eraCandidates": {
+            "type": "array",
+            "description": "Era candidates as {eraName, eraYear, label} / 元号候補（eraName・eraYear・label）"
+          },
+          "zodiac": {
+            "type": "string",
+            "description": "Zodiac sign / 干支"
+          },
+          "age": {
+            "type": "string",
+            "description": "Age on the reference date as text (a range when month/day are omitted) / 基準日時点の年齢（月日未指定は範囲）"
+          },
+          "referenceDate": {
+            "type": "string",
+            "description": "Reference date used for the age / 年齢計算に使った基準日"
+          },
+          "notices": {
+            "type": "array",
+            "description": "Caveats / 注意書き"
+          }
+        },
+        "required": [
+          "westernYear",
+          "wareki",
+          "eraCandidates",
+          "zodiac",
+          "age",
+          "referenceDate",
+          "notices"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "business-days",
+      "name": "count_business_days",
+      "description": "Count business days between two dates, taking Japanese national holidays into account (holidays are computed from the law, not fetched). The end date is counted; the start date is counted only when includeStart is true. Runs entirely in the browser; no data is sent externally. / 2つの日付の間の営業日数を、日本の祝日を考慮して数える（祝日は法律の規則から計算し、外部から取得しない）。終了日は数え、開始日は includeStart が true のときだけ数える。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "description": "Start date, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
+            "maxLength": 20
+          },
+          "end": {
+            "type": "string",
+            "description": "End date, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
+            "maxLength": 20
+          },
+          "includeStart": {
+            "type": "boolean",
+            "description": "Count the start date as well (default: false) / 開始日も数える（省略時: false）",
+            "default": false
+          },
+          "closedWeekdays": {
+            "type": "string",
+            "description": "Regular closed weekdays as comma-separated numbers, 0 = Sunday … 6 = Saturday (default: \"0,6\"; \"\" for none) / 定休日の曜日番号をカンマ区切りで指定（0=日 … 6=土。省略時: \"0,6\"、空文字は定休日なし）",
+            "maxLength": 20,
+            "default": "0,6"
+          },
+          "excludeHolidays": {
+            "type": "boolean",
+            "description": "Treat Japanese national holidays, substitute holidays and citizens’ holidays as closed (default: true) / 日本の祝日・振替休日・国民の休日を休みにする（省略時: true）",
+            "default": true
+          },
+          "excludeYearEnd": {
+            "type": "boolean",
+            "description": "Treat December 29 to January 3 as closed (default: false) / 年末年始（12月29日〜1月3日）を休みにする（省略時: false）",
+            "default": false
+          },
+          "customHolidays": {
+            "type": "string",
+            "description": "Extra closed dates, separated by newlines or commas (YYYY-MM-DD) / 独自の休業日（改行またはカンマ区切り、YYYY-MM-DD）",
+            "maxLength": 5000,
+            "default": ""
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First counted date / 数えた範囲の最初の日"
+          },
+          "to": {
+            "type": "string",
+            "description": "Last counted date / 数えた範囲の最後の日"
+          },
+          "calendarDays": {
+            "type": "integer",
+            "description": "Calendar days in the range / 範囲の暦日数"
+          },
+          "businessDays": {
+            "type": "integer",
+            "description": "Business days / 営業日数"
+          },
+          "closedWeekdayDays": {
+            "type": "integer",
+            "description": "Days closed because of the regular closed weekdays / 定休日の曜日で休みになった日数"
+          },
+          "otherClosedDays": {
+            "type": "array",
+            "description": "Other closed days as {date, label} (holidays, year-end, custom) / 定休日の曜日以外の休み（date・label）"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "calendarDays",
+          "businessDays",
+          "closedWeekdayDays",
+          "otherClosedDays"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "business-days",
+      "name": "add_business_days",
+      "description": "Find the date N business days after (or before, when N is negative) a start date, taking Japanese national holidays into account. The start date itself is not counted; with N = 0 the result is the start date if it is a business day, otherwise the next business day. Runs entirely in the browser; no data is sent externally. / 起算日の N 営業日後（N が負なら前）の日付を、日本の祝日を考慮して求める。起算日は数えない。N が 0 のときは、起算日が営業日ならその日、休みなら次の営業日を返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "description": "Start date, YYYY-MM-DD, between 2007-01-01 and 2099-12-31 / YYYY-MM-DD 形式（2007年1月1日〜2099年12月31日）",
+            "maxLength": 20
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of business days to move, -5000 to 5000 / 進める営業日数（-5000〜5000。負の値は前へ）",
+            "minimum": -5000,
+            "maximum": 5000
+          },
+          "closedWeekdays": {
+            "type": "string",
+            "description": "Regular closed weekdays as comma-separated numbers, 0 = Sunday … 6 = Saturday (default: \"0,6\"; \"\" for none) / 定休日の曜日番号をカンマ区切りで指定（0=日 … 6=土。省略時: \"0,6\"、空文字は定休日なし）",
+            "maxLength": 20,
+            "default": "0,6"
+          },
+          "excludeHolidays": {
+            "type": "boolean",
+            "description": "Treat Japanese national holidays, substitute holidays and citizens’ holidays as closed (default: true) / 日本の祝日・振替休日・国民の休日を休みにする（省略時: true）",
+            "default": true
+          },
+          "excludeYearEnd": {
+            "type": "boolean",
+            "description": "Treat December 29 to January 3 as closed (default: false) / 年末年始（12月29日〜1月3日）を休みにする（省略時: false）",
+            "default": false
+          },
+          "customHolidays": {
+            "type": "string",
+            "description": "Extra closed dates, separated by newlines or commas (YYYY-MM-DD) / 独自の休業日（改行またはカンマ区切り、YYYY-MM-DD）",
+            "maxLength": 5000,
+            "default": ""
+          }
+        },
+        "required": [
+          "start",
+          "offset"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Resulting date / 結果の日付"
+          },
+          "weekday": {
+            "type": "string",
+            "description": "Weekday of the result in Japanese / 結果の曜日"
+          },
+          "startIsClosed": {
+            "type": "boolean",
+            "description": "Whether the start date itself is a closed day / 起算日そのものが休みかどうか"
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Closed days skipped on the way as {date, label}, excluding regular closed weekdays / 途中で飛ばした休み（date・label。定休日の曜日は含まない）"
+          }
+        },
+        "required": [
+          "date",
+          "weekday",
+          "startIsClosed",
+          "skipped"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "kana-converter",
+      "name": "convert_kana",
+      "description": "Convert between hiragana, katakana and romaji. Kanji readings are not handled; characters that cannot be converted are kept as they are. Runs entirely in the browser; no data is sent externally. / ひらがな・カタカナ・ローマ字を相互に変換する。漢字の読みは扱わず、変換できない文字はそのまま残す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to convert / 変換対象の文字列",
+            "maxLength": 100000
+          },
+          "mode": {
+            "type": "string",
+            "description": "hira-to-kata, kata-to-hira, kana-to-romaji, romaji-to-hira or romaji-to-kata / ひらがな→カタカナ、カタカナ→ひらがな、かな→ローマ字、ローマ字→ひらがな、ローマ字→カタカナ",
+            "enum": [
+              "hira-to-kata",
+              "kata-to-hira",
+              "kana-to-romaji",
+              "romaji-to-hira",
+              "romaji-to-kata"
+            ]
+          },
+          "system": {
+            "type": "string",
+            "description": "Romanization system for kana-to-romaji (default: hepburn) / かな→ローマ字の方式（省略時: hepburn＝ヘボン式、kunrei＝訓令式）",
+            "enum": [
+              "hepburn",
+              "kunrei"
+            ],
+            "default": "hepburn"
+          },
+          "longVowel": {
+            "type": "string",
+            "description": "How to write the long vowel mark \"ー\" in kana-to-romaji: hyphen, repeat (the vowel) or macron (default: hyphen) / かな→ローマ字での長音「ー」の書き方（省略時: hyphen）",
+            "enum": [
+              "hyphen",
+              "repeat",
+              "macron"
+            ],
+            "default": "hyphen"
+          },
+          "upperCase": {
+            "type": "boolean",
+            "description": "Output romaji in upper case for kana-to-romaji (default: false) / かな→ローマ字を大文字で出力する（省略時: false）",
+            "default": false
+          },
+          "halfWidth": {
+            "type": "boolean",
+            "description": "Also convert half-width katakana in kata-to-hira (default: true) / カタカナ→ひらがなで半角カタカナも変換する（省略時: true）",
+            "default": true
+          }
+        },
+        "required": [
+          "text",
+          "mode"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "Converted text / 変換後の文字列"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "case-converter",
+      "name": "convert_case",
+      "description": "Convert identifiers or phrases between camelCase, PascalCase, snake_case, CONSTANT_CASE, kebab-case, Train-Case, dot.case, Title Case, lower case and UPPER CASE. Each line is converted separately. Runs entirely in the browser; no data is sent externally. / 識別子や語句を camelCase・PascalCase・snake_case・CONSTANT_CASE・kebab-case・Train-Case・dot.case・Title Case・小文字・大文字に変換する。複数行は1行ずつ変換する。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to convert, one item per line / 変換対象（1行に1つ）",
+            "maxLength": 100000
+          },
+          "format": {
+            "type": "string",
+            "description": "Target case format / 変換先の形式",
+            "enum": [
+              "camel",
+              "pascal",
+              "snake",
+              "constant",
+              "kebab",
+              "train",
+              "dot",
+              "title",
+              "lower",
+              "upper"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "format"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "Converted text / 変換後の文字列"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "case-converter",
+      "name": "generate_slug",
+      "description": "Generate URL slugs: lower-cases, strips accents (café → cafe) and joins words with a separator. Each line is converted separately. Japanese is kept as is (not romanized) unless asciiOnly is true. Runs entirely in the browser; no data is sent externally. / URL用のslugを作る。小文字にし、アクセント記号を外し（café → cafe）、単語を区切り文字でつなぐ。複数行は1行ずつ変換する。日本語はローマ字にせずそのまま残す（asciiOnly が true のときは取り除く）。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to slugify, one item per line / 変換対象（1行に1つ）",
+            "maxLength": 100000
+          },
+          "separator": {
+            "type": "string",
+            "description": "Word separator (default: -) / 区切り文字（省略時: -）",
+            "enum": [
+              "-",
+              "_"
+            ],
+            "default": "-"
+          },
+          "asciiOnly": {
+            "type": "boolean",
+            "description": "Remove non-ASCII characters such as Japanese (default: false) / 日本語などASCII以外の文字を取り除く（省略時: false）",
+            "default": false
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "Slug text / slug"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "json-diff",
+      "name": "diff_json",
+      "description": "Compare two JSON documents by structure (key order and whitespace are ignored) and list added, removed and changed values with their paths. Runs entirely in the browser; no data is sent externally. / 2つのJSONを構造で比較し（キーの順序と空白の違いは無視）、追加・削除・変更された値をパス付きで返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "string",
+            "description": "JSON text before the change / 変更前のJSON",
+            "maxLength": 100000
+          },
+          "after": {
+            "type": "string",
+            "description": "JSON text after the change / 変更後のJSON",
+            "maxLength": 100000
+          },
+          "ignoreArrayOrder": {
+            "type": "boolean",
+            "description": "Compare arrays as collections, ignoring element order (default: false) / 配列の要素の順序の違いを無視する（省略時: false）",
+            "default": false
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "identical": {
+            "type": "boolean",
+            "description": "True when there is no difference / 差分がなければ true"
+          },
+          "added": {
+            "type": "integer",
+            "description": "Number of added values / 追加の件数"
+          },
+          "removed": {
+            "type": "integer",
+            "description": "Number of removed values / 削除の件数"
+          },
+          "changed": {
+            "type": "integer",
+            "description": "Number of changed values / 変更の件数"
+          },
+          "diff": {
+            "type": "string",
+            "description": "One difference per line: \"+ path: value\" (added), \"- path: value\" (removed), \"~ path: before → after\" (changed) / 差分を1件1行で表したテキスト（+ 追加、- 削除、~ 変更）"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the list was cut off at the maximum number of differences / 差分が上限件数で打ち切られた場合は true"
+          }
+        },
+        "required": [
+          "identical",
+          "added",
+          "removed",
+          "changed",
+          "diff",
+          "truncated"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "json-to-types",
+      "name": "json_to_types",
+      "description": "Infer types from a JSON sample and generate TypeScript type definitions, a Zod schema or a JSON Schema (draft 2020-12). Runs entirely in the browser; no data is sent externally. / JSONのサンプルから型を推論し、TypeScriptの型定義・Zodスキーマ・JSON Schema（draft 2020-12）のいずれかを生成する。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "json": {
+            "type": "string",
+            "description": "JSON sample / 元になるJSON",
+            "maxLength": 100000
+          },
+          "format": {
+            "type": "string",
+            "description": "Output format: typescript, zod or json-schema (default: typescript) / 出力形式（省略時: typescript）",
+            "enum": [
+              "typescript",
+              "zod",
+              "json-schema"
+            ],
+            "default": "typescript"
+          },
+          "rootName": {
+            "type": "string",
+            "description": "Name of the root type; normalized to PascalCase (default: Root) / ルートの型名。PascalCaseに整える（省略時: Root）",
+            "maxLength": 64,
+            "default": "Root"
+          }
+        },
+        "required": [
+          "json"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Generated code / 生成したコード"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "xml-formatter",
+      "name": "format_xml",
+      "description": "Format (indent) or minify XML, or convert between XML and JSON.. Runs entirely in the browser; no data is sent externally. / XMLを整形（インデント）・圧縮する。XMLとJSONの相互変換もできる。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "XML text (JSON text when mode is json-to-xml) / XML文字列（mode が json-to-xml のときはJSON文字列）",
+            "maxLength": 100000
+          },
+          "mode": {
+            "type": "string",
+            "description": "format, minify, xml-to-json or json-to-xml (default: format) / 整形・圧縮・XML→JSON・JSON→XML（省略時: format）",
+            "enum": [
+              "format",
+              "minify",
+              "xml-to-json",
+              "json-to-xml"
+            ],
+            "default": "format"
+          },
+          "indent": {
+            "type": "string",
+            "description": "Indent: \"2\" or \"4\" spaces, or \"tab\" (default: \"2\"); not used by minify / インデント（\"2\"・\"4\"・\"tab\"、省略時: \"2\"）。minify では使わない",
+            "enum": [
+              "2",
+              "4",
+              "tab"
+            ],
+            "default": "2"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "Converted text / 変換後の文字列"
+          }
+        },
+        "required": [
+          "output"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "sql-formatter",
+      "name": "format_sql",
+      "description": "Format SQL with line breaks and indentation, or compress it to one line. The SQL is only reformatted, never executed. Runs entirely in the browser; no data is sent externally. / SQLを改行・インデント付きで整形する。1行への圧縮もできる。SQLは整形するだけで実行しない。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string",
+            "description": "SQL text / 対象のSQL",
+            "maxLength": 100000
+          },
+          "dialect": {
+            "type": "string",
+            "description": "SQL dialect: sql (standard), mysql, postgresql, tsql (SQL Server) or plsql (Oracle) (default: sql) / SQLの方言（省略時: sql＝標準SQL）",
+            "enum": [
+              "sql",
+              "mysql",
+              "postgresql",
+              "tsql",
+              "plsql"
+            ],
+            "default": "sql"
+          },
+          "indent": {
+            "type": "string",
+            "description": "Indent style (default: 2spaces); not used when compress is true / インデント（省略時: 2spaces）。compress が true のときは使わない",
+            "enum": [
+              "2spaces",
+              "4spaces",
+              "tabs"
+            ],
+            "default": "2spaces"
+          },
+          "uppercase": {
+            "type": "boolean",
+            "description": "Convert keywords to upper case (default: false) / キーワードを大文字にする（省略時: false）",
+            "default": false
+          },
+          "compress": {
+            "type": "boolean",
+            "description": "Compress to one line and remove comments instead of formatting (default: false) / 整形の代わりに1行へ圧縮し、コメントを取り除く（省略時: false）",
+            "default": false
+          }
+        },
+        "required": [
+          "sql"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "Formatted or compressed SQL / 整形または圧縮後のSQL"
+          }
+        },
+        "required": [
+          "output"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
     }
   ]
 }

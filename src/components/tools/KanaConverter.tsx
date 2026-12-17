@@ -20,6 +20,12 @@ import {
 	ROMAJI_SYSTEMS,
 	sanitizeKanaSettings,
 } from '@/lib/tools/kana-converter';
+import { kanaConverterMcpTool } from '@/lib/tools/kana-converter.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/kana-converter.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(kanaConverterMcpTool)];
 
 const PLACEHOLDERS: Record<KanaMode, string> = {
 	'hira-to-kata': 'やまだ たろう → ヤマダ タロウ',
@@ -81,6 +87,11 @@ function ChoiceGroup<T extends string>({
  * useToolSettings で保存するのは変換モードなどの設定値だけで、入力本文は保存しない。
  */
 export default function KanaConverter() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const id = useId();
 	const { trackRunDebounced } = useToolAnalytics('kana-converter');
 	const [settings, updateSettings] = useToolSettings<KanaSettings>(

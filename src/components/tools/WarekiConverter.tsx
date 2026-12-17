@@ -41,7 +41,19 @@ import {
 	TABLE_RANGE_YEAR_OPTIONS,
 	type TableRangeYears,
 } from '@/lib/tools/wareki-converter';
+import {
+	warekiToWesternMcpTool,
+	westernToWarekiMcpTool,
+} from '@/lib/tools/wareki-converter.mcp';
 import { cn } from '@/lib/utils';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/wareki-converter.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [
+	generateWebMcpDescriptor(warekiToWesternMcpTool),
+	generateWebMcpDescriptor(westernToWarekiMcpTool),
+];
 
 type Direction = 'toWareki' | 'toSeireki';
 
@@ -103,6 +115,11 @@ function MonthDaySelects({
 }
 
 export default function WarekiConverter() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const { trackRunDebounced, markRunInteraction } = useToolAnalytics(
 		'wareki-converter',
 		{
