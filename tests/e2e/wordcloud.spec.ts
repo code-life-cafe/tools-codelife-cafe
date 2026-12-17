@@ -235,3 +235,59 @@ test.describe('ワードクラウド生成 Tool', () => {
 		expect(overflow).toBeLessThanOrEqual(0);
 	});
 });
+
+test.describe('ワードクラウド: ファイル読み込みの検証エラー（#880）', () => {
+	const fileInput = (page: import('@playwright/test').Page) =>
+		page.locator('input[type="file"]');
+
+	test('非対応形式のファイルはページ内に日本語エラーを表示し、本文を変えない', async ({
+		page,
+		createToolPage,
+	}) => {
+		let dialogShown = false;
+		page.on('dialog', async (dialog) => {
+			dialogShown = true;
+			await dialog.dismiss();
+		});
+		await createToolPage('wordcloud').goto();
+		const input = page.getByLabel('解析対象テキスト');
+		await input.fill('元の本文');
+
+		await fileInput(page).setInputFiles({
+			name: 'image.png',
+			mimeType: 'image/png',
+			buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+		});
+		await expect(page.getByRole('alert')).toHaveText(
+			'対応していないファイル形式です。',
+		);
+		await expect(input).toHaveValue('元の本文');
+		expect(dialogShown).toBe(false);
+	});
+
+	test('2MBを超えるファイルは上限エラーを表示し、正しいファイルを選び直すとエラーが消えて読み込まれる', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('wordcloud').goto();
+		const input = page.getByLabel('解析対象テキスト');
+
+		await fileInput(page).setInputFiles({
+			name: 'large.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 0x61),
+		});
+		await expect(page.getByRole('alert')).toHaveText(
+			'ファイルサイズが上限（2MB）を超えています。',
+		);
+		await expect(input).toHaveValue('');
+
+		await fileInput(page).setInputFiles({
+			name: 'ok.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('吾輩は猫である。'),
+		});
+		await expect(input).toHaveValue('吾輩は猫である。');
+		await expect(page.getByRole('alert')).toHaveCount(0);
+	});
+});
