@@ -58,6 +58,8 @@ export type MojibakeReason =
 	| 'has-replacement'
 	| 'has-question-marks'
 	| 'latin-incomplete'
+	| 'has-middle-dot'
+	| 'partial-loss'
 	| 'no-pattern';
 
 export type MojibakeResult = {
@@ -174,11 +176,19 @@ function getTable(encoding: TableEncoding): ByteTable {
 }
 
 /** 文字列を指定の文字コードのバイト列に戻す。戻せない文字は不正バイトにする。 */
-function encodeWith(text: string, encoding: TableEncoding): number[] {
+function encodeWith(
+	text: string,
+	encoding: TableEncoding,
+	lostCodePoint?: number,
+): number[] {
 	const table = getTable(encoding);
 	const bytes: number[] = [];
 	for (const char of text) {
 		const cp = char.codePointAt(0) as number;
+		if (cp === lostCodePoint) {
+			bytes.push(INVALID_BYTE);
+			continue;
+		}
 		if (cp < 0x80) {
 			bytes.push(cp);
 			continue;
@@ -314,10 +324,11 @@ function reinterpret(
 	text: string,
 	shownAs: TableEncoding,
 	actual: MojibakeEncoding,
+	lostCodePoint?: number,
 ): string {
 	if (actual === 'utf-8' || !text.includes('\ufffd')) {
 		return collapseReplacement(
-			stripBom(decodeBytes(actual, encodeWith(text, shownAs))),
+			stripBom(decodeBytes(actual, encodeWith(text, shownAs, lostCodePoint))),
 		);
 	}
 	// 入力の「�」は、欠けた1〜2バイトを表す。Shift_JIS・EUC-JP は2バイトの区切りが
@@ -341,6 +352,10 @@ function partQuality(text: string): number {
 
 const ESC = '\u001b';
 
+const MIDDLE_DOT = '・';
+/** UTF-8 のかなを Shift_JIS として読むと必ず現れる文字。 */
+const SJIS_MOJIBAKE_PATTERN = /[縺繧繝]/;
+
 /**
  * ISO-2022-JP（JIS）のエスケープ文字（ESC）が抜けて「$B...(B」のように見えるテキストを戻す。
  * 該当する並びがなければ null。
@@ -352,9 +367,12 @@ function restoreIso2022Jp(text: string): string | null {
 	let out = '';
 	let i = 0;
 	let converted = false;
+	// 閉じが見つからなかった走査の終端（開始位置の偶奇ごと）。同じ偶奇でこれより手前から
+	// 始めても同じ並びをたどって同じ場所で止まるので、走査し直さない（全体を線形時間に保つ）。
+	const failedUntil = [0, 0];
 	while (i < source.length) {
 		const start = source.startsWith('$B', i) || source.startsWith('$@', i);
-		if (!start) {
+		if (!start || i + 2 < failedUntil[i % 2]) {
 			out += source[i];
 			i++;
 			continue;
@@ -377,6 +395,7 @@ function restoreIso2022Jp(text: string): string | null {
 		}
 		// 閉じの「(B」がない並びは、「$Bill」のような普通の英数字と区別できないので対象にしない。
 		if (body === '' || !closed) {
+			if (!closed) failedUntil[i % 2] = j;
 			out += source[i];
 			i++;
 			continue;
@@ -440,7 +459,17 @@ export function analyzeMojibake(input: string): MojibakeResult {
 
 	if (hasNonAscii(input)) {
 		for (const pair of PAIRS) {
-			const text = reinterpret(input, pair.shownAs, pair.actual);
+			let text = reinterpret(input, pair.shownAs, pair.actual);
+			// Windows は Shift_JIS として読めないバイトを「・」に置き換える（「繝・せ繝・」など）。
+			// 欠けのある読み方になったときは、「・」も欠けとして扱い、誤った文字を作らない。
+			if (
+				pair.shownAs === 'shift_jis' &&
+				pair.actual === 'utf-8' &&
+				input.includes(MIDDLE_DOT) &&
+				countReplacement(text) > 0
+			) {
+				text = reinterpret(input, pair.shownAs, pair.actual, 0x30fb);
+			}
 			attempts.push({ ...pair, times: 1, text });
 			// UTF-8 を Windows-1252 として読んで保存し直す取り違えは、2〜3回重なることがある。
 			if (pair.shownAs === 'windows-1252' && pair.actual === 'utf-8') {
@@ -530,8 +559,15 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		if ((input.match(LATIN_MOJIBAKE_PATTERN)?.length ?? 0) >= 2) {
 			reasons.push('latin-incomplete');
 		}
-		if (top.length === 0 && reasons.length === 0) {
-			reasons.push(hasNonAscii(input) ? 'no-pattern' : 'ascii-only');
+		if (input.includes(MIDDLE_DOT) && SJIS_MOJIBAKE_PATTERN.test(input)) {
+			reasons.push('has-middle-dot');
+		}
+		if (reasons.length === 0) {
+			if (top.length > 0) {
+				reasons.push('partial-loss');
+			} else {
+				reasons.push(hasNonAscii(input) ? 'no-pattern' : 'ascii-only');
+			}
 		}
 	}
 
@@ -549,6 +585,10 @@ export const MOJIBAKE_REASON_MESSAGES: Record<MojibakeReason, string> = {
 		'「???」のように「?」へ置き換わった文字は、保存や送信の時点で元のデータが失われているため、復元できません。',
 	'latin-incomplete':
 		'「ã」「â」「Ã」などが並ぶ文字化けは、間にある目に見えない文字（制御文字）がコピーのときに抜けると復元できません。文字化けしている画面で範囲を選び直して、コピーし直してください。',
+	'has-middle-dot':
+		'Windows は、読み取れなかったデータを「・」に置き換えて表示します。その部分の元のデータは残っていないため、復元できません。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
+	'partial-loss':
+		'入力の一部が欠けている（文字の途中で切れている、表示のときに一部の文字が消えた、など）ため、「�」の箇所は復元できません。文字化けしている範囲を選び直して、コピーし直してください。',
 	'no-pattern':
 		'対応している文字コードの取り違えには当てはまりませんでした。文字化けしていないか、途中で一部の文字が失われている可能性があります。',
 };

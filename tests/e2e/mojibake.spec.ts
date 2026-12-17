@@ -102,6 +102,32 @@ test.describe('文字化け解読', () => {
 		).toBeVisible();
 	});
 
+	test('入力に「�」がなくても、欠けのある候補には復元できない理由を表示する', async ({
+		page,
+	}) => {
+		// サンプルの末尾1文字が抜けた入力（文字の途中までをコピーした場合）。
+		await page.getByLabel('文字化けしたテキスト').fill('縺薙ｓ縺ｫ縺｡縺');
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'こんにち�',
+		);
+		await expect(
+			page.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('1か所は復元できません');
+		await expect(page.locator('[data-reason="partial-loss"]')).toContainText(
+			'「�」の箇所は復元できません',
+		);
+	});
+
+	test('Windows が「・」に置き換えた文字化けでは、誤った文字を出さずに理由を表示する', async ({
+		page,
+	}) => {
+		await page.getByLabel('文字化けしたテキスト').fill('繝・せ繝・');
+		await expect(page.locator('[data-reason="has-middle-dot"]')).toContainText(
+			'「・」に置き換えて表示します',
+		);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+	});
+
 	test('文字化けしていない文・英数字だけの入力では候補を出さず、理由を表示する', async ({
 		page,
 	}) => {
@@ -174,6 +200,12 @@ test.describe('文字化け解読', () => {
 	}) => {
 		const external: string[] = [];
 		const origin = new URL(page.url()).origin;
+		// 利用回数の計測（/api/event）は送られるが、入力と復元結果を含まないことを確かめる。
+		const eventBodies: string[] = [];
+		await page.route('**/api/event', async (route) => {
+			eventBodies.push(route.request().postData() ?? '');
+			await route.fulfill({ status: 204 });
+		});
 		page.on('request', (request) => {
 			const url = request.url();
 			if (!url.startsWith(origin) && !url.startsWith('data:')) {
@@ -197,6 +229,15 @@ test.describe('文字化け解読', () => {
 		expect(stored).not.toContain('縺薙');
 		expect(stored).not.toContain('こんにちは');
 		expect(page.url()).not.toContain('%');
+		await expect
+			.poll(() => eventBodies.some((body) => body.includes('"mojibake"')))
+			.toBe(true);
+		for (const body of eventBodies) {
+			expect(body).not.toContain('縺');
+			expect(body).not.toContain('こんにちは');
+			expect(body).not.toContain('\\u7e3a');
+			expect(body).not.toContain(encodeURIComponent('縺'));
+		}
 	});
 
 	for (const colorScheme of ['light', 'dark'] as const) {

@@ -84,17 +84,81 @@ test('EUC-JP を Shift_JIS として読んだ文字化け（半角カタカナ�
 	assert.equal(candidate.lostCount, 0);
 });
 
-test('Shift_JIS を EUC-JP として読んだ文字化けは、欠けなく読めた場合に戻す', () => {
-	// 「表示」= 95 5C 8E A6 → EUC-JP では読めないので、EUC-JP として成立する並びを使う。
-	// 「漢字」（Shift_JIS: 8A BF 8E 9A）は EUC-JP で不正になるため、成立する「ﾃｽﾄ」相当で確かめる。
-	const sjisBytes = [0xc3, 0xbd, 0xc4, 0xa5]; // 半角カタカナ「ﾃｽﾄ･」
-	const mojibake = readAs('euc-jp', sjisBytes);
+test('Shift_JIS を EUC-JP として読んだ文字化けは、EUC-JP として成立する並びなら戻す', () => {
+	// 「実写」= Shift_JIS で 8E C0 8E CA。EUC-JP では 8E が半角カタカナの印なので「ﾀﾊ」と読まれる。
+	const mojibake = readAs('euc-jp', [0x8e, 0xc0, 0x8e, 0xca]);
+	assert.equal(mojibake, 'ﾀﾊ');
 	const result = analyzeMojibake(mojibake);
 	const candidate = result.candidates.find(
 		(item) => item.id === 'shift_jis@euc-jp',
 	);
-	// 半角カタカナは日本語らしさが低く、候補にならないことがある。なる場合は正しく戻る。
-	if (candidate) assert.equal(candidate.text, 'ﾃｽﾄ･');
+	assert.equal(candidate?.text, '実写');
+	assert.equal(candidate?.lostCount, 0);
+});
+
+test('UTF-8 を EUC-JP として読んだ文字化けは、EUC-JP として成立する並びなら戻す', () => {
+	// 「漢海」= UTF-8 で E6 BC A2 E6 B5 B7。全バイトが A1 以上なので EUC-JP の3文字として読める。
+	const mojibake = readAs('euc-jp', [0xe6, 0xbc, 0xa2, 0xe6, 0xb5, 0xb7]);
+	assert.equal(mojibake.length, 3);
+	assert.ok(!mojibake.includes('\ufffd'));
+	const result = analyzeMojibake(mojibake);
+	const candidate = result.candidates.find(
+		(item) => item.id === 'utf-8@euc-jp',
+	);
+	assert.equal(candidate?.text, '漢海');
+	assert.equal(candidate?.lostCount, 0);
+	assert.equal(result.candidates[0].id, 'utf-8@euc-jp');
+});
+
+test('紹介文に載せている Windows-1252 の例（制御文字を含まない）をそのまま戻せる', () => {
+	assert.equal(readAs('windows-1252', utf8('日本語')), 'æ—¥æœ¬èªž');
+	assert.equal(top('æ—¥æœ¬èªž').text, '日本語');
+	assert.equal(top('‚±‚ñ‚É‚¿‚Í').text, HELLO);
+});
+
+test('入力に「�」がなくても、欠けのある候補には復元できない理由を返す', () => {
+	// サンプルの末尾1文字が抜けた入力（文字の途中までをコピーした場合）。
+	const result = analyzeMojibake('縺薙ｓ縺ｫ縺｡縺');
+	assert.equal(result.candidates[0].text, 'こんにち\ufffd');
+	assert.equal(result.candidates[0].lostCount, 1);
+	assert.deepEqual(result.reasons, ['partial-loss']);
+	assert.ok(
+		MOJIBAKE_REASON_MESSAGES['partial-loss'].includes('復元できません'),
+	);
+});
+
+test('Windows が読めないバイトを「・」に置き換えた文字化けでは、誤った文字を候補にしない', () => {
+	// 「テスト」を Windows が Shift_JIS として読むと「繝・せ繝・」。「・」は失われた2バイト。
+	const all = analyzeMojibake('繝・せ繝・');
+	assert.deepEqual(all.candidates, []);
+	assert.deepEqual(all.reasons, ['has-middle-dot']);
+	// 「テストです」= 繝・せ繝医〒縺・（末尾の「す」も欠ける）。読める部分だけを戻す。
+	const partial = analyzeMojibake('繝・せ繝医〒縺・');
+	assert.equal(partial.candidates[0].text, '\ufffdトで\ufffd');
+	assert.ok(partial.reasons.includes('has-middle-dot'));
+	for (const candidate of partial.candidates) {
+		assert.ok(!candidate.text.includes('チE'), candidate.text);
+	}
+});
+
+test('欠けのない並びにある「・」は、そのままの文字として戻す', () => {
+	// 「マッチE」= UTF-8 の末尾 81 45 が Shift_JIS の「・」になる（欠けではない）。
+	const mojibake = readAs('shift_jis', utf8('マッチE'));
+	assert.equal(mojibake, '繝槭ャ繝・');
+	assert.equal(top(mojibake).text, 'マッチE');
+	assert.equal(top(mojibake).lostCount, 0);
+});
+
+test('閉じのない「$B」が大量に並んでも短時間で終わる', () => {
+	const input = '$B'.repeat(MAX_MOJIBAKE_INPUT_LENGTH / 2);
+	const started = performance.now();
+	const result = analyzeMojibake(input);
+	const elapsed = performance.now() - started;
+	assert.deepEqual(result.candidates, []);
+	assert.ok(elapsed < 500, `${elapsed}ms`);
+	// 閉じのある並びが後ろにあれば、手前に閉じのない並びがあっても戻す。
+	const mixed = analyzeMojibake(`${'$B'.repeat(50)} $B$3$s$K$A$O(B`);
+	assert.ok(mixed.candidates[0].text.endsWith('こんにちは'));
 });
 
 test('UTF-8 を Windows-1252 として読む取り違えが2回・3回重なったものを戻す', () => {
