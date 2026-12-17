@@ -178,6 +178,7 @@ export default function PdfRotate() {
 		<div className="space-y-6">
 			<FileDropzone
 				onFileSelect={(f) => void handleFileSelect(f)}
+				onValidationError={(message) => setError(message)}
 				accept="application/pdf,.pdf"
 				disabled={processing}
 				label="PDFをドラッグ＆ドロップ"

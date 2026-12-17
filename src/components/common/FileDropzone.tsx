@@ -6,8 +6,6 @@ import { cn } from '@/lib/utils';
 interface FileDropzoneCommonProps {
 	/** 検証を通過したファイルのみ通知される（単一選択時） */
 	onFileSelect: (file: File) => void;
-	/** 検証失敗時のエラーメッセージ通知（表示は呼び出し側で行う） */
-	onValidationError?: (message: string) => void;
 	/** input の accept 属性（例: '.json,.csv,.txt'）。未指定は任意ファイル */
 	accept?: string;
 	label?: string;
@@ -27,6 +25,11 @@ interface FileDropzoneSingleProps extends FileDropzoneCommonProps {
 	/** 複数選択を許可する（デフォルト false）。既存の単一選択挙動は不変 */
 	multiple?: false;
 	onFilesSelect?: never;
+	/**
+	 * 検証失敗時のエラーメッセージ通知（表示は呼び出し側で行う）。
+	 * 未指定だと非対応形式・上限超過のファイルが無言で無視されるため、単一選択では必須（#880）
+	 */
+	onValidationError: (message: string) => void;
 	/** ファイルサイズ上限（バイト）。超過時は validationMessage を通知（単一選択時のみ有効） */
 	maxSizeBytes?: number;
 	/** maxSizeBytes 超過時のメッセージ */
@@ -37,6 +40,8 @@ interface FileDropzoneSingleProps extends FileDropzoneCommonProps {
 
 interface FileDropzoneMultipleProps extends FileDropzoneCommonProps {
 	multiple: true;
+	/** multiple 時は検証を行わないため呼ばれない（検証は onFilesSelect 内で行う） */
+	onValidationError?: (message: string) => void;
 	/** multiple 時に選択された全ファイルを通知する。サイズ・独自検証は呼び出し側の onFilesSelect で行う */
 	onFilesSelect: (files: File[]) => void;
 	/**

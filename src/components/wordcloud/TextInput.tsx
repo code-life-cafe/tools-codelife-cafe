@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import type { ChangeEvent } from 'react';
+import { type ChangeEvent, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,12 +18,11 @@ export function TextInput({
 	onClear,
 	disabled,
 }: TextInputProps) {
+	const [fileError, setFileError] = useState<string | null>(null);
+
+	// 形式・サイズ（500,000文字のUTF-8最大バイト数に相当する2MB）は FileDropzone が読込前に検証する
 	const handleFileSelect = (file: File) => {
-		// 500,000文字の最大バイト数（UTF-8で約2MB相当）を超えるファイルは読込前に拒否
-		if (file.size > 2 * 1024 * 1024) {
-			alert('ファイルサイズが大きすぎます（上限2MB）。');
-			return;
-		}
+		setFileError(null);
 		const reader = new FileReader();
 		reader.onload = (e) => {
 			const content = e.target?.result;
@@ -55,7 +54,10 @@ export function TextInput({
 							type="button"
 							variant="ghost"
 							size="sm"
-							onClick={onClear}
+							onClick={() => {
+								setFileError(null);
+								onClear();
+							}}
 							disabled={disabled}
 							className="h-8 px-2 text-xs text-muted-foreground hover:text-destructive"
 						>
@@ -81,6 +83,7 @@ export function TextInput({
 			<div className="pt-2">
 				<FileDropzone
 					onFileSelect={handleFileSelect}
+					onValidationError={setFileError}
 					accept=".txt,.csv,.md,text/plain,text/csv,text/markdown"
 					maxSizeBytes={2 * 1024 * 1024}
 					validationMessage="ファイルサイズが上限（2MB）を超えています。"
@@ -89,6 +92,15 @@ export function TextInput({
 					privacyNote="ファイル内容は外部に送信されません"
 					disabled={disabled}
 				/>
+				{fileError && (
+					<p
+						role="alert"
+						className="mt-2 text-sm text-destructive"
+						data-testid="wordcloud-file-error"
+					>
+						{fileError}
+					</p>
+				)}
 			</div>
 		</div>
 	);

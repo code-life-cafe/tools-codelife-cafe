@@ -258,3 +258,25 @@ test.describe('PDF分割: 読み込み・処理中の選び直しとクリア（
 		await expect(page.getByTestId('split-results')).toBeVisible();
 	});
 });
+
+test.describe('pdf-split: 非対応ファイルの通知（#880）', () => {
+	test('PDF以外のファイルを選ぶと日本語エラーが表示され、PDFを選び直すと消える', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('pdf-split').goto();
+		await fileInput(page).setInputFiles({
+			name: 'memo.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('PDFではないテキスト'),
+		});
+		const alert = page
+			.getByRole('alert')
+			.filter({ hasText: '対応していないファイル形式です' });
+		await expect(alert).toBeVisible();
+		await expect(page.getByTestId('pdf-page-count')).toHaveCount(0);
+
+		await uploadPdf(page);
+		await expect(alert).toHaveCount(0);
+	});
+});
