@@ -8,12 +8,13 @@ import {
 	KANA_GRID_HANDAKUTEN_CODE,
 	KANA_GRID_ROWS,
 } from './kana-grid.ts';
+import { morseTable } from './morse.ts';
 import { numberCharsetLetters } from './number.ts';
-import type { CipherDirection, NumberCharset } from './types.ts';
+import type { CipherDirection, MorseMode, NumberCharset } from './types.ts';
 
 export type MappingPair = { from: string; to: string };
 export type MappingGroup = {
-	id: 'latin' | 'kana';
+	id: 'latin' | 'kana' | 'digit' | 'symbol';
 	label: string;
 	pairs: MappingPair[];
 };
@@ -85,4 +86,31 @@ export function numberMapping(charset: NumberCharset): MappingGroup[] {
 			? { id: 'latin', label: '英字 → 番号（A=1 … Z=26）', pairs }
 			: { id: 'kana', label: 'かな → 番号（あ=1 … ん=46）', pairs },
 	];
+}
+
+const MORSE_GROUP_LABELS: Record<
+	MorseMode,
+	Record<MappingGroup['id'], string>
+> = {
+	intl: {
+		latin: '英字（26文字。小文字も同じ符号）',
+		kana: '',
+		digit: '数字',
+		symbol: '記号',
+	},
+	wabun: {
+		latin: '',
+		kana: 'かな（イロハ順。ひらがなも同じ符号）と濁点・半濁点',
+		digit: '数字（欧文と同じ符号）',
+		symbol: '記号（長音・区切点・段落・括弧）',
+	},
+};
+
+/** モールス符号の対応表（文字 → 符号） */
+export function morseMapping(mode: MorseMode): MappingGroup[] {
+	return morseTable(mode).map((group) => ({
+		id: group.id,
+		label: MORSE_GROUP_LABELS[mode][group.id],
+		pairs: group.entries.map(([from, to]) => ({ from, to })),
+	}));
 }

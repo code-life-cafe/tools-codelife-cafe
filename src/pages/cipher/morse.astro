@@ -1,0 +1,72 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import JsonLd from '../../components/common/JsonLd.astro';
+import ToolHero from '../../components/tool/ToolHero.astro';
+import Faq from '../../components/tool/Faq.astro';
+import { CipherPage } from '../../components/tools/cipher/CipherPage';
+import { morseMapping } from '../../lib/cipher';
+import { generateJsonLd } from '../../lib/jsonld';
+import { normalizeCanonicalPath } from '../../lib/seo/url';
+
+const title = 'モールス信号変換ツール｜日本語（和文）・英語対応、音で再生';
+const description = 'ひらがな・カタカナを和文モールス符号に、英数字を欧文モールス符号に変換・解読できる無料ツール。符号を音で再生でき、和文・欧文の符号一覧表つき。濁点・半濁点や長音にも対応。入力はブラウザ内で処理し、外部に送信しません。';
+const path = normalizeCanonicalPath('/cipher/morse/');
+const faq = [
+  { q: '日本語（ひらがな・カタカナ）をモールス信号にできますか？', a: 'できます。「符号の種類」で「和文（かな）」を選ぶと、カタカナとひらがなを和文モールス符号に変換します。ひらがなはカタカナと同じ符号です。「こんにちは」は「---- .-.-. -.-. ..-. -...」になります。漢字は符号がないため変換できません。読みをかなで入力してください。' },
+  { q: '濁点・半濁点や小さい「っ」「ゃ」はどうなりますか？', a: '濁音・半濁音は、かなの符号の後ろに濁点（..）・半濁点（..--.）の符号を続けます。「ガ」は「カ」と濁点で「.-.. ..」、「パ」は「ハ」と半濁点で「-... ..--.」です。和文モールス符号に小書きのかなの符号はないため、「っ」「ゃ」などは大きい「ツ」「ヤ」と同じ符号になり、符号から戻すと大きいかなになります。' },
+  { q: '和文と欧文（英語）のモールス符号は何が違いますか？', a: '同じ符号が別の文字を表します。たとえば「.-」は欧文では A、和文では イ です。そのため、符号を文字に戻すときは、送った側と同じ種類（和文か欧文か）を選ぶ必要があります。数字の符号は和文と欧文で共通です。SOS（... --- ...）は欧文の符号です。' },
+  { q: 'モールス信号を音で聞けますか？', a: '「音で再生」ボタンで、変換した符号を「トン・ツー」の音で再生できます。速さは「ゆっくり」「標準」「速い」から選べます。長点は短点の3倍、符号の間は短点1つ分、文字の間は3つ分、語の間は7つ分の長さです。音はボタンを押したときだけ鳴り、ブラウザ内で作るため、音声データの送信やダウンロードはありません。' },
+  { q: '「・－」や「トンツー」で書かれた符号も解読できますか？', a: '「.」「-」のほか、「・」「－」「ー」「_」で書かれた符号も読み取れます。文字と文字の間は空白、語と語の間は「/」で区切ってください。「トン」「ツー」のようにカタカナで書かれた符号は、「.」「-」に置き換えてから入力してください。' },
+  { q: '入力した文章は保存・送信されますか？', a: '入力した文章は保存せず、外部にも送信しません。変換と音の再生はブラウザ内で完結します。モールス符号は文字の表し方（符号化）で、秘密を守る暗号ではありません。' },
+];
+const jsonLd = generateJsonLd({ title, path, summary: description, faq });
+const tables = [
+  { id: 'wabun-table', heading: '和文モールス符号の一覧表（日本語）', note: 'イロハ順のかな48字と、濁点・半濁点、長音などの記号です。ひらがなはカタカナと同じ符号になります。', groups: morseMapping('wabun') },
+  { id: 'intl-table', heading: '欧文モールス符号の一覧表（英字・数字・記号）', note: '国際的に使われるモールス符号です。大文字と小文字は同じ符号になります。', groups: morseMapping('intl') },
+];
+---
+
+<BaseLayout title={title} description={description} path={path} ogImage="/og/cipher.png">
+  <JsonLd slot="head" data={jsonLd} />
+  <div class="mx-auto max-w-[800px] xl:max-w-5xl px-4 sm:px-6 py-8">
+    <nav aria-label="パンくずリスト" class="mb-6 text-sm text-muted-foreground">
+      <a href="/" class="underline">ホーム</a> › <a href="/cipher/" class="underline">シーザー暗号変換・解読ツール</a> › <span aria-current="page">モールス信号変換</span>
+    </nav>
+    <ToolHero title="モールス信号変換：日本語（和文）と英語に対応" summary={description} />
+    <section aria-labelledby="examples-heading" class="mb-8 space-y-4 leading-relaxed">
+      <h2 id="examples-heading" class="text-xl font-bold">モールス信号の変換・解読の例</h2>
+      <p>日本語を符号にする：「和文（かな）」と「エンコード（符号化）」を選び、「こんにちは」と入力すると「---- .-.-. -.-. ..-. -...」になります。「.」が短点（トン）、「-」が長点（ツー）です。</p>
+      <p>符号を日本語に戻す：「デコード（文字に戻す）」を選び、「.-.. .. .--. ---- ..-」と入力すると「ガツコウ」に戻ります。濁点は前のかなとまとめて表示し、小書きの「ッ」は大きい「ツ」になります。</p>
+      <p>英語を符号にする：「欧文（英数字）」を選び、「SOS」と入力すると「... --- ...」になります。「音で再生」を押すと、符号を音で確かめられます。</p>
+    </section>
+    <section aria-label="ツール操作エリア" class="my-8 min-w-0 rounded-2xl border border-border/80 bg-card p-4 sm:p-6 shadow-xs">
+      <CipherPage client:load initialTab="morse" initialMorseMode="wabun" />
+    </section>
+    <p class="mb-8"><a href="/cipher/" class="text-primary underline">シーザー暗号変換・解読ツールへ</a>（シーザー暗号・ROT13・五十音表の座標・文字↔数字も使えます）</p>
+    {tables.map((table) => (
+      <section aria-labelledby={table.id} class="mb-8 space-y-3">
+        <h2 id={table.id} class="text-xl font-bold">{table.heading}</h2>
+        <p class="leading-relaxed">{table.note}</p>
+        {table.groups.map((group) => (
+          <div class="space-y-2">
+            <h3 class="text-base font-semibold">{group.label}</h3>
+            <ul class="flex flex-wrap gap-1 font-mono text-sm" data-testid={`${table.id}-${group.id}`}>
+              {group.pairs.map((pair) => (
+                <li class="flex items-center gap-2 rounded-sm border bg-muted/40 px-2 py-1">
+                  <span class="font-semibold">{pair.from}</span>
+                  <span>{pair.to}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    ))}
+    <section aria-labelledby="rules-heading" class="mb-8 space-y-3 leading-relaxed">
+      <h2 id="rules-heading" class="text-xl font-bold">モールス符号の長さの決まり</h2>
+      <p>モールス符号は、短点（トン）と長点（ツー）の長さの比で文字を表します。長点は短点の3倍、同じ文字の中の符号の間は短点1つ分、文字と文字の間は3つ分、語と語の間は7つ分を空けます。このページの表記では、文字の間を空白、語の間を「/」で表します。</p>
+      <p>和文モールス符号は、日本の無線局運用規則で定められた、かなを送るための符号です。濁音・半濁音は専用の符号を持たず、「かな」に続けて濁点・半濁点の符号を送ります。</p>
+    </section>
+    <Faq faq={faq} />
+  </div>
+</BaseLayout>

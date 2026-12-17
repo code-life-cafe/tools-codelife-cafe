@@ -5,6 +5,8 @@ import type { CipherAlgorithm } from '@/lib/cipher';
 
 interface InputPanelProps {
 	algorithm: CipherAlgorithm;
+	/** 方式ごとの既定の案内文を差し替える（モールス信号の符号の種類など） */
+	placeholder?: string;
 	value: string;
 	onChange: (value: string) => void;
 	onClear: () => void;
@@ -23,6 +25,7 @@ const placeholders: Record<CipherAlgorithm, string> = {
 
 export function InputPanel({
 	algorithm,
+	placeholder,
 	value,
 	onChange,
 	onClear,
@@ -32,7 +35,7 @@ export function InputPanel({
 			<Textarea
 				resize="vertical"
 				className="flex-1 font-mono p-4 text-base"
-				placeholder={placeholders[algorithm]}
+				placeholder={placeholder ?? placeholders[algorithm]}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
 			/>
