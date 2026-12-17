@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,12 @@ import {
 	removeRow,
 	updateRow,
 } from '@/lib/tools/url-parser';
+import { urlParserMcpTool } from '@/lib/tools/url-parser.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/url-parser.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(urlParserMcpTool)];
 
 function Field({ label, value }: { label: string; value: string }) {
 	return (
@@ -28,6 +34,11 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function UrlParser() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const [input, setInput] = useState('');
 	const [rows, setRows] = useState<ParamRow[]>([]);
 

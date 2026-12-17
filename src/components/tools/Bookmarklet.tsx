@@ -19,12 +19,18 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { bookmarkletMcpTool } from '@/lib/tools/bookmarklet.mcp';
 import {
 	type Direction,
 	decodeBookmarklet,
 	detectDirection,
 	encodeBookmarklet,
 } from '@/lib/tools/bookmarklet.ts';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/bookmarklet.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(bookmarkletMcpTool)];
 
 type DirectionMode = 'auto' | Direction;
 
@@ -65,6 +71,11 @@ type ConvertResult =
 const DEBOUNCE_MS = 200;
 
 export default function Bookmarklet() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const { trackRunDebounced } = useToolAnalytics('bookmarklet');
 	const [directionMode, setDirectionMode] = useState<DirectionMode>('auto');
 	const [input, setInput] = useState('');

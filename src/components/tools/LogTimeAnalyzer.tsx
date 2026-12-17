@@ -1,5 +1,5 @@
 import { Download, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -21,6 +21,12 @@ import {
 	type TimeFormat,
 	TOP_COUNT,
 } from '@/lib/tools/log-time-analyzer';
+import { logTimeAnalyzerMcpTool } from '@/lib/tools/log-time-analyzer.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/log-time-analyzer.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(logTimeAnalyzerMcpTool)];
 
 const FORMAT_OPTIONS: { value: TimeFormat; label: string }[] = [
 	{ value: 'iso', label: 'ISO 8601（Zまたはオフセット付き）' },
@@ -87,6 +93,11 @@ function DiffTable({
 }
 
 export default function LogTimeAnalyzer() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const [input, setInput] = useState('');
 	const [format, setFormat] = useState<TimeFormat>('iso');
 	const [showAllInvalid, setShowAllInvalid] = useState(false);

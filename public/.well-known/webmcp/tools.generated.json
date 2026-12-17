@@ -2005,6 +2005,437 @@
         "readOnlyHint": true,
         "untrustedContentHint": true
       }
+    },
+    {
+      "toolId": "color",
+      "name": "convert_color",
+      "description": "Convert a color code between HEX, RGB, HSL and CMYK. The input format is detected automatically. CMYK is a simple calculation without a color profile. Runs entirely in the browser; no data is sent externally. / カラーコードを HEX・RGB・HSL・CMYK に相互変換する。入力の形式は自動で判定する。CMYK はカラープロファイルを使わない単純な計算値。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "Color such as #0d9488, 0d9488, #fff, rgb(13, 148, 136), rgba(13, 148, 136, 0.5), hsl(175, 84%, 32%) or cmyk(91%, 0%, 8%, 42%) / 色の指定（HEX は # の有無・3/4/6/8桁、rgb()・rgba()・hsl()・hsla()・cmyk()）",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "color"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "inputFormat": {
+            "type": "string",
+            "description": "Detected input format: hex, rgb, hsl or cmyk / 判定した入力形式"
+          },
+          "hex": {
+            "type": "string",
+            "description": "HEX (lower case) / HEX（小文字）"
+          },
+          "rgb": {
+            "type": "string",
+            "description": "rgb() or rgba() / rgb()・rgba()"
+          },
+          "hsl": {
+            "type": "string",
+            "description": "hsl() or hsla() / hsl()・hsla()"
+          },
+          "cmyk": {
+            "type": "string",
+            "description": "cmyk() (alpha is not included) / cmyk()（透明度は含まない）"
+          }
+        },
+        "required": [
+          "inputFormat",
+          "hex",
+          "rgb",
+          "hsl",
+          "cmyk"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "url-parser",
+      "name": "parse_url",
+      "description": "Split an http(s) URL into protocol, host, port, path, hash and decoded query parameters (in order, duplicates kept). The URL is only parsed as text and is never accessed. Runs entirely in the browser; no data is sent externally. / http(s) のURLを、プロトコル・ホスト・ポート・パス・ハッシュと、デコードしたクエリパラメータ（順序と重複を保持）に分解する。URLは文字列として解析するだけで、アクセスはしない。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Absolute URL starting with http:// or https:// / http:// または https:// で始まる絶対URL",
+            "maxLength": 100000
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "description": "e.g. \"https:\" / プロトコル"
+          },
+          "host": {
+            "type": "string",
+            "description": "Host with port / ホスト（ポート付き）"
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Host name / ホスト名"
+          },
+          "port": {
+            "type": "string",
+            "description": "Port (\"\" when default) / ポート（既定のときは空文字）"
+          },
+          "pathname": {
+            "type": "string",
+            "description": "Path / パス"
+          },
+          "hash": {
+            "type": "string",
+            "description": "Fragment including \"#\" / ハッシュ（# を含む）"
+          },
+          "hasCredentials": {
+            "type": "boolean",
+            "description": "True when the URL contains a user name or password / URLにユーザー名・パスワードが含まれる場合は true"
+          },
+          "params": {
+            "type": "array",
+            "description": "Query parameters as {key, value, decoded}. decoded is false when the key or value has invalid percent-encoding and is returned as written / クエリパラメータ（key・value・decoded）。不正なパーセント表記でデコードできないものは decoded が false で、元の表記のまま返す"
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Warnings / 注意書き"
+          }
+        },
+        "required": [
+          "protocol",
+          "host",
+          "hostname",
+          "port",
+          "pathname",
+          "hash",
+          "hasCredentials",
+          "params",
+          "warnings"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "log-time-analyzer",
+      "name": "analyze_log_time_gaps",
+      "description": "Read the timestamp at the start of each log line and report the longest gaps between consecutive lines (top 10), out-of-order lines and lines that could not be parsed. Up to 10000 lines. Runs entirely in the browser; no data is sent externally. / ログ各行の先頭にある時刻を読み取り、前の行との間隔が長い箇所（上位10件）、時刻が逆転している行、解析できなかった行を返す。10000行まで。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Log text, one entry per line, each starting with a timestamp / ログ本文（1行1件、各行の先頭が時刻）",
+            "maxLength": 100000
+          },
+          "format": {
+            "type": "string",
+            "description": "Timestamp format: iso (ISO 8601 with time zone, e.g. 2026-12-17T09:00:00.123+09:00), unix-s (Unix seconds) or unix-ms (Unix milliseconds) (default: iso) / 時刻の形式（省略時: iso＝タイムゾーン付きISO 8601、unix-s＝UNIX秒、unix-ms＝UNIXミリ秒）",
+            "enum": [
+              "iso",
+              "unix-s",
+              "unix-ms"
+            ],
+            "default": "iso"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "totalLines": {
+            "type": "integer",
+            "description": "Total lines / 総行数"
+          },
+          "blankLines": {
+            "type": "integer",
+            "description": "Blank lines / 空行の数"
+          },
+          "validCount": {
+            "type": "integer",
+            "description": "Lines with a parsed timestamp / 時刻を解析できた行数"
+          },
+          "invalidCount": {
+            "type": "integer",
+            "description": "Lines that could not be parsed / 解析できなかった行数"
+          },
+          "invalidLines": {
+            "type": "array",
+            "description": "First 100 unparsed lines as {line, reason} / 解析できなかった行（line・reason、先頭100件）"
+          },
+          "intervalCount": {
+            "type": "integer",
+            "description": "Number of compared intervals / 比較した間隔の数"
+          },
+          "zeroCount": {
+            "type": "integer",
+            "description": "Intervals of zero / 同時刻だった間隔の数"
+          },
+          "reversedCount": {
+            "type": "integer",
+            "description": "Intervals where time goes backwards / 時刻が逆転している間隔の数"
+          },
+          "reversed": {
+            "type": "array",
+            "description": "First 100 reversed intervals / 逆転している間隔（先頭100件）"
+          },
+          "longest": {
+            "type": "array",
+            "description": "Longest positive intervals (top 10) as {fromLine, toLine, fromTime, toTime, diffMs, skippedBetween}; diffMs is a decimal string in milliseconds / 間隔の長い順（上位10件）。diffMs はミリ秒の10進文字列"
+          }
+        },
+        "required": [
+          "totalLines",
+          "blankLines",
+          "validCount",
+          "invalidCount",
+          "invalidLines",
+          "intervalCount",
+          "zeroCount",
+          "reversedCount",
+          "reversed",
+          "longest"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "random-sort",
+      "name": "shuffle_lines",
+      "description": "Shuffle lines into a random order using the browser’s cryptographic random numbers (unbiased Fisher-Yates). The result differs on every call. Runs entirely in the browser; no data is sent externally. / 行をランダムな順序に並べ替える。ブラウザの暗号用乱数を使い、偏りのない方法（Fisher-Yates）で並べ替える。結果は呼び出すたびに変わる。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Items, one per line (blank lines are skipped, duplicates are kept; up to 10000 items) / 項目（1行に1つ。空行は除外し、重複はそのまま扱う。10000項目まで）",
+            "maxLength": 100000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "itemCount": {
+            "type": "integer",
+            "description": "Number of items / 項目数"
+          },
+          "skippedEmptyLines": {
+            "type": "integer",
+            "description": "Blank lines skipped / 除外した空行の数"
+          },
+          "result": {
+            "type": "string",
+            "description": "Shuffled items, one per line / 並べ替えた結果（1行に1項目）"
+          }
+        },
+        "required": [
+          "itemCount",
+          "skippedEmptyLines",
+          "result"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "random-sort",
+      "name": "split_into_random_groups",
+      "description": "Shuffle lines and split them into the given number of groups as evenly as possible (sizes differ by at most one). The result differs on every call. Runs entirely in the browser; no data is sent externally. / 行をランダムに並べ替えてから、指定した数のグループへ均等に分ける（人数の差は最大1）。結果は呼び出すたびに変わる。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Items, one per line (blank lines are skipped, duplicates are kept; up to 10000 items) / 項目（1行に1つ。空行は除外し、重複はそのまま扱う。10000項目まで）",
+            "maxLength": 100000
+          },
+          "groupCount": {
+            "type": "integer",
+            "description": "Number of groups (1 or more, not more than the number of items) / グループ数（1以上、項目数以下）",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "text",
+          "groupCount"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "itemCount": {
+            "type": "integer",
+            "description": "Number of items / 項目数"
+          },
+          "skippedEmptyLines": {
+            "type": "integer",
+            "description": "Blank lines skipped / 除外した空行の数"
+          },
+          "groups": {
+            "type": "array",
+            "description": "Groups, each an array of items / グループごとの項目の配列"
+          },
+          "result": {
+            "type": "string",
+            "description": "Groups as text with headings / 見出し付きのテキストにした結果"
+          }
+        },
+        "required": [
+          "itemCount",
+          "skippedEmptyLines",
+          "groups",
+          "result"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "bookmarklet",
+      "name": "convert_bookmarklet",
+      "description": "Convert JavaScript into a \"javascript:\" bookmarklet URL, or decode a bookmarklet back into readable JavaScript. The code is only converted as text and is never executed. Runs entirely in the browser; no data is sent externally. / JavaScriptを「javascript:」形式のブックマークレットに変換する。ブックマークレットを読みやすいJavaScriptへ戻すこともできる。コードは文字列として変換するだけで実行しない。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "JavaScript code, or a bookmarklet starting with \"javascript:\" / JavaScriptのコード、または javascript: で始まるブックマークレット",
+            "maxLength": 100000
+          },
+          "direction": {
+            "type": "string",
+            "description": "encode (JS → bookmarklet), decode (bookmarklet → JS) or auto: decode when the input starts with \"javascript:\" (default: auto) / 変換方向（省略時: auto＝javascript: で始まればデコード、それ以外はエンコード）",
+            "enum": [
+              "auto",
+              "encode",
+              "decode"
+            ],
+            "default": "auto"
+          },
+          "iife": {
+            "type": "boolean",
+            "description": "Wrap the code in an immediately invoked function when encoding (default: true) / エンコード時に即時関数で包む（省略時: true）",
+            "default": true
+          },
+          "minify": {
+            "type": "boolean",
+            "description": "Remove comments and extra whitespace when encoding (simple minify; default: false) / エンコード時にコメントと余分な空白を取り除く（簡易的な圧縮。省略時: false）",
+            "default": false
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "Direction actually used: encode or decode / 実際の変換方向"
+          },
+          "output": {
+            "type": "string",
+            "description": "Bookmarklet URL (encode) or formatted JavaScript (decode) / ブックマークレット（エンコード時）または整形したJavaScript（デコード時）"
+          }
+        },
+        "required": [
+          "direction",
+          "output"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "dummy-data",
+      "name": "generate_dummy_data",
+      "description": "Generate fictitious Japanese test data (name, kana, email, phone, zip code, address, company, department, date, number) as JSON, CSV or TSV. Values are random and do not refer to real people; the result differs on every call. Runs entirely in the browser; no data is sent externally. / 日本語の架空のテストデータ（氏名・フリガナ・メール・電話番号・郵便番号・住所・会社名・部署名・日付・数値）を JSON・CSV・TSV で生成する。値はランダムで実在の人物を指さない。結果は呼び出すたびに変わる。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "string",
+            "description": "Comma-separated field names in output order: name, kana, email, phone, zipcode, address, company, department, date, number (default: all) / 出力する項目名をカンマ区切りで、出力したい順に指定（省略時: すべて）",
+            "maxLength": 200,
+            "default": "name,kana,email,phone,zipcode,address,company,department,date,number"
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of records, 1 to 1000 (default: 10) / 生成件数（1〜1000、省略時: 10）",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 10
+          },
+          "format": {
+            "type": "string",
+            "description": "Output format (default: json). JSON keys are the field names; CSV/TSV headers are Japanese labels / 出力形式（省略時: json）。JSONのキーは項目名、CSV・TSVの見出しは日本語",
+            "enum": [
+              "json",
+              "csv",
+              "tsv"
+            ],
+            "default": "json"
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "Generated data as text / 生成したデータ（テキスト）"
+          }
+        },
+        "required": [
+          "output"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
     }
   ]
 }
