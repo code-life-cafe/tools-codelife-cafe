@@ -21,6 +21,7 @@ faq:
 related:
   - "csv-editor"
   - "json-csv"
+  - "mojibake"
 updated: 2026-11-05
 keywords:
   - "CSV"

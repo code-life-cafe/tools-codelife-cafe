@@ -1,6 +1,6 @@
 # CODE:LIFE Tools
 
-**完全クライアントサイドで動く、日本語の業務向けWebツール集（全69種・無料）。**
+**完全クライアントサイドで動く、日本語の業務向けWebツール集（全70種・無料）。**
 
 すべてのデータ処理はお使いのブラウザ内で完結し、入力データがサーバーへ送信されることは一切ありません。Cookieなし・個人追跡なし・広告なし・オープンソースで運営しています。
 
@@ -18,7 +18,7 @@
 | [郵便番号→住所変換](https://tools.codelife.cafe/zipcode/) | 郵便番号リストから住所を一括変換。Excel貼り付け・CSV出力対応 |
 | [消費税・税込計算](https://tools.codelife.cafe/tax/) | 税込⇔税抜の即時計算。軽減税率・過去税率・端数処理（切り捨て/四捨五入/切り上げ）対応 |
 
-## 📦 収録ツール（69種）
+## 📦 収録ツール（70種）
 
 ### テキスト処理
 
@@ -29,6 +29,7 @@
 | [文字数カウント](https://tools.codelife.cafe/char-count/) | 文字数・バイト数（UTF-8/Shift-JIS）・行数をリアルタイムカウント |
 | [テキスト差分](https://tools.codelife.cafe/text-diff/) | 2つのテキストの差分を並列・インライン表示 |
 | [ユニコード変換](https://tools.codelife.cafe/unicode-converter/) | テキストとユニコードエスケープシーケンス（\\uXXXX）を相互変換 |
+| [文字化け解読・復元](https://tools.codelife.cafe/mojibake/) | 貼り付けた文字化けテキストを、文字コードの取り違え（UTF-8/Shift_JIS/EUC-JP/Windows-1252/JIS）を総当たりして元の文に復元 |
 | [Markdownプレビュー](https://tools.codelife.cafe/markdown/) | GFM対応のリアルタイムプレビュー。HTMLコピー・ダウンロード対応（データは外部送信なし） |
 | [JWTデコーダー](https://tools.codelife.cafe/jwt-decoder/) | JWTのヘッダー・ペイロードをブラウザ内でデコード。署名検証なしで内容確認 |
 | [ワードクラウド生成](https://tools.codelife.cafe/wordcloud/) | 日本語テキストを形態素解析しワードクラウド・頻度表（CSV）化（データは外部送信なし） |

@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import Mojibake from '../components/tools/Mojibake.tsx';
+
+const toolEntry = await getEntry('tools', 'mojibake');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: mojibake');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <Mojibake client:load />
+</ToolLayout>
