@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import {
+	BeautifyTooLargeError,
 	beautifyJs,
 	buildExternalScriptSnippet,
 	decodeBookmarklet,
@@ -401,4 +402,55 @@ test('ラウンドトリップ: 外部スクリプト挿入時もユーザーコ
 		decodeBookmarklet(encoded.output, { beautify: false }),
 	);
 	assert.ok(decoded.output.endsWith(original));
+});
+
+// 整形・圧縮の書き換え（#900）で挙動を固定する。期待値は書き換え前の実装の出力。
+test('beautifyJs: 引用符の中の ; { } と改行・エスケープはそのまま残す', () => {
+	assert.equal(
+		beautifyJs('a(\'x;{y}\');b("p\\"q;");c(`l1;\n  {l2}`);'),
+		'a(\'x;{y}\');\nb("p\\"q;");\nc(`l1;\n  {l2}`);',
+	);
+});
+
+test('beautifyJs: 閉じていない引用符の後ろは整形しない', () => {
+	assert.equal(beautifyJs("a;b('x;{y};z"), "a;\nb('x;{y};z");
+});
+
+test('beautifyJs: 先頭・連続する空白と \\r・タブ・U+2028 を1つの空白にまとめ、行末の空白は取り除く', () => {
+	assert.equal(
+		beautifyJs('  a\t\t=\r\n1 ;\u2028b  =  2 ; '),
+		'a = 1 ;\nb = 2 ;',
+	);
+	assert.equal(beautifyJs(''), '');
+	assert.equal(beautifyJs('   '), '');
+});
+
+test('beautifyJs: 閉じ括弧の前後で改行し、余分な閉じ括弧でも字下げは0未満にならない', () => {
+	assert.equal(beautifyJs('f(){a}}b'), 'f(){\n  a\n}\n}\nb');
+});
+
+test('beautifyJs: 上限ちょうどは返し、1文字超えると BeautifyTooLargeError にする', () => {
+	const code = 'if(a){b;c;}';
+	const expected = 'if(a){\n  b;\n  c;\n}';
+	assert.equal(beautifyJs(code, expected.length), expected);
+	assert.throws(
+		() => beautifyJs(code, expected.length - 1),
+		BeautifyTooLargeError,
+	);
+	// 取り除かれる空行（引用符の中）は長さに数えない
+	const blank = `a(\`x${'\n'.repeat(1000)}y\`);`;
+	assert.equal(beautifyJs(blank, 10), 'a(`x\ny`);');
+	// 字下げが積み重なる入力は、結果を作りきる前に打ち切る
+	assert.throws(
+		() => beautifyJs('{'.repeat(100_000), 1_000_000),
+		BeautifyTooLargeError,
+	);
+});
+
+test('minifyJs: コメントの前後・先頭・改行の直前の空白の扱い', () => {
+	assert.equal(minifyJs('/* c */a'), 'a');
+	assert.equal(minifyJs('a /* c */ \n b'), 'a\nb');
+	assert.equal(minifyJs('a  \r\n\t b'), 'a\r\nb');
+	assert.equal(minifyJs("a = ' b  // c ' ; // d"), "a = ' b  // c ' ;");
+	assert.equal(minifyJs("a('x\\'  y')  ;"), "a('x\\'  y') ;");
 });

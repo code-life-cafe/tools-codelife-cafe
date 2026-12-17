@@ -12,6 +12,9 @@ import {
 	normalizeZip,
 	type ZipRecord,
 } from '@/lib/tools/zipcode';
+import { zipcodeMcpTool } from '@/lib/tools/zipcode.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
 import { BulkConvertPanel } from './BulkConvertPanel';
 import { fetchZipChunk } from './fetchChunk';
 
@@ -149,8 +152,15 @@ function SingleSearch({ onRun }: { onRun: () => void }) {
 	);
 }
 
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(zipcodeMcpTool)];
+
 export function ZipcodePage() {
 	const { trackRun, trackRunDebounced } = useToolAnalytics('zipcode');
+
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	return (
 		<Tabs defaultValue="single" className="space-y-4">
 			<TabsList className="grid w-full grid-cols-2">

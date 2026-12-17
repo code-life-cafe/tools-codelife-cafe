@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
 
-// Issue #900: テキスト入出力系ツールの WebMCP 対応（第1弾・第2弾）。
+// Issue #900: テキスト入出力系ツールの WebMCP 対応（第1弾〜第3弾）。
 // 実ページで document.modelContext.registerTool に登録された実ツールを実行し、
 // 結果・UIへの非干渉・入力が通信や保存に出ないことを確認する。
 // 登録されるツール名の一致は webmcp-coverage.spec.ts、ロジックの網羅は unit で確認する。
@@ -474,5 +474,121 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 		expect(
 			(await execute(page, 'generate_dummy_data', { fields: 'ssn' })).isError,
 		).toBe(true);
+	});
+
+	test('文字化け復元: 候補を返し、画面は変わらない', async ({
+		page,
+		createToolPage,
+	}) => {
+		await openWithTools(page, createToolPage, 'mojibake', ['restore_mojibake']);
+		const before = await snapshot(page);
+		const restored = await execute(page, 'restore_mojibake', {
+			text: `縺薙ｓ縺ｫ縺｡縺ｯ縲∽ｸ也阜 ${CANARY}`,
+		});
+		expect(restored.found).toBe(true);
+		expect(restored.candidates).toMatchObject([
+			{
+				text: `こんにちは、世界 ${CANARY}`,
+				actualEncoding: 'UTF-8',
+				shownAsEncoding: 'Shift_JIS',
+				lostCount: 0,
+			},
+		]);
+		expect(
+			await execute(page, 'restore_mojibake', { text: CANARY }),
+		).toMatchObject({ found: false, candidates: [] });
+		expect(
+			(await execute(page, 'restore_mojibake', { text: ' ' })).isError,
+		).toBe(true);
+		expect(await snapshot(page)).toEqual(before);
+		await expectNoLeak(page);
+	});
+
+	test('郵便番号: 住所を返し、読み込むのは上2桁の静的ファイルだけ', async ({
+		page,
+		createToolPage,
+	}) => {
+		const requested: string[] = [];
+		page.on('request', (request) => requested.push(request.url()));
+		await openWithTools(page, createToolPage, 'zipcode', ['lookup_zipcode']);
+		const before = await snapshot(page);
+		const beforeCount = requested.length;
+
+		expect(
+			await execute(page, 'lookup_zipcode', { zipcode: '〒100-0001' }),
+		).toEqual({
+			zipcode: '1000001',
+			found: true,
+			addresses: [
+				{
+					prefecture: '東京都',
+					city: '千代田区',
+					town: '千代田',
+					address: '東京都千代田区千代田',
+				},
+			],
+		});
+		// 形式が違う入力は通信せずにエラーになる
+		expect(
+			(await execute(page, 'lookup_zipcode', { zipcode: CANARY })).isError,
+		).toBe(true);
+
+		// ツールの実行で増えた通信は、同じサイトの上2桁のファイル1件だけ
+		const added = requested.slice(beforeCount).map((url) => new URL(url));
+		expect(added.map((url) => url.pathname)).toEqual(['/data/zipcode/10.json']);
+		expect(added[0].origin).toBe(new URL(page.url()).origin);
+		expect(added[0].search).toBe('');
+		// 郵便番号の全桁・下5桁は、URLにも送信内容にも出ない
+		const outbound = await page.evaluate(
+			() => (window as unknown as McpWindow).__outbound,
+		);
+		for (const entry of [...outbound, ...requested]) {
+			expect(entry).not.toContain('1000001');
+			expect(entry).not.toContain('00001');
+		}
+		expect(await snapshot(page)).toEqual(before);
+		await expectNoLeak(page);
+	});
+
+	test('電話番号: 解析ライブラリを実行時に読み込んで変換し、画面は変わらない', async ({
+		page,
+		createToolPage,
+	}) => {
+		const requested: string[] = [];
+		page.on('request', (request) => requested.push(request.url()));
+		await openWithTools(page, createToolPage, 'phone-formatter', [
+			'format_phone_number',
+		]);
+		const before = await snapshot(page);
+
+		expect(
+			await execute(page, 'format_phone_number', { number: '03-1234-5678' }),
+		).toEqual({
+			e164: '+81312345678',
+			international: '+81 3-1234-5678',
+			national: '03-1234-5678',
+			rfc3966: 'tel:+81-3-1234-5678',
+			numberType: 'fixed',
+			numberTypeLabel: '固定電話',
+			regionName: '東京23区',
+			countryCode: 'JP',
+		});
+		const invalid = await execute(page, 'format_phone_number', {
+			number: CANARY,
+		});
+		expect(invalid.isError).toBe(true);
+		expect(JSON.stringify(invalid)).not.toContain(CANARY);
+
+		// 番号はURLにも送信内容にも出ない
+		for (const url of requested) {
+			expect(url).not.toContain('312345678');
+			expect(url).not.toContain(CANARY);
+		}
+		const outbound = await page.evaluate(
+			() => (window as unknown as McpWindow).__outbound,
+		);
+		expect(outbound.filter((entry) => entry.includes('312345678'))).toEqual([]);
+		expect(await snapshot(page)).toEqual(before);
+		await expectNoLeak(page);
 	});
 });

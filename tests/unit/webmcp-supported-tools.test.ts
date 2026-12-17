@@ -50,7 +50,8 @@ test('supported-tools: 既知の対応ページとツール名を含む', () => 
 test('supported-tools: WebMCPを登録するツールコンポーネント数と対応ページ数が一致する', () => {
 	// 新しいページで WebMCP を登録したのに対応表（registry など）へ載せ忘れると、
 	// llms.txt の対応数が実態より少なくなる。その取りこぼしをここで検知する。
-	const componentsDir = path.join(process.cwd(), 'src', 'components', 'tools');
+	// ページのコンポーネントは src/components/tools 以外（zipcode・phone-formatter など）にもある
+	const componentsDir = path.join(process.cwd(), 'src', 'components');
 	const registering = listFiles(componentsDir).filter(
 		(file) =>
 			/\.(tsx?|astro)$/.test(file) &&

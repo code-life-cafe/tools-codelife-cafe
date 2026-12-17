@@ -2436,6 +2436,164 @@
       "annotations": {
         "readOnlyHint": true
       }
+    },
+    {
+      "toolId": "mojibake",
+      "name": "restore_mojibake",
+      "description": "Restore garbled Japanese text (mojibake) caused by reading text in the wrong character encoding, e.g. \"縺薙ｓ縺ｫ縺｡縺ｯ\" (UTF-8 read as Shift_JIS) or \"ã“ã‚“ã«ã¡ã¯\" (UTF-8 read as Windows-1252). Returns up to 5 candidates, most natural Japanese first, each with the encodings that were mixed up. Characters whose data was already lost are shown as \"�\" and cannot be restored. Runs entirely in the browser; no data is sent externally. / 文字コードの取り違えで文字化けした日本語のテキスト（例: UTF-8 を Shift_JIS として読んだ「縺薙ｓ縺ｫ縺｡縺ｯ」、Windows-1252 として読んだ「ã“ã‚“ã«ã¡ã¯」）を元の文に戻す。日本語として自然な順に最大5件の候補と、取り違えた文字コードを返す。すでにデータが失われた文字は「�」で示し、復元できない。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Garbled text as displayed, up to 20,000 characters / 文字化けして表示されているテキスト（20,000文字まで）",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "description": "False when no candidate was found / 候補が見つからなければ false"
+          },
+          "candidates": {
+            "type": "array",
+            "description": "Candidates as {text, actualEncoding, shownAsEncoding, times, description, lostCount}. lostCount is the number of places that could not be restored (shown as \"�\") / 候補（復元した文・本来の文字コード・読み違えた文字コード・取り違えが重なった回数・説明・復元できなかった箇所の数）"
+          },
+          "notes": {
+            "type": "array",
+            "description": "Notes in Japanese on why nothing was found or why a candidate is incomplete / 候補がない理由や、候補が不完全な理由（日本語）"
+          }
+        },
+        "required": [
+          "found",
+          "candidates",
+          "notes"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "untrustedContentHint": true
+      }
+    },
+    {
+      "toolId": "zipcode",
+      "name": "lookup_zipcode",
+      "description": "Look up the Japanese address (prefecture, city, town) for a 7-digit postal code. The address data is a static file on this site, downloaded by the first two digits of the code; the full postal code is not sent anywhere and the lookup runs in the browser. / 日本の7桁の郵便番号から住所（都道府県・市区町村・町域）を調べる。住所データはこのサイト上の静的ファイルで、郵便番号の上2桁ごとのファイルを読み込む。郵便番号の全桁はどこにも送信せず、検索はブラウザ内で行う。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "zipcode": {
+            "type": "string",
+            "description": "7-digit postal code such as 100-0001 or 1000001 (hyphen, 〒 and full-width digits are accepted) / 7桁の郵便番号（例: 100-0001、1000001。ハイフン・〒・全角数字も可）",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "zipcode"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "zipcode": {
+            "type": "string",
+            "description": "Normalized 7 digits / 正規化した7桁の郵便番号"
+          },
+          "found": {
+            "type": "boolean",
+            "description": "False when no address is registered for the code / 該当する住所がないときは false"
+          },
+          "addresses": {
+            "type": "array",
+            "description": "Matching addresses as {prefecture, city, town, address}. One postal code can cover several towns / 該当する住所（都道府県・市区町村・町域・連結した住所）。1つの郵便番号に複数の町域が該当することがある"
+          }
+        },
+        "required": [
+          "zipcode",
+          "found",
+          "addresses"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "phone-formatter",
+      "name": "format_phone_number",
+      "description": "Validate a phone number and convert it to E.164, international, national (hyphenated) and RFC 3966 formats. Numbers without a country code are read as Japanese numbers; the result also tells the number type (fixed, mobile, IP phone, toll-free, etc.) and, for Japanese fixed lines, the area. Runs entirely in the browser; no data is sent externally. / 電話番号を検証し、E.164・国際表記・国内表記（ハイフン付き）・RFC 3966 に変換する。国番号のない番号は日本の番号として読む。番号の種別（固定・携帯・IP電話・フリーダイヤルなど）と、日本の固定電話は地域名も返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "description": "Phone number such as 03-1234-5678, 09012345678 or +81 90 1234 5678 (full-width digits are accepted) / 電話番号（例: 03-1234-5678、09012345678、+81 90 1234 5678。全角も可）",
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "number"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "e164": {
+            "type": "string",
+            "description": "E.164, e.g. +81312345678"
+          },
+          "international": {
+            "type": "string",
+            "description": "International format / 国際表記"
+          },
+          "national": {
+            "type": "string",
+            "description": "National format with hyphens / 国内表記（ハイフン付き）"
+          },
+          "rfc3966": {
+            "type": "string",
+            "description": "RFC 3966 tel: URI"
+          },
+          "numberType": {
+            "type": "string",
+            "description": "fixed, mobile, ip_phone, toll_free, premium, pager or unknown / 番号の種別"
+          },
+          "numberTypeLabel": {
+            "type": "string",
+            "description": "Number type in Japanese / 種別の日本語名"
+          },
+          "regionName": {
+            "type": "string",
+            "description": "Area name for Japanese fixed lines (\"\" when not available) / 日本の固定電話の地域名（分からないときは空文字）"
+          },
+          "countryCode": {
+            "type": "string",
+            "description": "Region code such as JP or US / 国・地域コード"
+          }
+        },
+        "required": [
+          "e164",
+          "international",
+          "national",
+          "rfc3966",
+          "numberType",
+          "numberTypeLabel",
+          "regionName",
+          "countryCode"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
     }
   ]
 }

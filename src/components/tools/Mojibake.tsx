@@ -10,6 +10,11 @@ import {
 	MAX_MOJIBAKE_INPUT_LENGTH,
 	MOJIBAKE_REASON_MESSAGES,
 } from '@/lib/tools/mojibake';
+import { mojibakeMcpTool } from '@/lib/tools/mojibake.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(mojibakeMcpTool)];
 
 /** 「こんにちは、世界」を UTF-8 で保存し、Shift_JIS として読んだときの表示。 */
 const SAMPLE_TEXT = '縺薙ｓ縺ｫ縺｡縺ｯ縲∽ｸ也阜';
@@ -23,6 +28,10 @@ export default function Mojibake() {
 	const [input, setInput] = useState('');
 	const deferredInput = useDeferredValue(input);
 	const result = useMemo(() => analyzeMojibake(deferredInput), [deferredInput]);
+
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
 
 	useEffect(() => {
 		if (deferredInput.trim()) {
