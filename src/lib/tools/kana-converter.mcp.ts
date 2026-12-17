@@ -1,5 +1,9 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, MCP_MAX_TEXT_LENGTH } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	limitOutput,
+	MCP_MAX_TEXT_LENGTH,
+} from '../webmcp/text-tool.ts';
 import {
 	convertKana,
 	DEFAULT_KANA_SETTINGS,
@@ -76,6 +80,6 @@ export const kanaConverterMcpTool = defineMcpTool<
 	annotations: { readOnlyHint: true },
 	handler(input) {
 		const { text, ...settings } = input;
-		return { result: convertKana(text, settings) };
+		return limitOutput({ result: convertKana(text, settings) });
 	},
 });

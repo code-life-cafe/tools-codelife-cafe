@@ -1,5 +1,9 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, MCP_MAX_TEXT_LENGTH } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	limitOutput,
+	MCP_MAX_TEXT_LENGTH,
+} from '../webmcp/text-tool.ts';
 import {
 	CASE_FORMATS,
 	type CaseFormat,
@@ -52,7 +56,7 @@ export const caseConverterMcpTool = defineMcpTool<
 	},
 	annotations: { readOnlyHint: true },
 	handler(input) {
-		return { result: convertCase(input.text, input.format) };
+		return limitOutput({ result: convertCase(input.text, input.format) });
 	},
 });
 
@@ -89,11 +93,12 @@ export const slugMcpTool = defineMcpTool<SlugInput, TextOutput>({
 	},
 	annotations: { readOnlyHint: true },
 	handler(input) {
-		return {
+		// NFKC正規化で1文字が十数文字に展開される入力がある（U+FDFA など）
+		return limitOutput({
 			result: slugify(input.text, {
 				separator: input.separator,
 				asciiOnly: input.asciiOnly,
 			}),
-		};
+		});
 	},
 });

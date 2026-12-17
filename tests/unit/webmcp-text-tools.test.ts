@@ -856,3 +856,15 @@ test('JSON diff: before 側の上限超えもエラーにする', async () => {
 	const over = `"${'a'.repeat(MCP_MAX_TEXT_LENGTH - 1)}"`;
 	assert.match(await fails(jsonDiff, { before: over, after: '1' }), /"before"/);
 });
+
+test('slug: NFKC正規化で結果が1MiBを超える入力はエラーにし、上限内なら返す', async () => {
+	// U+FDFA は NFKC で18文字（空白込み）に展開され、入力上限内でも結果が数MBになる
+	const ligature = '\uFDFA';
+	assert.match(
+		await fails(slug, { text: ligature.repeat(100_000) }),
+		/上限1MiB/,
+	);
+	const small = await ok(slug, { text: ligature.repeat(100) });
+	assert.equal(typeof small.result, 'string');
+	assert.ok((small.result as string).length > 100);
+});
