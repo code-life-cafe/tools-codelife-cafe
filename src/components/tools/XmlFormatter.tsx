@@ -17,6 +17,12 @@ import {
 	type XmlMode,
 	type XmlToolSettings,
 } from '@/lib/tools/xml-formatter';
+import { xmlFormatterMcpTool } from '@/lib/tools/xml-formatter.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/xml-formatter.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(xmlFormatterMcpTool)];
 
 const INDENT_LABELS: Record<IndentType, string> = {
 	'2': 'スペース2つ',
@@ -96,6 +102,11 @@ function ChoiceGroup<T extends string>({
  * useToolSettings で保存するのは変換の種類とインデントだけで、入力本文は保存しない。
  */
 export default function XmlFormatter() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const id = useId();
 	const { trackRunDebounced } = useToolAnalytics('xml-formatter');
 	const [settings, updateSettings] = useToolSettings<XmlToolSettings>(

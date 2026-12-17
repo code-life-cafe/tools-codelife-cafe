@@ -25,6 +25,18 @@ import {
 	toDayNumber,
 	WEEKDAY_LABELS,
 } from '@/lib/tools/business-days';
+import {
+	addBusinessDaysMcpTool,
+	countBusinessDaysMcpTool,
+} from '@/lib/tools/business-days.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/business-days.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [
+	generateWebMcpDescriptor(addBusinessDaysMcpTool),
+	generateWebMcpDescriptor(countBusinessDaysMcpTool),
+];
 
 const MODE_LABELS: Record<BusinessDaySettings['mode'], string> = {
 	count: '期間の営業日数を数える',
@@ -65,6 +77,11 @@ function ClosedDayList({ title, days }: { title: string; days: ClosedDay[] }) {
  * useToolSettings で保存するのは計算方法・定休日・独自の休業日の設定だけで、入力した日付は保存しない。
  */
 export default function BusinessDays() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const id = useId();
 	// 起算日に今日を入れるだけ・設定の復元だけでは結果が出ても実行として数えず、操作エリアを操作した後の再計算だけを計測する
 	const { trackRunDebounced, markRunInteraction } = useToolAnalytics(

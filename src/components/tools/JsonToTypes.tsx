@@ -18,6 +18,12 @@ import {
 	sanitizeJsonToTypesSettings,
 	sanitizeRootName,
 } from '@/lib/tools/json-to-types';
+import { jsonToTypesMcpTool } from '@/lib/tools/json-to-types.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/json-to-types.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(jsonToTypesMcpTool)];
 
 const SAMPLE_JSON = `{
   "id": 1001,
@@ -36,6 +42,11 @@ const SAMPLE_JSON = `{
  * useToolSettings で保存するのは出力形式とルートの型名だけで、入力したJSONは保存しない。
  */
 export default function JsonToTypes() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const id = useId();
 	const { trackRunDebounced } = useToolAnalytics('json-to-types');
 	const [settings, updateSettings] = useToolSettings<JsonToTypesSettings>(

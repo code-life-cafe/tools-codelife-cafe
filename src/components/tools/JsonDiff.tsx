@@ -20,6 +20,12 @@ import {
 	type JsonDiffSettings,
 	sanitizeJsonDiffSettings,
 } from '@/lib/tools/json-diff';
+import { jsonDiffMcpTool } from '@/lib/tools/json-diff.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/json-diff.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(jsonDiffMcpTool)];
 
 const SAMPLE_BEFORE = `{
   "id": 1001,
@@ -76,6 +82,11 @@ function DiffValue({ label, entry }: { label: string; entry: JsonDiffEntry }) {
  * useToolSettings で保存するのは比較方法の設定値だけで、入力したJSONは保存しない。
  */
 export default function JsonDiff() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const id = useId();
 	const { trackRunDebounced } = useToolAnalytics('json-diff');
 	const [settings, updateSettings] = useToolSettings<JsonDiffSettings>(
