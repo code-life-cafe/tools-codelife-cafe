@@ -353,6 +353,7 @@ function partQuality(text: string): number {
 const ESC = '\u001b';
 
 const MIDDLE_DOT = '・';
+const MIDDLE_DOT_CODE_POINT = 0x30fb;
 /** UTF-8 のかなを Shift_JIS として読むと必ず現れる文字。 */
 const SJIS_MOJIBAKE_PATTERN = /[縺繧繝]/;
 
@@ -459,17 +460,17 @@ export function analyzeMojibake(input: string): MojibakeResult {
 
 	if (hasNonAscii(input)) {
 		for (const pair of PAIRS) {
-			let text = reinterpret(input, pair.shownAs, pair.actual);
-			// Windows は Shift_JIS として読めないバイトを「・」に置き換える（「繝・せ繝・」など）。
-			// 欠けのある読み方になったときは、「・」も欠けとして扱い、誤った文字を作らない。
-			if (
-				pair.shownAs === 'shift_jis' &&
-				pair.actual === 'utf-8' &&
-				input.includes(MIDDLE_DOT) &&
-				countReplacement(text) > 0
-			) {
-				text = reinterpret(input, pair.shownAs, pair.actual, 0x30fb);
-			}
+			// Windows は Shift_JIS として読めないバイトを「・」に置き換える（「繝・せ繝・」「縺ｧ縺・」など）。
+			// 本物の「・」（UTF-8 の 81 45 の並び。「チE」など）とは入力から区別できず、
+			// 置き換えのほうがずっと多いので、UTF-8 に戻すときは常に欠けとして扱い、誤った文字を作らない。
+			const text = reinterpret(
+				input,
+				pair.shownAs,
+				pair.actual,
+				pair.shownAs === 'shift_jis' && pair.actual === 'utf-8'
+					? MIDDLE_DOT_CODE_POINT
+					: undefined,
+			);
 			attempts.push({ ...pair, times: 1, text });
 			// UTF-8 を Windows-1252 として読んで保存し直す取り違えは、2〜3回重なることがある。
 			if (pair.shownAs === 'windows-1252' && pair.actual === 'utf-8') {
@@ -586,7 +587,7 @@ export const MOJIBAKE_REASON_MESSAGES: Record<MojibakeReason, string> = {
 	'latin-incomplete':
 		'「ã」「â」「Ã」などが並ぶ文字化けは、間にある目に見えない文字（制御文字）がコピーのときに抜けると復元できません。文字化けしている画面で範囲を選び直して、コピーし直してください。',
 	'has-middle-dot':
-		'Windows は、読み取れなかったデータを「・」に置き換えて表示します。その部分の元のデータは残っていないため、復元できません。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
+		'Windows は、読み取れなかったデータを「・」に置き換えて表示します。元のデータと区別できないため、入力の「・」の箇所は「�」のままにしています。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
 	'partial-loss':
 		'入力の一部が欠けている（文字の途中で切れている、表示のときに一部の文字が消えた、など）ため、「�」の箇所は復元できません。文字化けしている範囲を選び直して、コピーし直してください。',
 	'no-pattern':

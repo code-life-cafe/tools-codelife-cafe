@@ -141,12 +141,27 @@ test('Windows が読めないバイトを「・」に置き換えた文字化け
 	}
 });
 
-test('欠けのない並びにある「・」は、そのままの文字として戻す', () => {
-	// 「マッチE」= UTF-8 の末尾 81 45 が Shift_JIS の「・」になる（欠けではない）。
+test('文末の1バイトだけが「・」になった文字化けでも、誤った文字を「欠けなし」で出さない', () => {
+	// 「リスト」を Windows が Shift_JIS として読むと「繝ｪ繧ｹ繝・」（末尾の 0x88 が「・」）。
+	const list = analyzeMojibake('繝ｪ繧ｹ繝・');
+	assert.equal(list.candidates[0].text, 'リス\ufffd');
+	assert.equal(list.candidates[0].lostCount, 1);
+	assert.deepEqual(list.reasons, ['has-middle-dot']);
+	// 「テストです」の末尾「す」（E3 81 99）も同じ形で「縺・」になる。
+	const desu = analyzeMojibake('縺薙ｓ縺ｫ縺｡縺ｯ縺ｧ縺・');
+	assert.equal(desu.candidates[0].text, 'こんにちはで\ufffd');
+	for (const candidate of [...list.candidates, ...desu.candidates]) {
+		assert.ok(!/[チぁ]E/.test(candidate.text), candidate.text);
+	}
+});
+
+test('本物の「・」（UTF-8 の 81 45）は置き換えと区別できないので、欠けとして示す', () => {
+	// 「マッチE」は「繝槭ャ繝・」になり、Windows が表示した「マット」などと同じ文字列になる。
 	const mojibake = readAs('shift_jis', utf8('マッチE'));
 	assert.equal(mojibake, '繝槭ャ繝・');
-	assert.equal(top(mojibake).text, 'マッチE');
-	assert.equal(top(mojibake).lostCount, 0);
+	const result = analyzeMojibake(mojibake);
+	assert.equal(result.candidates[0].text, 'マッ\ufffd');
+	assert.deepEqual(result.reasons, ['has-middle-dot']);
 });
 
 test('閉じのない「$B」が大量に並んでも短時間で終わる', () => {
