@@ -13,6 +13,12 @@ import {
 	rgbToCmyk,
 	rgbToHsl,
 } from '@/lib/tools/color';
+import { colorMcpTool } from '@/lib/tools/color.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/color.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(colorMcpTool)];
 
 // --- 市松模様 CSS（透過カラーのプレビュー背景） ---
 const checkerboardStyle: React.CSSProperties = {
@@ -29,6 +35,11 @@ const checkerboardStyle: React.CSSProperties = {
 const DEFAULT_INPUT = '#1E90FF';
 
 export function ColorConvertPage() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const { trackRunDebounced, markRunInteraction } = useToolAnalytics('color', {
 		requireInteractionForAutoRun: true,
 	});

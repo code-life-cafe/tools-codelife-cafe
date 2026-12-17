@@ -1,5 +1,5 @@
 import { Download, Shuffle, Trash2, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,18 @@ import {
 	shuffle,
 	splitIntoGroups,
 } from '@/lib/tools/random-sort';
+import {
+	shuffleLinesMcpTool,
+	splitIntoGroupsMcpTool,
+} from '@/lib/tools/random-sort.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/random-sort.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [
+	generateWebMcpDescriptor(shuffleLinesMcpTool),
+	generateWebMcpDescriptor(splitIntoGroupsMcpTool),
+];
 
 type Output = {
 	kind: 'shuffle' | 'group';
@@ -23,6 +35,11 @@ type Output = {
 };
 
 export default function RandomSort() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const [input, setInput] = useState('');
 	const [groupCountText, setGroupCountText] = useState('2');
 	const [output, setOutput] = useState<Output | null>(null);

@@ -39,6 +39,12 @@ import {
 	generateDummyRecords,
 	validateDummyDataInput,
 } from '@/lib/tools/dummy-data';
+import { dummyDataMcpTool } from '@/lib/tools/dummy-data.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+// WebMCP: 単一ソースの定義（src/lib/tools/dummy-data.mcp.ts）からディスクリプタを生成する
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(dummyDataMcpTool)];
 
 const PRESETS: Record<string, FieldType[]> = {
 	顧客リスト: ['name', 'kana', 'email', 'phone', 'zipcode', 'address'],
@@ -56,6 +62,11 @@ const ALL_FIELDS: FieldItem[] = (Object.keys(FIELD_LABELS) as FieldType[]).map(
 );
 
 export default function DummyDataGenerator() {
+	// --- WebMCP Tool Registration ---
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const { trackRunDebounced, markRunInteraction, canTrackAutoRun } =
 		useToolAnalytics('dummy-data', {
 			requireInteractionForAutoRun: true,

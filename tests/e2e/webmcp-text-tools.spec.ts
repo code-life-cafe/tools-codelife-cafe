@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
 
-// Issue #900: テキスト入出力系ツールの WebMCP 対応（第1弾）。
+// Issue #900: テキスト入出力系ツールの WebMCP 対応（第1弾・第2弾）。
 // 実ページで document.modelContext.registerTool に登録された実ツールを実行し、
 // 結果・UIへの非干渉・入力が通信や保存に出ないことを確認する。
 // 登録されるツール名の一致は webmcp-coverage.spec.ts、ロジックの網羅は unit で確認する。
@@ -336,5 +336,141 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 			true,
 		);
 		await expectNoLeak(page);
+	});
+
+	test('カラー・URL解析: 結果を返し、入力したURLへはアクセスしない', async ({
+		page,
+		createToolPage,
+	}) => {
+		const requested: string[] = [];
+		page.on('request', (request) => requested.push(request.url()));
+
+		await openWithTools(page, createToolPage, 'color', ['convert_color']);
+		const before = await snapshot(page);
+		expect(await execute(page, 'convert_color', { color: '#0d9488' })).toEqual({
+			inputFormat: 'hex',
+			hex: '#0d9488',
+			rgb: 'rgb(13, 148, 136)',
+			hsl: 'hsl(174.7, 83.9%, 31.6%)',
+			cmyk: 'cmyk(91.2%, 0%, 8.1%, 42%)',
+		});
+		expect(
+			(await execute(page, 'convert_color', { color: CANARY })).isError,
+		).toBe(true);
+		expect(await snapshot(page)).toEqual(before);
+
+		await openWithTools(page, createToolPage, 'url-parser', ['parse_url']);
+		const beforeUrl = await snapshot(page);
+		const parsed = await execute(page, 'parse_url', {
+			url: `https://${CANARY}.example/path?q=%E6%97%A5%E6%9C%AC&x=1#top`,
+		});
+		expect(parsed).toMatchObject({
+			hostname: `${CANARY}.example`,
+			pathname: '/path',
+			hash: '#top',
+			params: [
+				{ key: 'q', value: '日本', decoded: true },
+				{ key: 'x', value: '1', decoded: true },
+			],
+		});
+		expect(await snapshot(page)).toEqual(beforeUrl);
+		await expectNoLeak(page);
+		expect(requested.filter((url) => url.includes(CANARY))).toEqual([]);
+	});
+
+	test('ログ時間差・ランダム並べ替え: 結果を返し、画面は変わらない', async ({
+		page,
+		createToolPage,
+	}) => {
+		await openWithTools(page, createToolPage, 'log-time-analyzer', [
+			'analyze_log_time_gaps',
+		]);
+		const before = await snapshot(page);
+		const analyzed = await execute(page, 'analyze_log_time_gaps', {
+			text: `2026-12-17T09:00:00Z ${CANARY}\n2026-12-17T09:00:02.500Z next\nbroken`,
+		});
+		expect(analyzed).toMatchObject({
+			totalLines: 3,
+			validCount: 2,
+			invalidCount: 1,
+			intervalCount: 1,
+			longest: [{ fromLine: 1, toLine: 2, diffMs: '2500' }],
+		});
+		// ログ本文は結果に含めない（時刻の部分だけを返す）
+		expect(JSON.stringify(analyzed)).not.toContain(CANARY);
+		expect(await snapshot(page)).toEqual(before);
+		await expectNoLeak(page);
+
+		await openWithTools(page, createToolPage, 'random-sort', [
+			'shuffle_lines',
+			'split_into_random_groups',
+		]);
+		const beforeSort = await snapshot(page);
+		const shuffled = await execute(page, 'shuffle_lines', {
+			text: `a\nb\n\n${CANARY}`,
+		});
+		expect(shuffled.itemCount).toBe(3);
+		expect(String(shuffled.result).split('\n').sort()).toEqual(
+			['a', 'b', CANARY].sort(),
+		);
+		const grouped = await execute(page, 'split_into_random_groups', {
+			text: 'a\nb\nc\nd\ne',
+			groupCount: 2,
+		});
+		expect((grouped.groups as string[][]).map((group) => group.length)).toEqual(
+			[3, 2],
+		);
+		expect(
+			(
+				await execute(page, 'split_into_random_groups', {
+					text: 'a\nb',
+					groupCount: 3,
+				})
+			).isError,
+		).toBe(true);
+		expect(await snapshot(page)).toEqual(beforeSort);
+		await expectNoLeak(page);
+	});
+
+	test('ブックマークレット・ダミーデータ: 変換するだけでコードは実行せず、生成結果を返す', async ({
+		page,
+		createToolPage,
+	}) => {
+		await openWithTools(page, createToolPage, 'bookmarklet', [
+			'convert_bookmarklet',
+		]);
+		const before = await snapshot(page);
+		const encoded = await execute(page, 'convert_bookmarklet', {
+			code: `window.__executed = '${CANARY}';`,
+		});
+		expect(encoded.direction).toBe('encode');
+		expect(String(encoded.output)).toMatch(/^javascript:/);
+		const decoded = await execute(page, 'convert_bookmarklet', {
+			code: String(encoded.output),
+		});
+		expect(decoded.direction).toBe('decode');
+		expect(String(decoded.output)).toContain(CANARY);
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { __executed?: string }).__executed,
+			),
+		).toBeUndefined();
+		expect(await snapshot(page)).toEqual(before);
+		await expectNoLeak(page);
+
+		await openWithTools(page, createToolPage, 'dummy-data', [
+			'generate_dummy_data',
+		]);
+		const generated = await execute(page, 'generate_dummy_data', {
+			fields: 'name,email',
+			count: 3,
+			format: 'csv',
+		});
+		const lines = String(generated.output).split('\n');
+		expect(lines[0]).toBe('氏名,メールアドレス');
+		expect(lines).toHaveLength(4);
+		expect(
+			(await execute(page, 'generate_dummy_data', { fields: 'ssn' })).isError,
+		).toBe(true);
 	});
 });
