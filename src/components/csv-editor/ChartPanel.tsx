@@ -10,6 +10,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@/components/ui/select';
+import { downloadBlob } from '@/lib/download';
 import {
 	type Aggregation,
 	buildChartSvg,
@@ -102,14 +103,7 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 	const handleDownloadSvg = () => {
 		if (!svgString) return;
 		const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `chart-${chartType}.svg`;
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-		URL.revokeObjectURL(url);
+		downloadBlob(blob, `chart-${chartType}.svg`);
 	};
 
 	const handleDownloadPng = () => {
@@ -134,14 +128,7 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 				ctx.drawImage(img, 0, 0);
 				canvas.toBlob((pngBlob) => {
 					if (!pngBlob) return;
-					const pngUrl = URL.createObjectURL(pngBlob);
-					const a = document.createElement('a');
-					a.href = pngUrl;
-					a.download = `chart-${chartType}.png`;
-					document.body.appendChild(a);
-					a.click();
-					document.body.removeChild(a);
-					URL.revokeObjectURL(pngUrl);
+					downloadBlob(pngBlob, `chart-${chartType}.png`);
 				}, 'image/png');
 			}
 			URL.revokeObjectURL(url);
