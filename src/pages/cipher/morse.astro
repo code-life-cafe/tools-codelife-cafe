@@ -19,7 +19,10 @@ const faq = [
   { q: '「・－」や「トンツー」で書かれた符号も解読できますか？', a: '「.」「-」のほか、「・」「－」「ー」「_」で書かれた符号も読み取れます。文字と文字の間は空白、語と語の間は「/」で区切ってください。「トン」「ツー」のようにカタカナで書かれた符号は、「.」「-」に置き換えてから入力してください。' },
   { q: '入力した文章は保存・送信されますか？', a: '入力した文章は保存せず、外部にも送信しません。変換と音の再生はブラウザ内で完結します。モールス符号は文字の表し方（符号化）で、秘密を守る暗号ではありません。' },
 ];
-const jsonLd = generateJsonLd({ title, path, summary: description, faq });
+const jsonLd = generateJsonLd(
+  { title, path, summary: description, faq, category: 'シーザー暗号変換・解読ツール', breadcrumbTitle: 'モールス信号変換' },
+  '/cipher/',
+);
 const tables = [
   { id: 'wabun-table', heading: '和文モールス符号の一覧表（日本語）', note: 'イロハ順のかな48字と、濁点・半濁点、長音などの記号です。ひらがなはカタカナと同じ符号になります。', groups: morseMapping('wabun') },
   { id: 'intl-table', heading: '欧文モールス符号の一覧表（英字・数字・記号）', note: '国際的に使われるモールス符号です。大文字と小文字は同じ符号になります。', groups: morseMapping('intl') },

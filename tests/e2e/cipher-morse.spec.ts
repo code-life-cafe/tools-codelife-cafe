@@ -300,6 +300,212 @@ test.describe('モールス信号: 音の再生', () => {
 		await expect(stopButton(page)).toBeVisible();
 	});
 
+	test('再生開始の待ちの間にもう一度押しても、発振器は1つしか始まらない（#904）', async ({
+		page,
+	}) => {
+		// AudioContext が suspended で始まり、resume がすぐには終わらない環境を再現する。
+		await page.addInitScript(() => {
+			const Base = window.AudioContext;
+			const control = {
+				calls: 0,
+				resolved: 0,
+				released: false,
+				pending: [] as (() => void)[],
+			};
+			Object.assign(window, {
+				__resume: control,
+				__releaseResume: () => {
+					control.released = true;
+					for (const run of control.pending.splice(0)) run();
+				},
+			});
+			window.AudioContext = class extends Base {
+				get state() {
+					return control.released ? super.state : 'suspended';
+				}
+				resume() {
+					control.calls++;
+					const real = () => super.resume();
+					return new Promise<void>((resolve) => {
+						control.pending.push(() => {
+							void real().then(() => {
+								control.resolved++;
+								resolve();
+							});
+						});
+					});
+				}
+			};
+		});
+		await page.goto('/cipher/');
+		await page.getByRole('tab', { name: 'モールス信号' }).click();
+		const resumeState = () =>
+			page.evaluate(
+				() =>
+					(
+						window as unknown as {
+							__resume: { calls: number; resolved: number };
+						}
+					).__resume,
+			);
+		const release = () =>
+			page.evaluate(() =>
+				(
+					window as unknown as { __releaseResume: () => void }
+				).__releaseResume(),
+			);
+
+		await intlInput(page).fill('SOS SOS SOS SOS');
+		await playButton(page).click();
+		await playButton(page).click();
+		await expect.poll(async () => (await resumeState()).calls).toBe(2);
+		expect((await audioCounts(page)).starts).toBe(0);
+		await release();
+		await expect.poll(async () => (await resumeState()).resolved).toBe(2);
+		await expect(stopButton(page)).toBeVisible();
+		expect((await audioCounts(page)).starts).toBe(1);
+		// 始まった1つは「停止」で止められる
+		await stopButton(page).click();
+		await expect(playButton(page)).toBeVisible();
+		expect((await audioCounts(page)).stops).toBeGreaterThanOrEqual(2);
+	});
+
+	test('再生開始の待ちの間に符号が変わったら、古い符号では鳴らさない（#904）', async ({
+		page,
+	}) => {
+		await page.addInitScript(() => {
+			const Base = window.AudioContext;
+			const control = {
+				resolved: 0,
+				released: false,
+				pending: [] as (() => void)[],
+			};
+			Object.assign(window, {
+				__resume: control,
+				__releaseResume: () => {
+					control.released = true;
+					for (const run of control.pending.splice(0)) run();
+				},
+			});
+			window.AudioContext = class extends Base {
+				get state() {
+					return control.released ? super.state : 'suspended';
+				}
+				resume() {
+					const real = () => super.resume();
+					return new Promise<void>((resolve) => {
+						control.pending.push(() => {
+							void real().then(() => {
+								control.resolved++;
+								resolve();
+							});
+						});
+					});
+				}
+			};
+		});
+		await page.goto('/cipher/');
+		await page.getByRole('tab', { name: 'モールス信号' }).click();
+		await intlInput(page).fill('SOS SOS SOS SOS');
+		await playButton(page).click();
+		await intlInput(page).fill('TEST');
+		await expect(output(page)).toHaveValue('- . ... -');
+		await page.evaluate(() =>
+			(window as unknown as { __releaseResume: () => void }).__releaseResume(),
+		);
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						(window as unknown as { __resume: { resolved: number } }).__resume
+							.resolved,
+				),
+			)
+			.toBe(1);
+		expect((await audioCounts(page)).starts).toBe(0);
+		await expect(playButton(page)).toBeVisible();
+	});
+
+	test('選んだ速さが、再生する長さに反映される（#904）', async ({ page }) => {
+		// 発振器を止める予定時刻（現在時刻からの秒数）を記録する。
+		await page.addInitScript(() => {
+			const scheduled: number[] = [];
+			Object.assign(window, { __scheduledStops: scheduled });
+			const stop = OscillatorNode.prototype.stop;
+			OscillatorNode.prototype.stop = function (when?: number) {
+				if (when !== undefined) scheduled.push(when - this.context.currentTime);
+				return stop.call(this, when);
+			};
+		});
+		await page.goto('/cipher/');
+		await page.getByRole('tab', { name: 'モールス信号' }).click();
+		await intlInput(page).fill('E');
+		await expect(output(page)).toHaveValue('.');
+		const speedGroup = page.getByRole('group', { name: '再生の速さ' });
+		const scheduled = () =>
+			page.evaluate(
+				() =>
+					(window as unknown as { __scheduledStops: number[] })
+						.__scheduledStops,
+			);
+
+		// 短点1つの長さは 1.2 ÷ WPM 秒。前後に 0.05 秒ずつの余白がある。
+		await speedGroup.getByRole('button', { name: 'ゆっくり' }).click();
+		await playButton(page).click();
+		await expect.poll(async () => (await scheduled()).length).toBe(1);
+		await expect(playButton(page)).toBeVisible();
+		await speedGroup.getByRole('button', { name: '速い' }).click();
+		await playButton(page).click();
+		await expect.poll(async () => (await scheduled()).length).toBe(2);
+		const [slow, fast] = await scheduled();
+		expect(slow).toBeCloseTo(1.2 / 8 + 0.1, 2);
+		expect(fast).toBeCloseTo(1.2 / 22 + 0.1, 2);
+	});
+
+	test('2,000符号を超えると、先頭だけを再生すると知らせる（#904）', async ({
+		page,
+	}) => {
+		await page
+			.getByRole('group', { name: '再生の速さ' })
+			.getByRole('button', { name: '速い' })
+			.click();
+		await intlInput(page).fill('E'.repeat(2001));
+		await playButton(page).click();
+		await expect(stopButton(page)).toBeVisible();
+		await expect(page.getByTestId('morse-player')).toContainText(
+			'長い符号のため、先頭の2,000符号だけを再生します。',
+		);
+		await stopButton(page).click();
+		await expect(playButton(page)).toBeVisible();
+
+		// ちょうど 2,000 符号なら、打ち切りの知らせは出ない
+		await intlInput(page).fill('E'.repeat(2000));
+		await playButton(page).click();
+		await expect(stopButton(page)).toBeVisible();
+		await expect(page.getByTestId('morse-player')).toContainText(
+			'再生中です。',
+		);
+	});
+
+	test('音を再生できないブラウザでは、その旨を表示する（#904）', async ({
+		page,
+	}) => {
+		await page.addInitScript(() => {
+			Object.assign(window, {
+				AudioContext: undefined,
+				webkitAudioContext: undefined,
+			});
+		});
+		await page.goto('/cipher/');
+		await page.getByRole('tab', { name: 'モールス信号' }).click();
+		await intlInput(page).fill('SOS');
+		await playButton(page).click();
+		await expect(page.getByTestId('morse-player')).toContainText(
+			'このブラウザでは音を再生できません。',
+		);
+		await expect(playButton(page)).toBeVisible();
+	});
+
 	test('再生しても外部へのリクエストが発生しない', async ({ page }) => {
 		const external: string[] = [];
 		const origin = new URL(page.url()).origin;
@@ -357,6 +563,24 @@ test.describe('モールス信号の専用ページ（/cipher/morse/）', () => 
 		}
 		const app = graphs.find((node) => node['@type'] === 'SoftwareApplication');
 		expect(app.url).toBe(LP_CANONICAL);
+		// 構造化データのパンくずは、画面のパンくず（3階層）と同じ
+		const breadcrumbs = graphs.find(
+			(node) => node['@type'] === 'BreadcrumbList',
+		);
+		expect(
+			breadcrumbs.itemListElement.map(
+				(item: { name: string; item: string }) => [item.name, item.item],
+			),
+		).toEqual([
+			['ホーム', 'https://tools.codelife.cafe/'],
+			['シーザー暗号変換・解読ツール', 'https://tools.codelife.cafe/cipher/'],
+			['モールス信号変換', LP_CANONICAL],
+		]);
+		await expect(
+			page.getByRole('navigation', { name: 'パンくずリスト' }),
+		).toHaveText(
+			/ホーム\s*›\s*シーザー暗号変換・解読ツール\s*›\s*モールス信号変換/,
+		);
 		const structuredFaq = graphs.find((node) => node['@type'] === 'FAQPage');
 		expect(structuredFaq.mainEntity).toHaveLength(6);
 		for (const question of structuredFaq.mainEntity) {

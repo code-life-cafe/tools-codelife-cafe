@@ -43,8 +43,11 @@ export function MorsePlayer({ code }: MorsePlayerProps) {
 	const [message, setMessage] = useState('');
 	const contextRef = useRef<AudioContext | null>(null);
 	const oscillatorRef = useRef<OscillatorNode | null>(null);
+	// 再生の世代。開始の待ち（resume）の間に止められた・押し直された再生を、音を出す前に捨てる。
+	const generationRef = useRef(0);
 
 	const stop = useCallback(() => {
+		generationRef.current++;
 		const oscillator = oscillatorRef.current;
 		oscillatorRef.current = null;
 		if (oscillator) {
@@ -86,10 +89,15 @@ export function MorsePlayer({ code }: MorsePlayerProps) {
 		const timeline = buildMorseTimeline(code, wpm);
 		if (timeline.tones.length === 0) return;
 
+		// 前の再生（開始待ちを含む）を止めてから始める。発振器は常に1つだけにする。
+		stop();
+		const generation = generationRef.current;
 		try {
 			contextRef.current ??= new AudioContextClass();
 			const context = contextRef.current;
 			if (context.state === 'suspended') await context.resume();
+			// 待っている間に停止・押し直し・符号や速さの変更があれば、この再生は始めない。
+			if (generation !== generationRef.current) return;
 
 			const oscillator = context.createOscillator();
 			const gain = context.createGain();
@@ -126,6 +134,7 @@ export function MorsePlayer({ code }: MorsePlayerProps) {
 			);
 		} catch (error) {
 			console.error(error);
+			if (generation !== generationRef.current) return;
 			stop();
 			setMessage('音を再生できませんでした。');
 		}
