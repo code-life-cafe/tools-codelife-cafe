@@ -447,7 +447,7 @@ test.describe('Cipher Tool', () => {
 			await expect(kanaMap(page).locator('li')).toHaveCount(46);
 		});
 
-		test('ROT13 は英字だけの対応表、文字列反転とモールスには対応表を出さない', async ({
+		test('ROT13 は英字だけの対応表、文字列反転には対応表を出さない（モールスは符号の対応表）', async ({
 			page,
 		}) => {
 			await page.getByRole('tab', { name: 'ROT13' }).click();
@@ -456,8 +456,11 @@ test.describe('Cipher Tool', () => {
 
 			await page.getByRole('tab', { name: '文字列反転' }).click();
 			await expect(page.getByTestId('cipher-mapping')).toHaveCount(0);
+			// #856: モールス信号は符号の対応表を出す（欧文は英字26・数字10・記号18）
 			await page.getByRole('tab', { name: 'モールス信号' }).click();
-			await expect(page.getByTestId('cipher-mapping')).toHaveCount(0);
+			await expect(latinMap(page).locator('li')).toHaveCount(26);
+			await expect(pair(latinMap(page), 'A')).toHaveText('A→は.-');
+			await expect(kanaMap(page)).toHaveCount(0);
 		});
 
 		test('五十音座標: かなを2桁の数字にし、数字からかなに戻す', async ({

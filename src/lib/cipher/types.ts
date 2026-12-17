@@ -24,11 +24,16 @@ export type CipherResult = {
 	outputLength: number;
 };
 
+/** モールス符号の種類。intl は欧文（国際モールス符号）、wabun は和文 */
+export type MorseMode = 'intl' | 'wabun';
+
 export type MorseEncodeResult = CipherResult & {
 	/** 変換できず除外した文字（重複を除き、出現順） */
 	unsupportedChars: string[];
 	/** 変換できず除外した文字の総数（重複を含む） */
 	unsupportedCount: number;
+	/** 和文で、小書きのかな（ャ・ッ など）を大きいかなとして符号化したか */
+	smallKanaConverted: boolean;
 };
 
 export type MorseDecodeResult = CipherResult & {

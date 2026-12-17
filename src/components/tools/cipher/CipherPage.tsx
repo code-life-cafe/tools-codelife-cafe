@@ -20,8 +20,10 @@ import {
 	type MappingGroup,
 	type MorseDecodeResult,
 	type MorseEncodeResult,
+	type MorseMode,
 	morseDecode,
 	morseEncode,
+	morseMapping,
 	type NumberCharset,
 	numberDecode,
 	numberEncode,
@@ -36,6 +38,7 @@ import { BruteForcePanel } from './BruteForcePanel';
 import { DirectionToggle } from './DirectionToggle';
 import { InputPanel } from './InputPanel';
 import { MappingTable } from './MappingTable';
+import { MorsePlayer } from './MorsePlayer';
 import { OutputPanel } from './OutputPanel';
 import { SegmentedToggle } from './SegmentedToggle';
 import { ShiftSlider } from './ShiftSlider';
@@ -49,13 +52,29 @@ function summarize(items: string[]): string {
 }
 
 function describeMorseEncodeNotice(r: MorseEncodeResult): string {
-	if (r.unsupportedCount === 0) return '';
-	return `一部の文字は変換されません（${r.unsupportedCount}件を除外）: ${summarize(r.unsupportedChars)}。結果は入力の一部を欠いた不完全なものです。`;
+	const parts: string[] = [];
+	if (r.unsupportedCount > 0) {
+		parts.push(
+			`一部の文字は変換されません（${r.unsupportedCount}件を除外）: ${summarize(r.unsupportedChars)}。結果は入力の一部を欠いた不完全なものです。`,
+		);
+	}
+	if (r.smallKanaConverted) {
+		parts.push(
+			'小書きのかな（ャ・ッ など）は大きいかなとして符号化しました。符号から戻すと大きいかなになります。',
+		);
+	}
+	return parts.join(' ');
 }
 
-function describeMorseDecodeNotice(r: MorseDecodeResult): string {
+function describeMorseDecodeNotice(
+	r: MorseDecodeResult,
+	mode: MorseMode,
+): string {
 	if (r.unknownCount === 0) return '';
-	return `未定義の符号が${r.unknownCount}件あり「?」に置き換えました: ${summarize(r.unknownCodes)}。出力の「?」には、正規の疑問符（..--..）と未定義の符号が混在している場合があります。`;
+	const base = `未定義の符号が${r.unknownCount}件あり「?」に置き換えました: ${summarize(r.unknownCodes)}。`;
+	return mode === 'wabun'
+		? `${base}欧文（英数字）の符号を戻す場合は、「符号の種類」を欧文に切り替えてください。`
+		: `${base}出力の「?」には、正規の疑問符（..--..）と未定義の符号が混在している場合があります。`;
 }
 
 function describeCodeEncodeNotice(r: CodeEncodeResult): string {
@@ -83,14 +102,40 @@ const CODE_DIRECTION_OPTIONS = [
 	{ value: 'decode', label: '数字 → 文字' },
 ] as const;
 
+const MORSE_MODE_OPTIONS = [
+	{ value: 'intl', label: '欧文（英数字）' },
+	{ value: 'wabun', label: '和文（かな）' },
+] as const;
+
+const MORSE_DIRECTION_OPTIONS = [
+	{ value: 'encode', label: 'エンコード（符号化）' },
+	{ value: 'decode', label: 'デコード（文字に戻す）' },
+] as const;
+
+const MORSE_PLACEHOLDERS: Record<MorseMode, string> = {
+	intl: '「SOS」や「Hello」を入力...（復号する場合は「... --- ...」）',
+	wabun:
+		'「こんにちは」や「コンニチハ」を入力...（復号する場合は「---- .-.-. -.-. ..-. -...」）',
+};
+
 const NUMBER_CHARSET_OPTIONS = [
 	{ value: 'kana', label: 'かな（あ=1〜ん=46）' },
 	{ value: 'latin', label: '英字（A=1〜Z=26）' },
 ] as const;
 
-export function CipherPage() {
+interface CipherPageProps {
+	/** 最初に開く方式（用途別ページ用。既定はシーザー暗号） */
+	initialTab?: CipherAlgorithm;
+	/** モールス信号の符号の種類の初期値（用途別ページ用。既定は欧文） */
+	initialMorseMode?: MorseMode;
+}
+
+export function CipherPage({
+	initialTab = 'caesar',
+	initialMorseMode = 'intl',
+}: CipherPageProps = {}) {
 	const { trackRunDebounced } = useToolAnalytics('cipher');
-	const [activeTab, setActiveTab] = useState<CipherAlgorithm>('caesar');
+	const [activeTab, setActiveTab] = useState<CipherAlgorithm>(initialTab);
 	const [input, setInput] = useState('');
 
 	// Caesar specific state
@@ -101,6 +146,7 @@ export function CipherPage() {
 	// Morse specific state
 	const [morseDirection, setMorseDirection] =
 		useState<CipherDirection>('encode');
+	const [morseMode, setMorseMode] = useState<MorseMode>(initialMorseMode);
 
 	// 五十音座標・文字↔数字の状態
 	const [kanaGridDirection, setKanaGridDirection] =
@@ -116,6 +162,7 @@ export function CipherPage() {
 		setCaesarShift(3);
 		setCaesarDirection('encode');
 		setMorseDirection('encode');
+		setMorseMode(initialMorseMode);
 		setKanaGridDirection('encode');
 		setNumberDirection('encode');
 		setNumberCharset('kana');
@@ -148,14 +195,17 @@ export function CipherPage() {
 					return { output: reverseString(input).output, notice: '' };
 				case 'morse': {
 					if (morseDirection === 'encode') {
-						const r = morseEncode(input);
+						const r = morseEncode(input, morseMode);
 						return {
 							output: r.output,
 							notice: describeMorseEncodeNotice(r),
 						};
 					}
-					const r = morseDecode(input);
-					return { output: r.output, notice: describeMorseDecodeNotice(r) };
+					const r = morseDecode(input, morseMode);
+					return {
+						output: r.output,
+						notice: describeMorseDecodeNotice(r, morseMode),
+					};
 				}
 				case 'kana-grid': {
 					if (kanaGridDirection === 'encode') {
@@ -186,6 +236,7 @@ export function CipherPage() {
 		effectiveShift,
 		caesarDirection,
 		morseDirection,
+		morseMode,
 		kanaGridDirection,
 		numberDirection,
 		numberCharset,
@@ -210,6 +261,14 @@ export function CipherPage() {
 						'英字を13文字ずらしたときの対応です。もう一度変換すると元に戻ります。',
 					groups: rot13Mapping(),
 				};
+			case 'morse':
+				return {
+					caption:
+						morseMode === 'wabun'
+							? '和文モールス符号です。「.」が短点（トン）、「-」が長点（ツー）です。濁点・半濁点は、かなの符号の後ろに続けます（ガ → .-.. ..）。同じ符号でも欧文では別の文字になります。'
+							: '欧文（国際）モールス符号です。「.」が短点（トン）、「-」が長点（ツー）です。同じ符号でも和文では別の文字になります。',
+					groups: morseMapping(morseMode),
+				};
 			case 'kana-grid':
 				return {
 					caption:
@@ -227,7 +286,7 @@ export function CipherPage() {
 			default:
 				return null;
 		}
-	}, [activeTab, effectiveShift, caesarDirection, numberCharset]);
+	}, [activeTab, effectiveShift, caesarDirection, numberCharset, morseMode]);
 
 	useEffect(() => {
 		if (input.trim() && output && output !== 'エラーが発生しました') {
@@ -246,7 +305,7 @@ export function CipherPage() {
 				無料・登録不要です。入力した文字は送信せず、ブラウザ内だけで処理します。
 			</p>
 			<Tabs
-				defaultValue="caesar"
+				defaultValue={initialTab}
 				value={activeTab}
 				onValueChange={handleTabChange}
 				className="w-full"
@@ -315,27 +374,25 @@ export function CipherPage() {
 						</div>
 					)}
 
-					{/* We'll also need a direction toggle for Morse */}
 					{activeTab === 'morse' && (
-						<div className="my-4">
-							<div className="flex bg-muted p-1 rounded-md w-fit">
-								<button
-									type="button"
-									aria-pressed={morseDirection === 'encode'}
-									className={`px-4 py-1.5 rounded-sm text-sm font-medium transition-colors ${morseDirection === 'encode' ? 'bg-background shadow-sm' : 'hover:bg-muted-foreground/10'}`}
-									onClick={() => setMorseDirection('encode')}
-								>
-									エンコード（符号化）
-								</button>
-								<button
-									type="button"
-									aria-pressed={morseDirection === 'decode'}
-									className={`px-4 py-1.5 rounded-sm text-sm font-medium transition-colors ${morseDirection === 'decode' ? 'bg-background shadow-sm' : 'hover:bg-muted-foreground/10'}`}
-									onClick={() => setMorseDirection('decode')}
-								>
-									デコード（文字に戻す）
-								</button>
-							</div>
+						<div className="my-4 flex flex-col gap-3">
+							<SegmentedToggle
+								label="符号の種類"
+								value={morseMode}
+								options={MORSE_MODE_OPTIONS}
+								onChange={setMorseMode}
+							/>
+							<SegmentedToggle
+								label="変換の向き"
+								value={morseDirection}
+								options={MORSE_DIRECTION_OPTIONS}
+								onChange={setMorseDirection}
+							/>
+							<p className="text-sm text-muted-foreground">
+								{morseMode === 'wabun'
+									? '和文はカタカナ・ひらがなを符号にします（ひらがなはカタカナと同じ符号）。濁点・半濁点は文字の後ろに別の符号として付き、小書きのかな（ャ・ッ など）は大きいかなとして符号化します。同じ符号でも欧文と和文では別の文字になります（「.-」は欧文で A、和文で イ）。'
+									: '欧文は英字・数字・記号を符号にします。日本語を符号にするときは「和文（かな）」を選んでください。同じ符号でも欧文と和文では別の文字になります（「.-」は欧文で A、和文で イ）。'}
+							</p>
 						</div>
 					)}
 
@@ -373,6 +430,11 @@ export function CipherPage() {
 					<div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
 						<InputPanel
 							algorithm={activeTab}
+							placeholder={
+								activeTab === 'morse'
+									? MORSE_PLACEHOLDERS[morseMode]
+									: undefined
+							}
 							value={input}
 							onChange={setInput}
 							onClear={() => setInput('')}
@@ -388,6 +450,14 @@ export function CipherPage() {
 						>
 							{notice}
 						</p>
+					)}
+
+					{activeTab === 'morse' && (
+						<div className="mt-4">
+							<MorsePlayer
+								code={morseDirection === 'encode' ? output : input}
+							/>
+						</div>
 					)}
 
 					{activeTab === 'caesar' && (

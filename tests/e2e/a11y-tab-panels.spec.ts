@@ -19,6 +19,7 @@ type Case = {
 const CASES: Case[] = [
 	{ path: '/cipher/' },
 	{ path: '/cipher/caesar-hiragana/' },
+	{ path: '/cipher/morse/' },
 	{ path: '/dummy-data/' },
 	{ path: '/ogp/' },
 	{ path: '/qr-reader/' },
