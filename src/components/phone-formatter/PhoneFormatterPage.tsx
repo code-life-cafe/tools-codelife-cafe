@@ -3,9 +3,12 @@
  * 全状態管理・モード切り替え
  */
 import { Info } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { phoneFormatterMcpTool } from '@/lib/phone-formatter/phone-formatter.mcp';
 import type { BulkResult, ParseResult } from '@/lib/phone-formatter/types';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
 import BulkInput from './BulkInput';
 import ExportButtons from './ExportButtons';
 import ModeToggle from './ModeToggle';
@@ -15,9 +18,15 @@ import SingleInput from './SingleInput';
 
 const DEFAULT_VISIBLE_COLUMNS = ['#', 'input', 'e164', 'type', 'status'];
 const STORAGE_KEY = 'phone-formatter-mode';
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(phoneFormatterMcpTool)];
 
 export default function PhoneFormatterPage() {
 	const { trackRun } = useToolAnalytics('phone-formatter');
+
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
+
 	const [mode, setMode] = useState<'single' | 'bulk'>(() => {
 		// SSR時はデフォルト値
 		if (typeof window === 'undefined') return 'single';

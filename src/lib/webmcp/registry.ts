@@ -1,3 +1,4 @@
+import { phoneFormatterMcpTool } from '../phone-formatter/phone-formatter.mcp.ts';
 import { base64McpTool } from '../tools/base64.mcp.ts';
 import { bookmarkletMcpTool } from '../tools/bookmarklet.mcp.ts';
 import {
@@ -23,6 +24,7 @@ import { kanaConverterMcpTool } from '../tools/kana-converter.mcp.ts';
 import { logTimeAnalyzerMcpTool } from '../tools/log-time-analyzer.mcp.ts';
 import { maskingMcpTool } from '../tools/masking.mcp.ts';
 import { mermaidMcpTool, mermaidRenderMcpTool } from '../tools/mermaid.mcp.ts';
+import { mojibakeMcpTool } from '../tools/mojibake.mcp.ts';
 import { qrEncryptMcpTool } from '../tools/qr-encrypt.mcp.ts';
 import {
 	shuffleLinesMcpTool,
@@ -41,6 +43,7 @@ import {
 import { xmlFormatterMcpTool } from '../tools/xml-formatter.mcp.ts';
 import { yamlJsonTomlMcpTool } from '../tools/yaml-json-toml.mcp.ts';
 import { zenkakuHankakuMcpTool } from '../tools/zenkaku-hankaku.mcp.ts';
+import { zipcodeMcpTool } from '../tools/zipcode.mcp.ts';
 import type { McpToolDefinition } from './define-tool.ts';
 
 /**
@@ -91,4 +94,7 @@ export const mcpToolDefinitions: readonly McpToolDefinition<any, unknown>[] = [
 	splitIntoGroupsMcpTool,
 	bookmarkletMcpTool,
 	dummyDataMcpTool,
+	mojibakeMcpTool,
+	zipcodeMcpTool,
+	phoneFormatterMcpTool,
 ];

@@ -169,7 +169,9 @@ export function beautifyJs(
 		chunks.push(chunk);
 		// 空行は最後に取り除くので数えない
 		if (chunk.trim() !== '') length += chunk.length + 1;
-		if (length > maxLength) throw new BeautifyTooLargeError();
+		// 引用符の中の空行や行末の空白も最後に取り除かれるが、ここでは数えている。
+		// 多く数える分は入力の長さ以下なので、その分の余裕を見て途中で打ち切る
+		if (length > maxLength + code.length) throw new BeautifyTooLargeError();
 		current = INDENT_UNIT.repeat(Math.max(nextDepth, 0));
 		last = '\n';
 	};
@@ -220,14 +222,16 @@ export function beautifyJs(
 		append(ch);
 	}
 	chunks.push(current);
-	if (length + current.length > maxLength) throw new BeautifyTooLargeError();
 
-	return chunks
+	// 途中の数え方は空行などを多めに数えるので、最後は実際の長さで判定する
+	const result = chunks
 		.join('\n')
 		.split('\n')
 		.map(trimEndSpaces)
 		.filter((line) => line.trim().length > 0)
 		.join('\n');
+	if (result.length > maxLength) throw new BeautifyTooLargeError();
+	return result;
 }
 
 /**
