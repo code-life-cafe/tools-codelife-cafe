@@ -7,6 +7,7 @@ import { Check, Clipboard, Download, Settings2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { copyText } from '@/lib/clipboard';
+import { downloadBlob } from '@/lib/download';
 import { generateCsvOutput } from '@/lib/phone-formatter/bulk';
 import type { ParseResult } from '@/lib/phone-formatter/types';
 
@@ -67,15 +68,7 @@ export default function ExportButtons({
 		const exportResults = getExportResults();
 		const csv = generateCsvOutput(exportResults, exportColumns);
 		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = 'phone-numbers.csv';
-		a.dataset.astroReload = 'true'; // Astroルーター誤認防止
-		document.body.appendChild(a);
-		a.click();
-		document.body.removeChild(a);
-		URL.revokeObjectURL(url);
+		downloadBlob(blob, 'phone-numbers.csv');
 		setCopiedCSV(true);
 		setTimeout(() => setCopiedCSV(false), 2000);
 	};

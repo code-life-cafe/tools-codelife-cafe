@@ -8,6 +8,7 @@ import type {
 	WorkerRequest,
 	WorkerResultMessage,
 } from '@/workers/qr-reader.worker';
+import { downloadBlob } from '../download.ts';
 
 // --- 型定義 ---
 
@@ -366,14 +367,7 @@ function formatTimestampForFileName(date: Date): string {
 export function downloadCsv(blob: Blob, fileName?: string): void {
 	const name =
 		fileName ?? `qr-scan-results_${formatTimestampForFileName(new Date())}.csv`;
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = url;
-	a.download = name;
-	document.body.appendChild(a);
-	a.click();
-	document.body.removeChild(a);
-	URL.revokeObjectURL(url);
+	downloadBlob(blob, name);
 }
 
 // --- カメラ連続フレームの重複検出（tool_run 計測の単位を「1回の有効読み取り」に固定する） ---

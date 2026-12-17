@@ -1,6 +1,7 @@
 // QRコード生成ロジック
 
 import QRCode from 'qrcode';
+import { downloadBlob } from '../download.ts';
 
 export type ErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
 export type QRSize = 200 | 400 | 600;
@@ -89,7 +90,5 @@ export function downloadDataUrl(dataUrl: string, filename: string): void {
 
 export function downloadSvg(svgString: string, filename: string): void {
 	const blob = new Blob([svgString], { type: 'image/svg+xml' });
-	const url = URL.createObjectURL(blob);
-	downloadDataUrl(url, filename);
-	URL.revokeObjectURL(url);
+	downloadBlob(blob, filename);
 }
