@@ -2,6 +2,7 @@ import { defineMcpTool } from '../webmcp/define-tool.ts';
 import {
 	describeLocalTool,
 	limitOutput,
+	MCP_MAX_OUTPUT_BYTES,
 	MCP_MAX_TEXT_LENGTH,
 } from '../webmcp/text-tool.ts';
 import {
@@ -89,7 +90,11 @@ export const bookmarkletMcpTool = defineMcpTool<
 						iife: input.iife,
 						minify: input.minify,
 					})
-				: decodeBookmarklet(input.code, { beautify: true });
+				: decodeBookmarklet(input.code, {
+						beautify: true,
+						// `{` の連続で整形結果が入力の2乗に膨らむため、作りきる前に止める
+						maxBeautifiedLength: MCP_MAX_OUTPUT_BYTES,
+					});
 		if (!result.ok) throw new Error(result.error);
 		return limitOutput({ direction, output: result.output });
 	},

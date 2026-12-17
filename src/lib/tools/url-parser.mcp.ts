@@ -1,5 +1,9 @@
 import { defineMcpTool } from '../webmcp/define-tool.ts';
-import { describeLocalTool, limitOutput } from '../webmcp/text-tool.ts';
+import {
+	describeLocalTool,
+	limitOutput,
+	shortenError,
+} from '../webmcp/text-tool.ts';
 import { MAX_URL_LENGTH, parseUrl } from './url-parser.ts';
 
 interface UrlParserInput {
@@ -64,7 +68,8 @@ export const urlParserMcpTool = defineMcpTool<UrlParserInput, UrlParserOutput>({
 	annotations: { readOnlyHint: true, untrustedContentHint: true },
 	handler(input) {
 		const result = parseUrl(input.url);
-		if (!result.ok) throw new Error(result.error);
+		// 対象外のスキームではエラー文にスキーム（入力のほぼ全体になりうる）が入る
+		if (!result.ok) throw new Error(shortenError(result.error));
 		const { value } = result;
 		return limitOutput({
 			protocol: value.protocol,

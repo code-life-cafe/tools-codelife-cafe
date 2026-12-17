@@ -8,6 +8,8 @@ export interface EncodeOptions {
 
 export interface DecodeOptions {
 	beautify: boolean;
+	/** 整形結果の文字数の上限。超えると失敗を返す（省略時は上限なし）。 */
+	maxBeautifiedLength?: number;
 }
 
 export type EncodeResult =
@@ -57,9 +59,19 @@ export function buildExternalScriptSnippet(url: string): string {
  */
 export function minifyJs(code: string): string {
 	let out = '';
+	// 末尾の空白1つは書き込まずに保留する。改行の直前なら捨て、それ以外は次の文字の前に書く。
+	// （出力全体を毎回走査すると、入力の長さの2乗の時間がかかる）
+	let pendingSpace = false;
+	let endsWithLineBreak = false;
 	let quote: "'" | '"' | '`' | null = null;
 	let inLineComment = false;
 	let inBlockComment = false;
+
+	const append = (text: string) => {
+		out += pendingSpace ? ` ${text}` : text;
+		pendingSpace = false;
+		endsWithLineBreak = false;
+	};
 
 	for (let i = 0; i < code.length; i++) {
 		const ch = code[i];
@@ -67,7 +79,9 @@ export function minifyJs(code: string): string {
 
 		// コメント中の改行もASIに影響する。文字列内は後続のquote分岐で保持する。
 		if (!quote && /[\r\n\u2028\u2029]/.test(ch)) {
-			out = out.replace(/ $/, '') + ch;
+			pendingSpace = false;
+			out += ch;
+			endsWithLineBreak = true;
 			inLineComment = false;
 			continue;
 		}
@@ -80,19 +94,19 @@ export function minifyJs(code: string): string {
 			continue;
 		}
 		if (quote) {
-			out += ch;
 			if (ch === '\\' && next !== undefined) {
-				out += next;
+				append(ch + next);
 				i++;
 				continue;
 			}
+			append(ch);
 			if (ch === quote) quote = null;
 			continue;
 		}
 
 		if (ch === "'" || ch === '"' || ch === '`') {
 			quote = ch;
-			out += ch;
+			append(ch);
 			continue;
 		}
 		if (ch === '/' && next === '/') {
@@ -102,33 +116,62 @@ export function minifyJs(code: string): string {
 		}
 		if (ch === '/' && next === '*') {
 			// コメントを空白として扱い、前後のトークンの結合を防ぐ。
-			if (!/\s$/.test(out)) out += ' ';
+			if (!endsWithLineBreak) pendingSpace = true;
 			inBlockComment = true;
 			i++;
 			continue;
 		}
 		if (/\s/.test(ch)) {
-			if (!/\s$/.test(out)) out += ' ';
+			if (!endsWithLineBreak) pendingSpace = true;
 			continue;
 		}
-		out += ch;
+		append(ch);
 	}
 
 	return out.trim();
 }
 
+/** 整形結果が `maxLength` を超えたときに `beautifyJs` が投げる。 */
+export class BeautifyTooLargeError extends Error {}
+
+function trimEndSpaces(text: string): string {
+	let end = text.length;
+	while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t')) end--;
+	return end === text.length ? text : text.slice(0, end);
+}
+
 /**
  * 簡易整形: 文字列外の `;`・`{`・`}` の後（`}` は前後）に改行を挿入し、
  * `{` の深さに応じてインデントする。複雑な構文（forの`;`区切り等）では不十分な場合がある。
+ *
+ * `{` が連続する入力では字下げが積み重なり、結果が入力の長さの2乗になる。
+ * `maxLength` を渡すと、途中の長さがそれを超えた時点で `BeautifyTooLargeError` を投げる。
  */
-export function beautifyJs(code: string): string {
-	let out = '';
+export function beautifyJs(
+	code: string,
+	maxLength = Number.POSITIVE_INFINITY,
+): string {
+	// 改行で区切った断片ごとに持つ（出力全体を毎回走査すると2乗以上の時間がかかる）
+	const chunks: string[] = [];
+	let current = '';
+	// 出力の最後の1文字（先頭では空）。current を毎回読むと長い1行で2乗時間になる
+	let last = '';
+	let length = 0;
 	let depth = 0;
 	let quote: "'" | '"' | '`' | null = null;
 
+	const append = (text: string) => {
+		current += text;
+		last = text[text.length - 1];
+	};
 	const breakLine = (nextDepth: number) => {
-		out = out.replace(/[ \t]+$/, '');
-		out += `\n${INDENT_UNIT.repeat(Math.max(nextDepth, 0))}`;
+		const chunk = trimEndSpaces(current);
+		chunks.push(chunk);
+		// 空行は最後に取り除くので数えない
+		if (chunk.trim() !== '') length += chunk.length + 1;
+		if (length > maxLength) throw new BeautifyTooLargeError();
+		current = INDENT_UNIT.repeat(Math.max(nextDepth, 0));
+		last = '\n';
 	};
 
 	for (let i = 0; i < code.length; i++) {
@@ -136,22 +179,22 @@ export function beautifyJs(code: string): string {
 		const next = code[i + 1];
 
 		if (quote) {
-			out += ch;
 			if (ch === '\\' && next !== undefined) {
-				out += next;
+				append(ch + next);
 				i++;
 				continue;
 			}
+			append(ch);
 			if (ch === quote) quote = null;
 			continue;
 		}
 		if (ch === "'" || ch === '"' || ch === '`') {
 			quote = ch;
-			out += ch;
+			append(ch);
 			continue;
 		}
 		if (ch === '{') {
-			out += ch;
+			append(ch);
 			depth++;
 			breakLine(depth);
 			continue;
@@ -159,26 +202,30 @@ export function beautifyJs(code: string): string {
 		if (ch === '}') {
 			depth = Math.max(depth - 1, 0);
 			breakLine(depth);
-			out += ch;
+			append(ch);
 			breakLine(depth);
 			continue;
 		}
 		if (ch === ';') {
-			out += ch;
+			append(ch);
 			breakLine(depth);
 			continue;
 		}
 		if (/\s/.test(ch)) {
-			if (out.length === 0 || /[\n ]$/.test(out)) continue;
-			out += ' ';
+			// 出力の先頭、改行・字下げの直後、空白の直後には空白を足さない
+			if (last === '' || last === '\n' || last === ' ') continue;
+			append(' ');
 			continue;
 		}
-		out += ch;
+		append(ch);
 	}
+	chunks.push(current);
+	if (length + current.length > maxLength) throw new BeautifyTooLargeError();
 
-	return out
+	return chunks
+		.join('\n')
 		.split('\n')
-		.map((line) => line.replace(/[ \t]+$/, ''))
+		.map(trimEndSpaces)
 		.filter((line) => line.trim().length > 0)
 		.join('\n');
 }
@@ -250,6 +297,18 @@ export function decodeBookmarklet(
 		};
 	}
 
-	const output = options.beautify ? beautifyJs(decoded) : decoded;
-	return { ok: true, output };
+	if (!options.beautify) return { ok: true, output: decoded };
+	try {
+		return {
+			ok: true,
+			output: beautifyJs(decoded, options.maxBeautifiedLength),
+		};
+	} catch (error) {
+		if (!(error instanceof BeautifyTooLargeError)) throw error;
+		return {
+			ok: false,
+			error:
+				'整形後のコードが大きすぎます。波括弧の入れ子が深すぎないか確認してください。',
+		};
+	}
 }

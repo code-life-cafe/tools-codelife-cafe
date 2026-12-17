@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bookmarkletMcpTool } from '../../src/lib/tools/bookmarklet.mcp.ts';
 import {
+	beautifyJs,
 	decodeBookmarklet,
 	encodeBookmarklet,
 } from '../../src/lib/tools/bookmarklet.ts';
@@ -489,4 +490,56 @@ test('ブックマークレット: エンコードで結果が1MiBを超える�
 	);
 	// 日本語だけなら9文字ずつで、入力上限いっぱいでも約0.9MBに収まる
 	await ok(bookmarklet, { code: 'あ'.repeat(MCP_MAX_TEXT_LENGTH - 20) });
+});
+
+test('ブックマークレット: 波括弧が連続するデコードは、整形結果を作りきらずに短時間でエラーにする', async () => {
+	// 整形結果は「{ の数」の2乗の長さになる。上限内に収まる数は返し、超える数はエラーにする
+	const small = await ok(bookmarklet, {
+		code: `javascript:${'{'.repeat(500)}`,
+	});
+	assert.equal(small.output, beautifyJs('{'.repeat(500)));
+
+	const started = performance.now();
+	assert.match(
+		await fails(bookmarklet, {
+			code: `javascript:${'{'.repeat(MCP_MAX_TEXT_LENGTH - 11)}`,
+		}),
+		/大きすぎます/,
+	);
+	assert.match(
+		await fails(bookmarklet, { code: `javascript:${'{'.repeat(2000)}` }),
+		/大きすぎます/,
+	);
+	// 修正前は { 600個で30秒以上かかった
+	assert.ok(performance.now() - started < 5000);
+});
+
+test('ブックマークレット: 上限付近の入力でも、圧縮と整形が入力の長さに比例した時間で終わる', async () => {
+	const started = performance.now();
+	const spaced = 'a '.repeat(MCP_MAX_TEXT_LENGTH / 2 - 10);
+	const minified = await ok(bookmarklet, {
+		code: spaced,
+		iife: false,
+		minify: true,
+		direction: 'encode',
+	});
+	assert.equal(
+		minified.output,
+		`javascript:${encodeURIComponent(spaced.trim())}`,
+	);
+	const statements = 'a;}'.repeat(30_000);
+	const decoded = await ok(bookmarklet, {
+		code: `javascript:${statements}`,
+		direction: 'decode',
+	});
+	assert.equal(decoded.output, 'a;\n}'.repeat(30_000).replace(/}a/g, '}\na'));
+	assert.ok(performance.now() - started < 5000);
+});
+
+test('URL解析: 長いスキームのエラー文を300文字に切り詰める', async () => {
+	const message = await fails(urlParser, {
+		url: `${'a'.repeat(MAX_URL_LENGTH - 10)}:x`,
+	});
+	assert.match(message, /^a+…$/);
+	assert.equal(Array.from(message).length, 301);
 });

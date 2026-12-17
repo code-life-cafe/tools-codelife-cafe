@@ -358,6 +358,8 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 			(await execute(page, 'convert_color', { color: CANARY })).isError,
 		).toBe(true);
 		expect(await snapshot(page)).toEqual(before);
+		// ページを移ると送信の記録が消えるので、移る前に確かめる
+		await expectNoLeak(page);
 
 		await openWithTools(page, createToolPage, 'url-parser', ['parse_url']);
 		const beforeUrl = await snapshot(page);
