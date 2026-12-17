@@ -128,6 +128,22 @@ test.describe('文字化け解読', () => {
 		await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
 	});
 
+	test('「・」の箇所だけが欠けた文字化けは、読める部分を戻して理由を表示する', async ({
+		page,
+	}) => {
+		// 「リスト」を Windows が Shift_JIS として読んだ表示（末尾の1バイトが「・」）。
+		await page.getByLabel('文字化けしたテキスト').fill('繝ｪ繧ｹ繝・');
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'リス�',
+		);
+		await expect(
+			page.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('1か所は復元できません');
+		await expect(page.locator('[data-reason="has-middle-dot"]')).toContainText(
+			'入力の「・」の箇所は復元できません（候補では「�」で示します）。',
+		);
+	});
+
 	test('文字化けしていない文・英数字だけの入力では候補を出さず、理由を表示する', async ({
 		page,
 	}) => {
