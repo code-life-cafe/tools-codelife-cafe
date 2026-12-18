@@ -253,6 +253,86 @@ test.describe('画像アップスケール', () => {
 		}
 	}
 
+	test('選び直し・再実行・設定変更・「別の画像」で前の画像URLを解放する（#880 候補3）', async ({
+		page,
+		createToolPage,
+	}) => {
+		test.slow();
+		// 画像（type が image/*）から作った Object URL のうち、未解放のものを数える。
+		await page.addInitScript(() => {
+			const live = new Set<string>();
+			(window as unknown as { __liveImageUrls: Set<string> }).__liveImageUrls =
+				live;
+			const create = URL.createObjectURL.bind(URL);
+			const revoke = URL.revokeObjectURL.bind(URL);
+			URL.createObjectURL = (obj: Blob | MediaSource) => {
+				const url = create(obj);
+				if (obj instanceof Blob && obj.type.startsWith('image/')) live.add(url);
+				return url;
+			};
+			URL.revokeObjectURL = (url: string) => {
+				live.delete(url);
+				revoke(url);
+			};
+		});
+		// 初期化スクリプトを効かせるため開き直す（goto はハイドレーション完了まで待つ）
+		await createToolPage('upscale').goto();
+		const liveUrls = () =>
+			page.evaluate(() =>
+				Array.from(
+					(window as unknown as { __liveImageUrls: Set<string> })
+						.__liveImageUrls,
+				),
+			);
+		const shownSrc = () =>
+			page.evaluate(
+				() =>
+					(
+						document.querySelector(
+							'[data-testid="upscale-preview-frame"] img',
+						) as HTMLImageElement | null
+					)?.src ?? null,
+			);
+		const otherImage = page.getByRole('button', { name: '別の画像' });
+
+		// 1枚目を選んで「別の画像」→ 解放される
+		await uploadGeneratedImage(page, 16, 16);
+		await expect(otherImage).toBeEnabled();
+		expect(await liveUrls()).toHaveLength(1);
+		await otherImage.click();
+		await expect.poll(liveUrls).toEqual([]);
+
+		// 解像度超過で捨てた画像もその場で解放される
+		await uploadGeneratedImage(page, 2001, 100);
+		await expect(page.getByRole('alert')).toContainText('2000px');
+		await expect.poll(liveUrls).toEqual([]);
+
+		// 選び直した画像だけが残り、表示中の URL と一致する
+		await uploadGeneratedImage(page, 16, 16);
+		await expect(otherImage).toBeEnabled();
+		await expect.poll(liveUrls).toHaveLength(1);
+		expect(await liveUrls()).toEqual([await shownSrc()]);
+
+		// 再実行すると前回の結果が解放され、元画像と最新結果の2つだけが残る
+		const download = page.getByTestId('upscale-download');
+		for (let i = 0; i < 2; i++) {
+			await page.getByTestId('upscale-run').click();
+			await expect(download).toBeEnabled({ timeout: RESULT_TIMEOUT });
+			await expect.poll(liveUrls).toHaveLength(2);
+		}
+		expect(await liveUrls()).toContain(await shownSrc());
+
+		// 設定を変えて結果を捨てると、結果の URL が解放される
+		await page.getByRole('button', { name: '2倍', exact: true }).click();
+		await expect(download).toBeDisabled();
+		await expect.poll(liveUrls).toHaveLength(1);
+		expect(await liveUrls()).toEqual([await shownSrc()]);
+
+		// 「別の画像」で全て解放される
+		await otherImage.click();
+		await expect.poll(liveUrls).toEqual([]);
+	});
+
 	test('解像度上限超過は日本語エラー', async ({ page }) => {
 		await uploadGeneratedImage(page, 2001, 100);
 		await expect(page.getByRole('alert')).toContainText('2000px');
