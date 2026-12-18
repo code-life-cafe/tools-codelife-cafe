@@ -6,7 +6,7 @@ import {
 	Sparkles,
 	TriangleAlert,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { downloadBlob } from '@/lib/download';
+import { useObjectUrl } from '@/lib/hooks/useObjectUrl';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
 	buildUpscaledFilename,
@@ -44,11 +45,12 @@ export function UpscalePage() {
 	const { trackRun } = useToolAnalytics('upscale');
 
 	const [sourceFile, setSourceFile] = useState<File | null>(null);
-	const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+	// 差し替え・クリア・アンマウントで前の URL を解放する（#880 候補3）
+	const [sourceUrl, setSourceUrl] = useObjectUrl();
 	const [sourceDims, setSourceDims] = useState<{ w: number; h: number } | null>(
 		null,
 	);
-	const [resultUrl, setResultUrl] = useState<string | null>(null);
+	const [resultUrl, setResultUrl] = useObjectUrl();
 	const [resultBlob, setResultBlob] = useState<Blob | null>(null);
 
 	const [status, setStatus] = useState<Status>('idle');
@@ -63,19 +65,9 @@ export function UpscalePage() {
 	const [webgpu, setWebgpu] = useState<boolean | null>(null);
 	const [compare, setCompare] = useState(50);
 
-	// クリーンアップ用に object URL を保持
-	const urlsRef = useRef<string[]>([]);
-	const trackUrl = useCallback((url: string) => {
-		urlsRef.current.push(url);
-		return url;
-	}, []);
-
 	useEffect(() => {
 		isWebGPUAvailable().then(setWebgpu);
-		return () => {
-			for (const u of urlsRef.current) URL.revokeObjectURL(u);
-			terminateWorker();
-		};
+		return () => terminateWorker();
 	}, []);
 
 	const resetResult = useCallback(() => {
@@ -84,7 +76,7 @@ export function UpscalePage() {
 		setStatus('idle');
 		setProgress(null);
 		setCompare(50);
-	}, []);
+	}, [setResultUrl]);
 
 	const handleSelect = useCallback(
 		async (file: File) => {
@@ -95,17 +87,19 @@ export function UpscalePage() {
 				return;
 			}
 			// 解像度を事前チェック
-			const url = trackUrl(URL.createObjectURL(file));
+			const url = URL.createObjectURL(file);
 			const img = new Image();
 			img.src = url;
 			try {
 				await img.decode();
 			} catch {
+				URL.revokeObjectURL(url);
 				setError('画像の読み込みに失敗しました。');
 				return;
 			}
 			const res = validateResolution(img.naturalWidth, img.naturalHeight);
 			if (!res.ok) {
+				URL.revokeObjectURL(url);
 				setError(res.message);
 				return;
 			}
@@ -114,7 +108,7 @@ export function UpscalePage() {
 			setSourceUrl(url);
 			setSourceDims({ w: img.naturalWidth, h: img.naturalHeight });
 		},
-		[resetResult, trackUrl],
+		[resetResult, setSourceUrl],
 	);
 
 	const handleClear = useCallback(() => {
@@ -123,7 +117,7 @@ export function UpscalePage() {
 		setSourceDims(null);
 		setError(null);
 		resetResult();
-	}, [resetResult]);
+	}, [resetResult, setSourceUrl]);
 
 	const run = useCallback(async () => {
 		if (!sourceFile) return;
@@ -139,9 +133,8 @@ export function UpscalePage() {
 					setProgress(info);
 				},
 			);
-			const url = trackUrl(URL.createObjectURL(blob));
 			setResultBlob(blob);
-			setResultUrl(url);
+			setResultUrl(URL.createObjectURL(blob));
 			setStatus('done');
 			// アップスケール実行の分析計測
 			trackRun();
@@ -149,7 +142,7 @@ export function UpscalePage() {
 			setError(err instanceof Error ? err.message : '処理に失敗しました。');
 			setStatus('error');
 		}
-	}, [sourceFile, scale, denoise, output, quality, trackUrl, trackRun]);
+	}, [sourceFile, scale, denoise, output, quality, setResultUrl, trackRun]);
 
 	const handleDownload = useCallback(() => {
 		if (!resultBlob || !sourceFile) return;
