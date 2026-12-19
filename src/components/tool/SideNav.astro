@@ -22,8 +22,9 @@ const summaryBase =
 	'flex min-h-8 cursor-pointer list-none items-center rounded-md px-2 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden';
 ---
 
-<!-- PC幅（xl以上）だけの常設メニュー。リンクは静的な <a> で、JSなしでも使える（Issue #913） -->
-<aside id="tool-side-nav" class="hidden w-56 shrink-0 pt-8 xl:mx-4 xl:block" aria-label="ツール一覧" data-from={toolId}>
+<!-- PC幅（xl以上）だけの常設メニュー。リンクは静的な <a> で、JSなしでも使える（Issue #913）。
+     self-stretch で本文と同じ高さにし、中の sticky がスクロールに追従できるようにする -->
+<aside id="tool-side-nav" class="hidden w-56 shrink-0 self-stretch pt-8 xl:mx-4 xl:block" aria-label="ツール一覧" data-from={toolId}>
 	<div class="sticky top-24 max-h-[calc(100dvh-7rem)] space-y-6 overflow-y-auto overscroll-contain pb-6 pr-1">
 		<nav aria-labelledby="side-nav-current-heading">
 			<div class="mb-2 flex items-center justify-between pl-2">

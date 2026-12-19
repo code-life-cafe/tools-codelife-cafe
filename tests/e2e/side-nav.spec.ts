@@ -231,6 +231,62 @@ test.describe('サイドメニュー（PC幅）', () => {
 		);
 	});
 
+	test('ページを下までスクロールしても、メニューが画面内に追従する', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await page.goto('/json-formatter/');
+		const inner = sideNav(page).locator('> div');
+		const topOf = async () =>
+			Math.round((await inner.boundingBox())?.y ?? Number.NaN);
+
+		expect(
+			await page.evaluate(() => document.documentElement.scrollHeight),
+		).toBeGreaterThan(2000);
+		await page.evaluate(() => window.scrollTo(0, 1200));
+		// sticky top-24（96px）の位置に留まる
+		await expect.poll(topOf).toBe(96);
+		await expect(
+			sideNav(page).locator('a[aria-current="page"]'),
+		).toBeInViewport();
+	});
+
+	test('最近使ったツールのクリックは setId=side-nav-recent で計測する', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await page.addInitScript(() => {
+			if (localStorage.getItem('recent_tools')) return;
+			localStorage.setItem('recent_tools', JSON.stringify(['pdf-merge']));
+		});
+		await page.goto('/password-generator/');
+
+		const payloads: Array<Record<string, unknown>> = [];
+		await page.route('**/api/event', async (route) => {
+			const data = route.request().postDataJSON();
+			if (data?.event === 'related_click') payloads.push(data.props);
+			await route.fulfill({ status: 204, body: '' });
+		});
+
+		await Promise.all([
+			page.waitForRequest(
+				(req) =>
+					req.url().endsWith('/api/event') &&
+					JSON.parse(req.postData() || '{}').event === 'related_click',
+			),
+			page.locator('#side-nav-recent a[href="/pdf-merge/"]').click(),
+		]);
+		await expect(page).toHaveURL(/\/pdf-merge\/$/);
+		expect(payloads).toEqual([
+			{
+				from: 'password-generator',
+				to: 'pdf-merge',
+				setId: 'side-nav-recent',
+				position: 0,
+			},
+		]);
+	});
+
 	test('履歴がなければ「最近使ったツール」を出さない', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 900 });
 		await page.goto('/password-generator/');
