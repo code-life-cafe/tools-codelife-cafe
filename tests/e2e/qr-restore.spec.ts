@@ -261,8 +261,11 @@ test.describe('QRコード復元', () => {
 		await expect(page.getByText('QRコードが見つかりませんでした')).toBeVisible({
 			timeout: 15_000,
 		});
+		// サイドメニュー（#913）にも同名のリンクがあるので、案内文のあるタブ内に絞る
 		await expect(
-			page.getByRole('link', { name: 'QRコード復元', exact: true }),
+			page
+				.getByRole('tabpanel', { name: '画像から読み取り' })
+				.getByRole('link', { name: 'QRコード復元', exact: true }),
 		).toHaveAttribute('href', '/qr-restore/');
 	});
 });
