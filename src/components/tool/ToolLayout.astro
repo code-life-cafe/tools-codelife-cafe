@@ -6,6 +6,7 @@ import UseCases from './UseCases.astro';
 import HowTo from './HowTo.astro';
 import Faq from './Faq.astro';
 import RelatedTools from './RelatedTools.astro';
+import SideNav from './SideNav.astro';
 import { getCategoryId, toolCatalog, type ToolCategory } from '../../lib/tools/catalog';
 import { generateJsonLd } from '../../lib/jsonld';
 import { normalizeCanonicalPath } from '../../lib/seo/url';
@@ -61,13 +62,15 @@ const jsonLdData = generateJsonLd(
 );
 ---
 
-<BaseLayout title={title} description={description} path={canonicalPath} ogImage={ogImage} disableAnalytics={disableAnalytics || isAnalyticsDisabledTool(toolId)}>
+<BaseLayout frameClass="max-w-6xl xl:max-w-[1328px]" title={title} description={description} path={canonicalPath} ogImage={ogImage} disableAnalytics={disableAnalytics || isAnalyticsDisabledTool(toolId)}>
 	<Fragment slot="head">
 		<script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLdData).replace(/</g, '\\u003c')} />
 		<slot name="head" />
 	</Fragment>
 
-	<div id="tool-layout-container" class:list={["mx-auto px-4 sm:px-6 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
+	<div id="tool-layout-frame" class="mx-auto flex max-w-[1328px] items-start xl:gap-6 xl:px-6">
+	<div class="hidden xl:block pt-8"><SideNav toolId={toolId} /></div>
+	<div id="tool-layout-container" class:list={["min-w-0 flex-1 mx-auto px-4 sm:px-6 xl:px-0 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
 		<slot name="layout-init" />
 		<!-- Breadcrumbs -->
 		<nav aria-label="パンくずリスト" class="mb-6">
@@ -107,6 +110,7 @@ const jsonLdData = generateJsonLd(
 
 		<!-- 5. FAQ セクション -->
 		<Faq faq={faq} />
+	</div>
 	</div>
 
 	<script is:inline define:vars={{ toolId }}>
