@@ -1,10 +1,9 @@
 ---
 const currentYear = new Date().getFullYear();
-const { frameClass = 'max-w-6xl' } = Astro.props;
 ---
 
 <footer class="border-t border-border bg-muted/30 mt-auto">
-  <div class:list={["mx-auto px-4 sm:px-6 py-8", frameClass]}>
+  <div data-site-frame class="mx-auto max-w-6xl px-4 sm:px-6 py-8">
     <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
       <div class="flex items-center gap-4 text-sm text-muted-foreground">
         <a href="/privacy/" class="hover:text-foreground transition-colors">プライバシーポリシー</a>

@@ -15,10 +15,9 @@ interface Props {
    * `/transcribe` のように「同一オリジンであっても送信ゼロ」を不変条件とするページで指定する。
    */
   disableAnalytics?: boolean;
-  frameClass?: string;
 }
 
-const { title, description, path, ogImage = '/og-image.png', disableAnalytics = false, frameClass } = Astro.props;
+const { title, description, path, ogImage = '/og-image.png', disableAnalytics = false } = Astro.props;
 const siteName = "CODE:LIFE Tools";
 const canonicalUrl = toCanonicalUrl(path);
 const fullTitle = `${title} | ${siteName}`;
@@ -96,11 +95,11 @@ const cfBeaconToken = import.meta.env.PUBLIC_CF_BEACON_TOKEN;
   >
     本文へスキップ
   </a>
-  <Header frameClass={frameClass} />
+  <Header />
   <main id="main" tabindex="-1" class="flex-1">
     <slot />
   </main>
-  <Footer frameClass={frameClass} />
+  <Footer />
   {!import.meta.env.DEV && (
     <script is:inline>
       if ('serviceWorker' in navigator) {

@@ -37,6 +37,7 @@ CODE:LIFE Tools はクライアントサイド完結のツール集であり、�
 - **`search_empty` のマスクルール**: 検索語の生テキストは送信せず、集計用メタ情報（文字数バケット・日本語の有無・トークン数）のみを送信する。メールアドレスやURL、電話番号などの個人情報らしき文字列が含まれる場合は `q_redacted: true` フラグのみを付与する。
 - **`settings_restore` の実装箇所**: `useToolAnalytics.ts` は `trackSettingsRestore()` を公開しているが、実際の発火は `src/lib/hooks/useToolSettings.ts` が設定復元時に `track()` を直接呼び出す形で行っている（URL 復元・localStorage 復元のそれぞれで1回ずつ）。`?settings=` 付き URL を開いた場合、そのツールが `useToolSettings` を使っていれば `shared_url_open`（「共有URLで開かれた」）と `settings_restore`（`source: 'url'`、「設定が実際に復元された」）の両方が発火し得る。意味が異なる別イベントとして意図的に併存させている。
 - **slug の導出**: `tool`, `from`, `to` に渡す slug は、`src/lib/tools/catalog.ts` の定義を正本として利用し、文字列の手書きによる表記揺れを防止する。
+- **`related_click` の `setId`（サイドメニュー、Issue #913）**: PC幅のサイドメニュー（`src/components/tool/SideNav.astro`）のクリックも `related_click` で送り、`setId` で導線を区別する。`side-nav` は今のカテゴリの一覧、`side-nav-recent` は「最近使ったツール」、`side-nav-category` は「ほかのカテゴリ」を開いた中のリンク。操作エリア直後の関連ツール欄は、従来どおりワークフローのセットID（または空）。イベント名・送信項目・Allowlistは増やしていない。`position` は各リスト内の0始まりの位置。現在地のリンクは送らない。
 - **`top_block_click` の `block` ID**: トップページ「目的から探す」の各ブロック（`src/lib/tools/catalog.ts` の `purposeCategories`）に付与した安定ID（`PurposeCategory.id`、例: `data-format` / `image-processing` / `japanese-input` / `pdf`）を送信する。表示タイトル（`title`）はUI文言変更で揺れるため計測には使わず、`id` を正本として時系列比較の一貫性を保つ。実装は `src/components/tool/RelatedTools.astro` の `data-track-*` 属性 + イベント委譲 + `track()` 呼び出しパターンを `src/pages/index.astro` に流用している。
 
 ### `tool_run` の source（発火起点）と dedupeKey（重複排除キー）

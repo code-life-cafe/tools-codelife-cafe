@@ -22,6 +22,9 @@ export type ToolLlmsFullInfo = {
 export type ToolCatalogItem = {
 	id: string;
 	title: string;
+	// サイドメニュー用の短い表示名（省略時は title の末尾の括弧書きを除いたもの）。
+	// ページの題名・検索・JSON-LD には使わない。
+	navTitle?: string;
 	description: string;
 	href: string;
 	icon: ToolIconName;
@@ -427,6 +430,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'base64',
 		title: 'Base64エンコード/デコード',
+		navTitle: 'Base64変換',
 		description:
 			'テキスト・ファイルのBase64エンコード/デコードをブラウザ内で実行。',
 		href: '/base64/',
@@ -462,6 +466,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'sql-formatter',
 		title: 'SQL整形・フォーマッター',
+		navTitle: 'SQL整形',
 		description:
 			'SQLの整形・圧縮をブラウザ内で実行。MySQL/PostgreSQL等の方言対応。',
 		href: '/sql-formatter/',
@@ -695,6 +700,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'xml-formatter',
 		title: 'XML整形・XML⇔JSON変換',
+		navTitle: 'XML整形・JSON変換',
 		description:
 			'XMLを見やすく整形・圧縮。XML→JSON、JSON→XMLの変換と構文エラーの位置表示に対応。',
 		href: '/xml-formatter/',
@@ -723,6 +729,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'yaml-json-toml',
 		title: 'YAML ⇔ JSON ⇔ TOML 変換',
+		navTitle: 'YAML・JSON・TOML変換',
 		description:
 			'YAML・JSON・TOMLを相互変換。構文エラーは行・列付きの日本語で表示。インデント幅・キーソートにも対応。',
 		href: '/yaml-json-toml/',
@@ -1407,6 +1414,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'ogp',
 		title: 'OGP画像ジェネレーター',
+		navTitle: 'OGP画像生成',
 		description: 'SNSシェアカードをブラウザで生成。データは外部送信なし',
 		href: '/ogp/',
 		icon: 'ImagePlus',
@@ -1483,6 +1491,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'unix-time',
 		title: 'UNIXタイムスタンプ⇔日時変換',
+		navTitle: 'UNIXタイムスタンプ変換',
 		description:
 			'秒〜ナノ秒・Slack TSを自動判定してリアルタイム変換。ISO 8601・RFC 3339・和暦・Discord形式も同時出力。',
 		href: '/unix-time/',
@@ -1543,6 +1552,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'uuid',
 		title: 'UUID / ULID 生成ツール',
+		navTitle: 'UUID / ULID生成',
 		description:
 			'UUID v4・UUID v7・ULID・nanoidを一括生成。表示形式変換、種類判定、時刻抽出にも対応。',
 		href: '/uuid/',
