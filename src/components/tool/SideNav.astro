@@ -25,7 +25,7 @@ const summaryBase =
 <!-- PC幅（xl以上）だけの常設メニュー。リンクは静的な <a> で、JSなしでも使える（Issue #913）。
      self-stretch で本文と同じ高さにし、中の sticky がスクロールに追従できるようにする -->
 <aside id="tool-side-nav" class="hidden w-56 shrink-0 self-stretch pt-8 xl:mx-4 xl:block" aria-label="ツール一覧" data-from={toolId}>
-	<div class="sticky top-24 max-h-[calc(100dvh-7rem)] space-y-6 overflow-y-auto overscroll-contain pb-6 pr-1">
+	<div class="side-nav-scroll sticky top-24 max-h-[calc(100dvh-7rem)] space-y-6 overflow-y-auto overscroll-contain pb-6 pr-1">
 		<nav aria-labelledby="side-nav-current-heading">
 			<div class="mb-2 flex items-center justify-between pl-2">
 				<h2 id="side-nav-current-heading" class="text-[13px] font-semibold text-foreground">
@@ -122,6 +122,21 @@ const summaryBase =
 		</nav>
 	</div>
 </aside>
+
+<style>
+	/* OS標準の太いスクロールバーをやめ、細く・背景なじみの色にする。
+	   ふだんは薄く、メニューにマウスを乗せるかキーボードで入ったときだけ濃くする（ライト/ダーク共通のトークンから作る） */
+	.side-nav-scroll {
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in srgb, var(--foreground) 14%, transparent) transparent;
+		/* カテゴリを開いてスクロールバーが出ても、リンクの幅が変わらないようにする */
+		scrollbar-gutter: stable;
+	}
+	.side-nav-scroll:hover,
+	.side-nav-scroll:focus-within {
+		scrollbar-color: color-mix(in srgb, var(--foreground) 38%, transparent) transparent;
+	}
+</style>
 
 <script
 	is:inline

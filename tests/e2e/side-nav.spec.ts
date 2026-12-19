@@ -287,6 +287,72 @@ test.describe('サイドメニュー（PC幅）', () => {
 		]);
 	});
 
+	for (const theme of ['light', 'dark'] as const) {
+		test(`${theme}: メニュー内のスクロールバーは細く、テーマになじむ色で、乗せると濃くなる`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width: 1280, height: 600 });
+			await page.addInitScript((value) => {
+				localStorage.setItem('theme', value);
+			}, theme);
+			await page.goto('/json-formatter/');
+			const nav = sideNav(page);
+			const inner = nav.locator('> div');
+			// 中身が高さを超える状態にする
+			await nav.locator('summary', { hasText: 'すべて表示' }).click();
+			const read = () =>
+				inner.evaluate((el: HTMLElement) => {
+					const style = getComputedStyle(el);
+					return {
+						overflows: el.scrollHeight > el.clientHeight,
+						width: style.scrollbarWidth,
+						color: style.scrollbarColor,
+						gutter: style.scrollbarGutter,
+						// スクロールバーが取る幅（古典的スクロールバーの環境で 15px 前後にならないこと）
+						taken: el.offsetWidth - el.clientWidth,
+					};
+				});
+
+			// クリックでメニュー内にフォーカスが残ると「濃い」状態になるので、外してから平常時を見る
+			await page.evaluate(() =>
+				(document.activeElement as HTMLElement)?.blur(),
+			);
+			await page.mouse.move(900, 300);
+			const idle = await read();
+			expect(idle.overflows).toBe(true);
+			expect(idle.width).toBe('thin');
+			expect(idle.gutter).toBe('stable');
+			expect(idle.taken).toBeLessThanOrEqual(12);
+			// OS標準（auto）ではなく、つまみが半透明・レールが透明
+			const alphaOf = (color: string) => {
+				const thumb = color.match(
+					/^(?:color\(srgb [^)]*?\/ ([\d.]+)\)|rgba\([^)]*?, ([\d.]+)\))/,
+				);
+				return Number(thumb?.[1] ?? thumb?.[2] ?? Number.NaN);
+			};
+			expect(idle.color).not.toBe('auto');
+			expect(idle.color).toMatch(/(rgba\(0, 0, 0, 0\)|transparent)$/);
+			const idleAlpha = alphaOf(idle.color);
+			expect(idleAlpha).toBeGreaterThan(0);
+			expect(idleAlpha).toBeLessThan(0.25);
+
+			await inner.hover();
+			await expect
+				.poll(async () => alphaOf((await read()).color))
+				.toBeGreaterThan(idleAlpha);
+
+			// カテゴリを開閉しても、リンクの幅は変わらない（スクロールバー分を先に確保している）
+			const linkWidth = () =>
+				nav
+					.locator('a')
+					.first()
+					.evaluate((a) => a.getBoundingClientRect().width);
+			const before = await linkWidth();
+			await nav.locator('summary', { hasText: '折りたたむ' }).click();
+			expect(await linkWidth()).toBe(before);
+		});
+	}
+
 	test('履歴がなければ「最近使ったツール」を出さない', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 900 });
 		await page.goto('/password-generator/');
