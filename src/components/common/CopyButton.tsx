@@ -6,6 +6,8 @@ import { useCopyFeedback } from '@/lib/useCopyFeedback';
 interface CopyButtonProps {
 	text: string;
 	label?: string;
+	/** 待機中のアクセシブル名。同じ表示ラベルのボタンが並ぶときに区別するため。未指定なら label */
+	'aria-label'?: string;
 	variant?: 'default' | 'outline' | 'ghost' | 'secondary';
 	size?: 'default' | 'sm' | 'lg' | 'icon';
 	className?: string;
@@ -15,6 +17,7 @@ interface CopyButtonProps {
 export default function CopyButton({
 	text,
 	label = 'コピー',
+	'aria-label': ariaLabel,
 	variant = 'outline',
 	size = 'sm',
 	className = '',
@@ -36,7 +39,11 @@ export default function CopyButton({
 			disabled={disabled}
 			className={`transition-all ${copied ? 'copy-flash text-safety border-safety/50' : ''} ${failed ? 'text-destructive border-destructive/50' : ''} ${className}`}
 			aria-label={
-				failed ? 'コピーに失敗しました' : copied ? 'コピーしました' : label
+				failed
+					? 'コピーに失敗しました'
+					: copied
+						? 'コピーしました'
+						: (ariaLabel ?? label)
 			}
 		>
 			{failed ? (

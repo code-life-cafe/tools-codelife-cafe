@@ -1,6 +1,5 @@
 import {
 	Braces,
-	Copy,
 	Download,
 	FileSpreadsheet,
 	Filter,
@@ -14,6 +13,7 @@ import {
 	Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import CopyButton from '@/components/common/CopyButton';
 import { ChartPanel } from '@/components/csv-editor/ChartPanel';
 import { FilterPanel } from '@/components/csv-editor/FilterPanel';
 import { SheetPicker } from '@/components/csv-editor/SheetPicker';
@@ -92,8 +92,6 @@ export default function CsvEditor() {
 	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
 	const shareCopied = shareState === 'copied';
 	const shareCopyFailed = shareState === 'failed';
-	const { state: resultCopyState, copy: copyResult } = useCopyFeedback();
-	const copyFailed = resultCopyState === 'failed';
 
 	// 共有URLからアクセスされた場合の計測
 	useEffect(() => {
@@ -383,11 +381,6 @@ export default function CsvEditor() {
 		[csvData, delimiter],
 	);
 
-	const handleCopy = useCallback(async () => {
-		if (csvResultText === null) return;
-		await copyResult(csvResultText);
-	}, [csvResultText, copyResult]);
-
 	// Editor Cell / Row Mutations
 	const updateCell = (
 		originalRowIdx: number,
@@ -587,15 +580,10 @@ export default function CsvEditor() {
 								<RotateCcw className="h-4 w-4 mr-1 sm:mr-2" />
 								<span>元に戻す</span>
 							</Button>
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={handleCopy}
-								className={`h-8 flex-1 sm:flex-none ${copyFailed ? 'text-destructive border-destructive/50' : ''}`}
-							>
-								<Copy className="h-4 w-4 mr-1 sm:mr-2" />
-								<span>{copyFailed ? 'コピー失敗' : 'コピー'}</span>
-							</Button>
+							<CopyButton
+								text={csvResultText ?? ''}
+								className="h-8 flex-1 sm:flex-none"
+							/>
 							<Button
 								variant="outline"
 								size="sm"
