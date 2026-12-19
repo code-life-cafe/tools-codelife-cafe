@@ -291,6 +291,13 @@ test.describe('CSV/TSV/Excel Viewer & Editor (Phase 3 Enhancements)', () => {
 		).toHaveValue('1');
 
 		await page.getByRole('button', { name: /^コピー$/ }).click();
+		// 成功が表示される（#880 候補5: 以前は失敗時しか表示が変わらなかった）
+		const copiedButton = page.getByRole('button', {
+			name: 'コピーしました',
+			exact: true,
+		});
+		await expect(copiedButton).toBeVisible();
+		await expect(copiedButton).toHaveText('コピー済み');
 		const copied = await page.evaluate(() =>
 			window.sessionStorage.getItem('lastCopy'),
 		);

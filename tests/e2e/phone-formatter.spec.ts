@@ -37,6 +37,52 @@ test.describe('電話番号フォーマッタ', () => {
 		await expect(page.getByText('固定電話（東京23区）')).toBeVisible();
 	});
 
+	test('4形式のコピーボタンが形式名で区別して読み上げられ、押した行の値をコピーする（#880 候補5）', async ({
+		page,
+	}) => {
+		await page.evaluate(() => {
+			Object.defineProperty(navigator, 'clipboard', {
+				configurable: true,
+				value: {
+					writeText: async (text: string) => {
+						window.sessionStorage.setItem('lastCopy', text);
+					},
+				},
+			});
+		});
+		await page.locator('#phone-input').fill('03-1234-5678');
+		const result = page.locator('[aria-label="変換結果"]');
+		await expect(result.getByText('+81312345678')).toBeVisible({
+			timeout: 2000,
+		});
+
+		const names = [
+			'E.164形式をコピー',
+			'国際表記をコピー',
+			'国内表記をコピー',
+			'RFC3966形式をコピー',
+		];
+		for (const name of names) {
+			await expect(
+				result.getByRole('button', { name, exact: true }),
+			).toHaveCount(1);
+		}
+
+		const national = result.getByRole('button', {
+			name: '国内表記をコピー',
+			exact: true,
+		});
+		await national.click();
+		await expect
+			.poll(() =>
+				page.evaluate(() => window.sessionStorage.getItem('lastCopy')),
+			)
+			.toBe('03-1234-5678');
+		await expect(
+			result.getByRole('button', { name: 'コピーしました', exact: true }),
+		).toHaveCount(1);
+	});
+
 	test('携帯電話番号(090)を入力すると携帯電話と表示される', async ({
 		page,
 	}) => {
