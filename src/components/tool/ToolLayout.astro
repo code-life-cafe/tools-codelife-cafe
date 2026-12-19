@@ -6,6 +6,8 @@ import UseCases from './UseCases.astro';
 import HowTo from './HowTo.astro';
 import Faq from './Faq.astro';
 import RelatedTools from './RelatedTools.astro';
+import SideNav from './SideNav.astro';
+import { PanelLeftOpen } from 'lucide-react';
 import { getCategoryId, toolCatalog, type ToolCategory } from '../../lib/tools/catalog';
 import { generateJsonLd } from '../../lib/jsonld';
 import { normalizeCanonicalPath } from '../../lib/seo/url';
@@ -64,13 +66,35 @@ const jsonLdData = generateJsonLd(
 <BaseLayout title={title} description={description} path={canonicalPath} ogImage={ogImage} disableAnalytics={disableAnalytics || isAnalyticsDisabledTool(toolId)}>
 	<Fragment slot="head">
 		<script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLdData).replace(/</g, '\\u003c')} />
+		<!-- サイドメニューの開閉状態は描画前に反映し、読み込み時のがたつきを防ぐ（Issue #913） -->
+		<script is:inline>
+			try {
+				if (localStorage.getItem('side_nav_closed') === '1') {
+					document.documentElement.setAttribute('data-side-nav-closed', '');
+				}
+			} catch {}
+		</script>
 		<slot name="head" />
 	</Fragment>
 
-	<div id="tool-layout-container" class:list={["mx-auto px-4 sm:px-6 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
+	<!-- xl以上: サイドメニュー(16+224+16px)＋本文(1024px)＝1280pxの枠。ヘッダー・フッターも同じ枠に合わせる -->
+	<div id="tool-layout-frame" class="mx-auto flex max-w-[1280px] items-start">
+	<SideNav toolId={toolId} />
+	<div id="tool-layout-container" class:list={["min-w-0 flex-1 mx-auto px-4 sm:px-6 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
 		<slot name="layout-init" />
+		<div class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+		<button
+			type="button"
+			id="side-nav-open"
+			aria-controls="tool-side-nav"
+			aria-expanded="false"
+			class="-ml-2 h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
+		>
+			<PanelLeftOpen className="size-4" aria-hidden="true" />
+			ツール一覧
+		</button>
 		<!-- Breadcrumbs -->
-		<nav aria-label="パンくずリスト" class="mb-6">
+		<nav aria-label="パンくずリスト">
 			<ol class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
 				<li>
 					<a href="/" class="hover:text-foreground transition-colors">ホーム</a>
@@ -87,6 +111,7 @@ const jsonLdData = generateJsonLd(
 				</li>
 			</ol>
 		</nav>
+		</div>
 
 		<!-- 1. Hero セクション -->
 		<ToolHero title={heroTitle} summary={summary} updated={updated} />
@@ -108,6 +133,37 @@ const jsonLdData = generateJsonLd(
 		<!-- 5. FAQ セクション -->
 		<Faq faq={faq} />
 	</div>
+	</div>
+
+	<style is:global>
+		/* 開くボタンは、xl以上でメニューを閉じているときだけ出す */
+		#side-nav-open {
+			display: none;
+		}
+		html[data-side-nav-closed] #tool-side-nav {
+			display: none;
+		}
+		/* 全幅モード（SQL整形・Mermaid など）ではメニューを隠し、従来どおり画面幅を使う */
+		#tool-layout-frame:has(> #tool-layout-container.max-w-full) {
+			max-width: none;
+		}
+		#tool-layout-frame:has(> #tool-layout-container.max-w-full) > #tool-side-nav,
+		#tool-layout-frame:has(> #tool-layout-container.max-w-full) #side-nav-open {
+			display: none;
+		}
+		@media (min-width: 80rem) {
+			html[data-side-nav-closed] #tool-layout-frame:not(:has(> #tool-layout-container.max-w-full)) #side-nav-open {
+				display: inline-flex;
+			}
+			/* ヘッダー・フッターの左右端を、メニュー＋本文の枠に合わせる。閉じたときは本文の枠に合わせる */
+			html:has(#tool-layout-container:not(.max-w-full)) [data-site-frame] {
+				max-width: 80rem;
+			}
+			html[data-side-nav-closed]:has(#tool-layout-container:not(.max-w-full)) [data-site-frame] {
+				max-width: 64rem;
+			}
+		}
+	</style>
 
 	<script is:inline define:vars={{ toolId }}>
 		try {
