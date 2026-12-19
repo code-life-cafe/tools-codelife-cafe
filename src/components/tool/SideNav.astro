@@ -1,6 +1,6 @@
 ---
-import { ChevronRight, PanelLeftClose } from 'lucide-react';
-import { toolCatalog, toolCategories } from '../../lib/tools/catalog';
+import { ChevronDown, ChevronRight, PanelLeftClose } from 'lucide-react';
+import { getRelatedTools, toolCatalog, toolCategories } from '../../lib/tools/catalog';
 
 interface Props {
 	toolId: string;
@@ -8,7 +8,18 @@ interface Props {
 
 const { toolId } = Astro.props;
 // メニューでは補足の括弧書きを省いて短く見せる（ページ本体の題名は変えない）
-const navLabel = (title: string) => title.replace(/\s*[（(][^（()）]*[）)]\s*$/, '');
+// 試作用の短い表示名。本実装では catalog.ts に navTitle を持たせる
+const shortNames: Record<string, string> = {
+	base64: 'Base64変換',
+	'sql-formatter': 'SQL整形',
+	uuid: 'UUID / ULID生成',
+	ogp: 'OGP画像生成',
+	'xml-formatter': 'XML整形・JSON変換',
+	'yaml-json-toml': 'YAML・JSON・TOML変換',
+	'unix-time': 'UNIXタイムスタンプ変換',
+};
+const stripNote = (title: string) => title.replace(/\s*[（(][^（()）]*[）)]\s*$/, '');
+const navName = (tool: { id: string; title: string }) => shortNames[tool.id] ?? stripNote(tool.title);
 const visibleTools = toolCatalog.filter((t) => t.published !== false);
 const current = visibleTools.find((t) => t.id === toolId);
 const currentCategory = current?.categories[0];
@@ -22,70 +33,97 @@ const groups = toolCategories
 	.filter((group) => group.tools.length > 0);
 
 // 「最近使ったツール」をクライアント側で組み立てるための最小限の対応表
-const toolIndex = Object.fromEntries(visibleTools.map((t) => [t.id, { title: navLabel(t.title), href: t.href }]));
+const toolIndex = Object.fromEntries(visibleTools.map((t) => [t.id, { title: navName(t), href: t.href }]));
 
 const currentGroup = groups.find((group) => group.name === currentCategory);
 const otherGroups = groups.filter((group) => group.name !== currentCategory);
-const labelClass = 'px-3 text-xs font-medium tracking-wide text-muted-foreground/80';
-const linkBase = '-ml-px block border-l py-1.5 pl-3 pr-2 text-sm leading-snug [word-break:auto-phrase] transition-colors';
-const linkIdle = 'border-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground';
-const linkCurrent = 'border-primary font-medium text-foreground';
+
+// 今のカテゴリは「現在のツール → 関連ツール → 残り」の順に並べ、先頭 VISIBLE 件だけ最初から見せる
+const VISIBLE = 7;
+const relatedIds = getRelatedTools(toolId, 3).map((t) => t.id);
+const rank = (id: string) => (id === toolId ? -2 : relatedIds.includes(id) ? -1 : 0);
+const ordered = currentGroup ? [...currentGroup.tools].sort((a, b) => rank(a.id) - rank(b.id)) : [];
+const visible = ordered.length <= VISIBLE + 1 ? ordered : ordered.slice(0, VISIBLE);
+const hidden = ordered.slice(visible.length);
+
+const sectionLabel = 'mb-2 px-2 text-xs font-medium text-muted-foreground';
+const linkBase =
+	'relative flex min-h-8 items-center rounded-md px-2 py-1.5 text-sm leading-5 [word-break:auto-phrase] transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary';
+const linkIdle = 'font-normal text-foreground/80 hover:bg-muted/60 hover:text-foreground';
+const linkCurrent =
+	'font-semibold text-primary before:absolute before:left-0 before:top-1/2 before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-primary';
 ---
 
-<aside id="tool-side-nav" class="hidden xl:block w-[216px] shrink-0 self-stretch pt-8" aria-label="ツール一覧" data-tool-id={toolId}>
-	<div class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto overscroll-contain pb-6 pr-2">
-		<div class="mb-5 flex items-center justify-between pl-3">
-			<a href="/" class="text-sm font-semibold text-foreground hover:text-primary transition-colors">すべてのツール</a>
-			<button
-				type="button"
-				id="side-nav-close"
-				class="rounded-md p-1.5 text-muted-foreground/70 hover:bg-muted hover:text-foreground transition-colors"
-				aria-label="ツール一覧を閉じる"
-				title="ツール一覧を閉じる"
-			>
-				<PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-			</button>
-		</div>
-
-		<div id="side-nav-recent" class="mb-6 hidden">
-			<p class:list={[labelClass, 'mb-1.5']}>最近使ったツール</p>
-			<ul id="side-nav-recent-list" class="border-l border-border"></ul>
-		</div>
-
-		<nav aria-label="カテゴリ別ツール">
-			{currentGroup && (
-				<div class="mb-6">
-					<p class:list={[labelClass, 'mb-1.5']}>{currentGroup.name}</p>
-					<ul class="border-l border-border">
-						{currentGroup.tools.map((tool, position) => (
+<aside id="tool-side-nav" class="hidden xl:block w-56 shrink-0 pt-8" aria-label="ツール一覧" data-tool-id={toolId}>
+	<div class="sticky top-24 max-h-[calc(100dvh-7rem)] space-y-6 overflow-y-auto overscroll-contain pb-6 pr-1">
+		<nav aria-label="同じカテゴリのツール">
+			<div class="mb-2 flex items-center justify-between pl-2">
+				<p class="text-[13px] font-semibold text-foreground">{currentGroup?.name ?? 'ツール'}</p>
+				<button
+					type="button"
+					id="side-nav-close"
+					aria-controls="tool-side-nav"
+					aria-expanded="true"
+					class="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+					aria-label="ツール一覧を閉じる"
+					title="ツール一覧を閉じる"
+				>
+					<PanelLeftClose className="size-4" aria-hidden="true" />
+				</button>
+			</div>
+			<ul class="space-y-0.5">
+				{visible.map((tool, position) => (
+					<li>
+						<a
+							href={tool.href}
+							aria-current={tool.id === toolId ? 'page' : undefined}
+							data-track-nav={tool.id}
+							data-track-position={position}
+							class:list={[linkBase, tool.id === toolId ? linkCurrent : linkIdle]}
+						>
+							{navName(tool)}
+						</a>
+					</li>
+				))}
+			</ul>
+			{hidden.length > 0 && (
+				<details class="group/more mt-0.5">
+					<summary class="flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors [&::-webkit-details-marker]:hidden">
+						<span class="group-open/more:hidden">すべて表示（{ordered.length}）</span>
+						<span class="hidden group-open/more:inline">折りたたむ</span>
+						<ChevronDown className="size-3.5 transition-transform group-open/more:rotate-180" aria-hidden="true" />
+					</summary>
+					<ul class="mt-0.5 space-y-0.5">
+						{hidden.map((tool, position) => (
 							<li>
-								<a
-									href={tool.href}
-									aria-current={tool.id === toolId ? 'page' : undefined}
-									data-track-nav={tool.id}
-									data-track-position={position}
-									class:list={[linkBase, tool.id === toolId ? linkCurrent : linkIdle]}
-								>
-									{navLabel(tool.title)}
+								<a href={tool.href} data-track-nav={tool.id} data-track-position={visible.length + position} class:list={[linkBase, linkIdle]}>
+									{navName(tool)}
 								</a>
 							</li>
 						))}
 					</ul>
-				</div>
+				</details>
 			)}
+		</nav>
 
-			<p class:list={[labelClass, 'mb-1']}>ほかのカテゴリ</p>
+		<div id="side-nav-recent" class="hidden">
+			<p class={sectionLabel}>最近使ったツール</p>
+			<ul id="side-nav-recent-list" class="space-y-0.5"></ul>
+		</div>
+
+		<nav aria-label="ほかのカテゴリ">
+			<p class={sectionLabel}>ほかのカテゴリ</p>
 			{otherGroups.map((group) => (
-				<details class="group/cat">
-					<summary class="flex cursor-pointer list-none items-center gap-1 rounded-md py-1.5 pl-3 pr-2 text-sm text-muted-foreground hover:text-foreground transition-colors [&::-webkit-details-marker]:hidden">
+				<details class="group/cat" name="side-nav-category">
+					<summary class="flex min-h-8 cursor-pointer list-none items-center rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors [&::-webkit-details-marker]:hidden">
 						<span class="flex-1">{group.name}</span>
-						<ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60 transition-transform group-open/cat:rotate-90" aria-hidden="true" />
+						<ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open/cat:rotate-90" aria-hidden="true" />
 					</summary>
-					<ul class="mb-3 ml-3 mt-1 border-l border-border">
+					<ul class="mb-2 mt-0.5 space-y-0.5 pl-3">
 						{group.tools.map((tool, position) => (
 							<li>
 								<a href={tool.href} data-track-nav={tool.id} data-track-position={position} class:list={[linkBase, linkIdle]}>
-									{navLabel(tool.title)}
+									{navName(tool)}
 								</a>
 							</li>
 						))}
@@ -96,7 +134,7 @@ const linkCurrent = 'border-primary font-medium text-foreground';
 	</div>
 </aside>
 
-<script is:inline define:vars={{ toolIndex, toolId }}>
+<script is:inline define:vars={{ toolIndex, toolId, shownIds: visible.map((t) => t.id), linkClass: `${linkBase} ${linkIdle}` }}>
 	try {
 		const recent = JSON.parse(localStorage.getItem('recent_tools') || '[]');
 		const list = document.getElementById('side-nav-recent-list');
@@ -104,13 +142,12 @@ const linkCurrent = 'border-primary font-medium text-foreground';
 		if (Array.isArray(recent) && list && section) {
 			for (const id of recent) {
 				const tool = toolIndex[id];
-				if (!tool || id === toolId) continue;
+				if (!tool || id === toolId || shownIds.includes(id) || list.children.length >= 3) continue;
 				const li = document.createElement('li');
 				const a = document.createElement('a');
 				a.href = tool.href;
 				a.textContent = tool.title;
-				a.className =
-					'-ml-px block border-l border-transparent py-1.5 pl-3 pr-2 text-sm leading-snug [word-break:auto-phrase] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground';
+				a.className = linkClass;
 				li.appendChild(a);
 				list.appendChild(li);
 			}
@@ -119,4 +156,36 @@ const linkCurrent = 'border-primary font-medium text-foreground';
 	} catch (e) {
 		console.error('Failed to render recent tools in side nav:', e);
 	}
+
+	// 開閉（試作）: 閉じたら領域ごと消し、パンくずの左に「ツール一覧」ボタンを出す
+	const root = document.documentElement;
+	const apply = (closed) => {
+		root.toggleAttribute('data-side-nav-closed', closed);
+		document.getElementById('side-nav-open')?.setAttribute('aria-expanded', String(!closed));
+	};
+	try {
+		apply(localStorage.getItem('side_nav_closed') === '1');
+	} catch {}
+	const save = (closed) => {
+		apply(closed);
+		try {
+			localStorage.setItem('side_nav_closed', closed ? '1' : '0');
+		} catch {}
+	};
+	document.getElementById('side-nav-close')?.addEventListener('click', () => save(true));
+	document.getElementById('side-nav-open')?.addEventListener('click', () => save(false));
 </script>
+
+<style is:global>
+	html[data-side-nav-closed] #tool-side-nav {
+		display: none;
+	}
+	#side-nav-open {
+		display: none;
+	}
+	@media (min-width: 80rem) {
+		html[data-side-nav-closed] #side-nav-open {
+			display: inline-flex;
+		}
+	}
+</style>

@@ -7,6 +7,7 @@ import HowTo from './HowTo.astro';
 import Faq from './Faq.astro';
 import RelatedTools from './RelatedTools.astro';
 import SideNav from './SideNav.astro';
+import { PanelLeftOpen } from 'lucide-react';
 import { getCategoryId, toolCatalog, type ToolCategory } from '../../lib/tools/catalog';
 import { generateJsonLd } from '../../lib/jsonld';
 import { normalizeCanonicalPath } from '../../lib/seo/url';
@@ -68,12 +69,23 @@ const jsonLdData = generateJsonLd(
 		<slot name="head" />
 	</Fragment>
 
-	<div id="tool-layout-frame" class="mx-auto flex max-w-[1328px] items-start xl:gap-10 xl:px-6">
+	<div id="tool-layout-frame" class="mx-auto flex max-w-[1328px] items-start xl:gap-8 xl:px-6">
 	<div class="hidden xl:block"><SideNav toolId={toolId} /></div>
 	<div id="tool-layout-container" class:list={["min-w-0 flex-1 mx-auto px-4 sm:px-6 xl:px-0 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
 		<slot name="layout-init" />
 		<!-- Breadcrumbs -->
-		<nav aria-label="パンくずリスト" class="mb-6">
+		<div class="mb-6 flex items-center gap-3">
+		<button
+			type="button"
+			id="side-nav-open"
+			aria-controls="tool-side-nav"
+			aria-expanded="false"
+			class="-ml-2 h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+		>
+			<PanelLeftOpen className="size-4" aria-hidden="true" />
+			ツール一覧
+		</button>
+		<nav aria-label="パンくずリスト">
 			<ol class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
 				<li>
 					<a href="/" class="hover:text-foreground transition-colors">ホーム</a>
@@ -90,6 +102,7 @@ const jsonLdData = generateJsonLd(
 				</li>
 			</ol>
 		</nav>
+		</div>
 
 		<!-- 1. Hero セクション -->
 		<ToolHero title={heroTitle} summary={summary} updated={updated} />
