@@ -68,8 +68,8 @@ const jsonLdData = generateJsonLd(
 		<slot name="head" />
 	</Fragment>
 
-	<div id="tool-layout-frame" class="mx-auto flex max-w-[1328px] items-start xl:gap-6 xl:px-6">
-	<div class="hidden xl:block pt-8"><SideNav toolId={toolId} /></div>
+	<div id="tool-layout-frame" class="mx-auto flex max-w-[1328px] items-start xl:gap-10 xl:px-6">
+	<div class="hidden xl:block"><SideNav toolId={toolId} /></div>
 	<div id="tool-layout-container" class:list={["min-w-0 flex-1 mx-auto px-4 sm:px-6 xl:px-0 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
 		<slot name="layout-init" />
 		<!-- Breadcrumbs -->
