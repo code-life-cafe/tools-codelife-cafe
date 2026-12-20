@@ -393,8 +393,10 @@ test.describe('WebMCP Tool Registration — homepage', () => {
 			expect(entry.webMcpToolNames, entry.id).toEqual(names);
 			expect(entry.webMcpSupported, entry.id).toBe(names.length > 0);
 		}
+		// 対応表に未公開ツールが入っても誤って落ちないよう、公開中のツールに絞って比べる
+		const publishedIds = new Set(published.map((t) => t.id));
 		expect(result.tools.filter((t) => t.webMcpSupported)).toHaveLength(
-			[...expected.keys()].length,
+			[...expected.keys()].filter((id) => publishedIds.has(id)).length,
 		);
 	});
 

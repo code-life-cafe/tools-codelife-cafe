@@ -230,11 +230,14 @@ test.describe('ネイティブWebMCPでの発見と実行', () => {
 		const names = await client.toolNames();
 		expect(names).not.toContain('generate_hash');
 		expect(new Set(names).size).toBe(names.length);
-		// 各ページで1回ずつだけ登録される（同名の重複登録はネイティブ側が拒否して見えなくなるため、
-		// getTools() ではなくCDPの追加イベントの回数で確かめる）
+		// 各ページで1回ずつだけ登録される。CDPの追加・削除イベントの回数で、登録→解除→再登録の
+		// 繰り返しがないことを確かめる（同名の重複登録の試行はネイティブ側が拒否し、追加イベントも
+		// 出ないため、ここでは検出できない）。前のページのツールの削除イベントは、遷移で出る場合も1回までに限る
 		expect(client.added.get('generate_hash')).toBe(1);
+		expect(client.removed.get('generate_hash') ?? 0).toBeLessThanOrEqual(1);
 		for (const name of siteWebMcpToolNames) {
 			expect(client.added.get(name), name).toBe(1);
+			expect(client.removed.get(name) ?? 0, name).toBe(0);
 		}
 	});
 });
