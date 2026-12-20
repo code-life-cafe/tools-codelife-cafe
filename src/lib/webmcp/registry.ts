@@ -10,6 +10,10 @@ import {
 	slugMcpTool,
 } from '../tools/case-converter.mcp.ts';
 import { charCountMcpTool } from '../tools/char-count.mcp.ts';
+import {
+	convertCipherMcpTool,
+	crackCaesarMcpTool,
+} from '../tools/cipher.mcp.ts';
 import { colorMcpTool } from '../tools/color.mcp.ts';
 import { cronCheckerMcpTool } from '../tools/cron-checker.mcp.ts';
 import { csvEditorMcpTool } from '../tools/csv-editor.mcp.ts';
@@ -26,6 +30,7 @@ import { maskingMcpTool } from '../tools/masking.mcp.ts';
 import { mermaidMcpTool, mermaidRenderMcpTool } from '../tools/mermaid.mcp.ts';
 import { mojibakeMcpTool } from '../tools/mojibake.mcp.ts';
 import { qrEncryptMcpTool } from '../tools/qr-encrypt.mcp.ts';
+import { qrGeneratorMcpTool } from '../tools/qr-generator.mcp.ts';
 import {
 	shuffleLinesMcpTool,
 	splitIntoGroupsMcpTool,
@@ -97,4 +102,7 @@ export const mcpToolDefinitions: readonly McpToolDefinition<any, unknown>[] = [
 	mojibakeMcpTool,
 	zipcodeMcpTool,
 	phoneFormatterMcpTool,
+	convertCipherMcpTool,
+	crackCaesarMcpTool,
+	qrGeneratorMcpTool,
 ];
