@@ -79,7 +79,7 @@
 		"@astrojs/check": "^0.9.12",
 		"@axe-core/playwright": "4.14.1",
 		"@biomejs/biome": "2.6.10",
-		"@playwright/test": "^1.65.2",
+		"@playwright/test": "^1.66.0",
 		"@types/d3-scale": "4.0.9",
 		"@types/d3-scale-chromatic": "3.1.0",
 		"@types/papaparse": "^5.5.2",
