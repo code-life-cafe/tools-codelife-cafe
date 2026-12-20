@@ -7,11 +7,14 @@ import { ToolIcon } from '../components/common/ToolIcon';
 import { getCategoryId, purposeCategories, toolCatalog, toolCategories } from '../lib/tools/catalog';
 import { getPopularTools } from '../lib/tools/popularity';
 import { toCanonicalUrl } from '../lib/seo/url';
+import { getWebMcpToolNamesByToolId } from '../lib/webmcp/supported-tools';
 
 const popularTools = getPopularTools(toolCatalog);
 
 // WebMCP 用のツールカタログサマリー。catalog.ts 全体（llmsFull 等を含む約36KB）を
 // クライアントバンドルへ含めないよう、必要なフィールドのみ JSON で DOM に埋め込む。
+// webMcpToolNames は対応表（supported-tools.ts）からビルド時に埋め込み、手書きの一覧を作らない。
+const webMcpToolNamesById = getWebMcpToolNamesByToolId();
 const webMcpCatalog = toolCatalog
   .filter((t) => t.published !== false)
   .map((t) => ({
@@ -22,6 +25,7 @@ const webMcpCatalog = toolCatalog
     url: toCanonicalUrl(t.href),
     category: t.categories.join(' / '),
     keywords: t.keywords,
+    webMcpToolNames: webMcpToolNamesById.get(t.id) ?? [],
   }));
 const webMcpCatalogJson = JSON.stringify(webMcpCatalog).replace(/</g, "\\u003c");
 

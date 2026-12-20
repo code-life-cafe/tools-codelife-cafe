@@ -13,6 +13,8 @@ const FIXTURE_CATALOG: SiteToolSummary[] = [
 		url: 'https://tools.codelife.cafe/zenkaku-hankaku/',
 		category: 'テキスト変換',
 		keywords: ['全角', '半角', 'カタカナ'],
+		// WebMCP非対応ツールとして扱うフィクスチャ（実際の対応状況とは無関係）
+		webMcpToolNames: [],
 	},
 	{
 		id: 'hash',
@@ -21,6 +23,7 @@ const FIXTURE_CATALOG: SiteToolSummary[] = [
 		url: 'https://tools.codelife.cafe/hash/',
 		category: '開発ツール',
 		keywords: ['hash', 'sha256', 'checksum'],
+		webMcpToolNames: ['generate_hash'],
 	},
 ];
 
@@ -43,7 +46,31 @@ test('list_tools: 全ツールをkeywordsなしのサマリーで返す', async 
 		description: 'カタカナ・英数字・記号の全角半角を一括変換。',
 		url: 'https://tools.codelife.cafe/zenkaku-hankaku/',
 		category: 'テキスト変換',
+		webMcpSupported: false,
+		webMcpToolNames: [],
 	});
+});
+
+test('list_tools: WebMCP対応ツールは対応有無と関数名を返す', async () => {
+	const result = await getTool('list_tools').run({});
+	assert.ok(result.ok);
+	const { tools } = result.value as { tools: Record<string, unknown>[] };
+	assert.deepEqual(tools[1], {
+		id: 'hash',
+		title: 'ハッシュ生成',
+		description: 'MD5 / SHA-256 / SHA-512 のハッシュ値を計算。',
+		url: 'https://tools.codelife.cafe/hash/',
+		category: '開発ツール',
+		webMcpSupported: true,
+		webMcpToolNames: ['generate_hash'],
+	});
+});
+
+test('list_tools: 出力の関数名配列は入力カタログと別の配列にする', async () => {
+	const result = await getTool('list_tools').run({});
+	assert.ok(result.ok);
+	const { tools } = result.value as { tools: { webMcpToolNames: string[] }[] };
+	assert.notEqual(tools[1].webMcpToolNames, FIXTURE_CATALOG[1].webMcpToolNames);
 });
 
 test('list_tools: undefined / null 入力も許容する', async () => {
@@ -86,6 +113,29 @@ test('search_tools: カテゴリでも一致する', async () => {
 		tools.map((t) => t.id),
 		['hash'],
 	);
+});
+
+test('search_tools: WebMCPツール名でも一致し、対応有無と関数名を返す', async () => {
+	const result = await getTool('search_tools').run({ query: 'generate_HASH' });
+	assert.ok(result.ok);
+	const { tools } = result.value as {
+		tools: {
+			id: string;
+			webMcpSupported: boolean;
+			webMcpToolNames: string[];
+		}[];
+	};
+	assert.deepEqual(tools, [
+		{
+			id: 'hash',
+			title: 'ハッシュ生成',
+			description: 'MD5 / SHA-256 / SHA-512 のハッシュ値を計算。',
+			url: 'https://tools.codelife.cafe/hash/',
+			category: '開発ツール',
+			webMcpSupported: true,
+			webMcpToolNames: ['generate_hash'],
+		},
+	]);
 });
 
 test('search_tools: 一致なしは空配列を返す', async () => {
