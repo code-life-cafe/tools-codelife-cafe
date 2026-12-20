@@ -8,14 +8,14 @@ import { expect, test } from './fixtures/base';
 
 // ChromiumのネイティブWebMCP実装（document.modelContext）で、登録と実行を確かめる（Issue #918）。
 // 他のWebMCPのE2Eは document.modelContext / navigator.modelContext を mock に差し替えて
-// 登録内容を見ている。ここでは mock を使わず、ブラウザ内エージェントと同じ経路
-// （Chrome DevTools Protocol の WebMCP ドメイン: toolsAdded / invokeTool / toolResponded）で
-// ツールを発見・実行する。ネイティブ実装はスキーマを検査するので、mock では
-// 見つからない登録拒否もここで落ちる。
+// 登録内容を見ている。ここでは mock を使わず、ネイティブの document.modelContext.getTools() で
+// 登録を確かめ、ブラウザ内エージェントと同じ経路（Chrome DevTools Protocol の WebMCP ドメイン:
+// invokeTool / toolResponded）でツールを実行する。登録・解除の回数は toolsAdded / toolsRemoved で数える。
+// ネイティブ実装はスキーマを検査するので、mock では見つからない登録拒否もここで落ちる。
 //
 // WebMCP は Chrome では Origin Trial かテスト用フラグでしか有効にならないため、
 // このファイルだけ --enable-features=WebMCP（chrome://flags/#enable-webmcp-testing 相当）で起動する。
-// CDP を使うので chromium プロジェクトだけで実行する。
+// 登録処理は画面幅に依存しないので、デスクトップの chromium プロジェクトだけで実行する。
 test.use({ launchOptions: { args: ['--enable-features=WebMCP'] } });
 
 test.beforeEach(({ browserName }, testInfo) => {
@@ -34,6 +34,9 @@ interface ToolResponse {
 
 class NativeWebMcpClient {
 	private readonly responses = new Map<string, ToolResponse>();
+	/** CDP の toolsAdded / toolsRemoved で数えた、ツール名ごとの追加・削除回数 */
+	readonly added = new Map<string, number>();
+	readonly removed = new Map<string, number>();
 
 	private constructor(
 		private readonly page: Page,
@@ -43,6 +46,13 @@ class NativeWebMcpClient {
 			const response = event as unknown as ToolResponse;
 			this.responses.set(response.invocationId, response);
 		});
+		const count = (target: Map<string, number>) => (event: unknown) => {
+			for (const tool of (event as { tools: { name: string }[] }).tools) {
+				target.set(tool.name, (target.get(tool.name) ?? 0) + 1);
+			}
+		};
+		session.on('WebMCP.toolsAdded', count(this.added));
+		session.on('WebMCP.toolsRemoved', count(this.removed));
 	}
 
 	static async connect(page: Page): Promise<NativeWebMcpClient> {
@@ -129,14 +139,24 @@ test.describe('ネイティブWebMCPでの発見と実行', () => {
 
 		const list = await client.call('list_tools', {});
 		const listed = list.tools as { id: string; url: string }[];
-		expect(listed.length).toBe(toolCatalog.length);
+		// トップの list_tools は公開中のツールだけを返す（src/pages/index.astro）
+		expect(listed.length).toBe(
+			toolCatalog.filter((t) => t.published !== false).length,
+		);
 
 		const search = await client.call('search_tools', { query: 'ハッシュ' });
 		const hits = search.tools as { id: string; url: string }[];
 		expect(hits[0]).toMatchObject({
 			id: 'hash',
 			url: 'https://tools.codelife.cafe/hash/',
+			webMcpSupported: true,
+			webMcpToolNames: ['generate_hash'],
 		});
+		// WebMCP の関数名でも検索できる（#918 P1-A）
+		const byName = await client.call('search_tools', { query: 'format_json' });
+		expect((byName.tools as { id: string }[]).map((t) => t.id)).toEqual([
+			'json-formatter',
+		]);
 
 		expect(await client.callExpectingError('search_tools', {})).toContain(
 			'"query"',
@@ -210,6 +230,12 @@ test.describe('ネイティブWebMCPでの発見と実行', () => {
 		const names = await client.toolNames();
 		expect(names).not.toContain('generate_hash');
 		expect(new Set(names).size).toBe(names.length);
+		// 各ページで1回ずつだけ登録される（同名の重複登録はネイティブ側が拒否して見えなくなるため、
+		// getTools() ではなくCDPの追加イベントの回数で確かめる）
+		expect(client.added.get('generate_hash')).toBe(1);
+		for (const name of siteWebMcpToolNames) {
+			expect(client.added.get(name), name).toBe(1);
+		}
 	});
 });
 
