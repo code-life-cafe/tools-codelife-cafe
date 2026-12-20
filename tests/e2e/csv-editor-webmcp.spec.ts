@@ -325,7 +325,7 @@ test('TSV・型明示・厳密構文・複数エラー優先順位・境界を�
 		expect((await execute(page, input)).isError).toBe(true);
 });
 
-test('本文/結果/条件の通信・保存・consoleなし、MCP由来計測なし', async ({
+test('本文/結果/条件の通信・保存・consoleなし、MCP実行の計測は tool_run（source=api）だけ', async ({
 	page,
 	createToolPage,
 }) => {

@@ -188,7 +188,7 @@ test('実登録経路の境界・異常系とReactアンマウント解除/再�
 	await expect.poll(() => names(page)).toEqual(['convert_unicode']);
 });
 
-test('MCP入力と結果は通信・console・storage・URLへ流れず、MCP由来の計測を追加しない', async ({
+test('MCP入力と結果は通信・console・storage・URLへ流れず、MCP実行の計測は tool_run（source=api）だけ', async ({
 	page,
 	createToolPage,
 }) => {

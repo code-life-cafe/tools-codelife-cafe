@@ -539,7 +539,7 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 		).toBe(true);
 
 		// ツールの実行で増えた通信は、同じサイトの上2桁のファイル1件だけ。
-		// WebMCP実行の匿名計測（/api/event、#923）は除いて数える。送信内容は下で確かめる
+		// WebMCP実行の匿名計測（/api/event、#923）は除いて数える。下の検査はURLの確認で、計測本文に入力が入らないことは webmcp-native.spec.ts で確かめる
 		const added = requested
 			.slice(beforeCount)
 			.map((url) => new URL(url))
