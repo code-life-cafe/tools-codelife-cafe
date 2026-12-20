@@ -49,4 +49,29 @@ test.describe('背景削除ツール', () => {
 			page.getByRole('button', { name: /セキュリティ情報を表示/ }),
 		).toBeVisible();
 	});
+
+	test('Workerを読み込めないと日本語エラーを出し、処理中表示が終わる（#880 候補1）', async ({
+		page,
+	}) => {
+		// Worker のスクリプトを読み込み時に例外を投げるものへ差し替える
+		await page.context().route('**/bg-remove.worker*.js', (route) =>
+			route.fulfill({
+				contentType: 'text/javascript',
+				body: "throw new Error('e2e: worker load failure');",
+			}),
+		);
+
+		await page
+			.locator('input[type="file"]')
+			.first()
+			.setInputFiles('tests/e2e/fixtures/sample-400x300.png');
+
+		await expect(
+			page.getByText('処理の準備に失敗しました。ページを再読み込みして'),
+		).toBeVisible({ timeout: 15000 });
+		await expect(
+			page.getByText(/AIモデルをロード中|AI背景削除を実行中/),
+		).toHaveCount(0);
+		await expect(page.getByRole('switch')).toBeEnabled();
+	});
 });

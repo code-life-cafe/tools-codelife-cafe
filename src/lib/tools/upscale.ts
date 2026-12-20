@@ -7,6 +7,7 @@ import type {
 	UpscaleWorkerRequest,
 	UpscaleWorkerResponse,
 } from '@/workers/upscale.worker';
+import { onWorkerFailure, WORKER_FAILURE_MESSAGE } from '../worker-failure.ts';
 import type { ProgressInfo, UpscaleOptions } from './upscale-core';
 
 // 純粋ロジック・型を再エクスポート（UI / テストはここから import 可能）
@@ -17,10 +18,16 @@ let worker: Worker | null = null;
 
 function getWorker(): Worker {
 	if (!worker) {
-		worker = new Worker(
+		const created = new Worker(
 			new URL('../../workers/upscale.worker.ts', import.meta.url),
 			{ type: 'module' },
 		);
+		// 失敗した Worker は再利用せず、次回の呼び出しで作り直す
+		onWorkerFailure(created, () => {
+			created.terminate();
+			if (worker === created) worker = null;
+		});
+		worker = created;
 	}
 	return worker;
 }
@@ -46,6 +53,16 @@ export function upscaleImage(
 		const w = getWorker();
 		const id = crypto.randomUUID();
 
+		const cleanup = () => {
+			w.removeEventListener('message', handler);
+			stopFailureWatch();
+		};
+		// 読み込み失敗等で結果が返らない場合に「処理中」のまま止まらないようにする
+		const stopFailureWatch = onWorkerFailure(w, () => {
+			w.removeEventListener('message', handler);
+			reject(new Error(WORKER_FAILURE_MESSAGE));
+		});
+
 		const handler = (e: MessageEvent<UpscaleWorkerResponse>) => {
 			const msg = e.data;
 
@@ -56,7 +73,7 @@ export function upscaleImage(
 			if (!('id' in msg) || msg.id !== id) return;
 
 			if (msg.type === 'result') {
-				w.removeEventListener('message', handler);
+				cleanup();
 				const rgba = new Uint8ClampedArray(msg.data);
 				const imageData = new ImageData(rgba, msg.width, msg.height);
 				const canvas = document.createElement('canvas');
@@ -76,7 +93,7 @@ export function upscaleImage(
 			}
 
 			if (msg.type === 'error') {
-				w.removeEventListener('message', handler);
+				cleanup();
 				reject(new Error(msg.message));
 			}
 		};
@@ -96,6 +113,9 @@ export function upscaleImage(
 					[buffer],
 				);
 			})
-			.catch(reject);
+			.catch((err) => {
+				cleanup();
+				reject(err);
+			});
 	});
 }

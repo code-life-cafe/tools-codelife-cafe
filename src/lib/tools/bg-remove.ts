@@ -6,6 +6,7 @@ import type {
 	WorkerRequest,
 	WorkerResponse,
 } from '@/workers/bg-remove.worker';
+import { onWorkerFailure, WORKER_FAILURE_MESSAGE } from '../worker-failure.ts';
 
 export type { ModelMode };
 
@@ -31,10 +32,18 @@ let activeCall: {
 
 function getWorker(): Worker {
 	if (!worker) {
-		worker = new Worker(
+		const created = new Worker(
 			new URL('../../workers/bg-remove.worker.ts', import.meta.url),
 			{ type: 'module' },
 		);
+		// 読み込み失敗・未捕捉例外・メッセージ復元失敗では結果が返らないため、
+		// 進行中の呼び出しを reject し、次回は Worker を作り直す。
+		onWorkerFailure(created, () => {
+			cancelActiveCall(created, WORKER_FAILURE_MESSAGE);
+			created.terminate();
+			if (worker === created) worker = null;
+		});
+		worker = created;
 	}
 	return worker;
 }
