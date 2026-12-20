@@ -15,6 +15,7 @@ type RegisteredTool = {
 type McpWindow = Window & {
 	__mcpTools: RegisteredTool[];
 	__outbound: string[];
+	__pendingBeacons: number;
 };
 
 const CANARY = 'canarymarkerqz';
@@ -26,6 +27,7 @@ async function installProbes(page: Page) {
 		const state = window as unknown as McpWindow;
 		state.__mcpTools = [];
 		state.__outbound = [];
+		state.__pendingBeacons = 0;
 		Object.defineProperty(document, 'modelContext', {
 			configurable: true,
 			value: {
@@ -49,7 +51,16 @@ async function installProbes(page: Page) {
 		};
 		const originalBeacon = navigator.sendBeacon?.bind(navigator);
 		navigator.sendBeacon = (url, data) => {
-			record('beacon', url, data);
+			// 計測（#923）の本文は Blob。String() では "[object Blob]" になり中身を確かめられないため、読んでから記録する
+			if (data instanceof Blob) {
+				state.__pendingBeacons += 1;
+				void data.text().then((text) => {
+					record('beacon', url, text);
+					state.__pendingBeacons -= 1;
+				});
+			} else {
+				record('beacon', url, data);
+			}
 			return originalBeacon ? originalBeacon(url, data) : false;
 		};
 	});
@@ -125,6 +136,43 @@ async function snapshot(page: Page) {
 	});
 }
 
+/** WebMCP実行の計測（tool_run、source=api）の本文を、読み終わるのを待って返す。 */
+async function readRunEvents(
+	page: Page,
+	expectedCount: number,
+): Promise<Record<string, unknown>[]> {
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const state = window as unknown as McpWindow;
+				return state.__pendingBeacons === 0
+					? state.__outbound.filter((entry) =>
+							entry.startsWith('beacon /api/event '),
+						).length
+					: -1;
+			}),
+		)
+		.toBeGreaterThanOrEqual(expectedCount);
+	const entries = await page.evaluate(() =>
+		(window as unknown as McpWindow).__outbound.filter((entry) =>
+			entry.startsWith('beacon /api/event '),
+		),
+	);
+	return entries
+		.map(
+			(entry) =>
+				JSON.parse(entry.slice('beacon /api/event '.length)) as Record<
+					string,
+					unknown
+				>,
+		)
+		.filter((body) => body.event === 'tool_run')
+		.filter(
+			(body) =>
+				(body.props as { source?: string } | undefined)?.source === 'api',
+		);
+}
+
 async function expectNoLeak(page: Page) {
 	const { outbound, stored } = await page.evaluate(() => ({
 		outbound: (window as unknown as McpWindow).__outbound,
@@ -195,6 +243,17 @@ test.describe('WebMCP 暗号・QRコード生成（#925）', () => {
 		expect(missingShift.isError).toBe(true);
 		expect(String(missingShift.error)).not.toContain(CANARY);
 
+		// 実行ごとに計測が1件送られ、本文はページ名・経路・重複防止キーだけ（入力・出力・関数名なし）
+		const runs = await readRunEvents(page, 6);
+		expect(runs).toHaveLength(6);
+		for (const run of runs) {
+			expect(Object.keys(run.props as object).sort()).toEqual([
+				'dedupeKey',
+				'source',
+				'tool',
+			]);
+			expect(run.props).toMatchObject({ tool: 'cipher', source: 'api' });
+		}
 		expect(await snapshot(page)).toEqual(before);
 		await expectNoLeak(page);
 	});
@@ -247,6 +306,17 @@ test.describe('WebMCP 暗号・QRコード生成（#925）', () => {
 			(await execute(page, 'generate_qr_code', { text: ' ' })).isError,
 		).toBe(true);
 
+		// 実行ごとに計測が1件送られ、本文はページ名・経路・重複防止キーだけ（入力・出力・関数名なし）
+		const runs = await readRunEvents(page, 3);
+		expect(runs).toHaveLength(3);
+		for (const run of runs) {
+			expect(Object.keys(run.props as object).sort()).toEqual([
+				'dedupeKey',
+				'source',
+				'tool',
+			]);
+			expect(run.props).toMatchObject({ tool: 'qr-generator', source: 'api' });
+		}
 		expect(await snapshot(page)).toEqual(before);
 		await expectNoLeak(page);
 	});
