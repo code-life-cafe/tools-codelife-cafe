@@ -38,6 +38,8 @@ test('validation: isObject returns false for non-objects', () => {
 	assert.equal(isObject('string'), false);
 	assert.equal(isObject(42), false);
 	assert.equal(isObject(true), false);
+	assert.equal(isObject([]), false);
+	assert.equal(isObject([{ a: 1 }]), false);
 });
 
 test('validation: requireString succeeds for string values', () => {

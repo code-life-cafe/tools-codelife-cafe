@@ -159,6 +159,16 @@ test('buildValidator: オブジェクトでない入力を拒否する', () => {
 	assert.equal(validate(null).ok, false);
 	assert.equal(validate('string').ok, false);
 	assert.equal(validate(42).ok, false);
+	assert.equal(validate([]).ok, false);
+});
+
+test('buildValidator: すべて任意の params でも配列の入力は拒否する', () => {
+	const validate = buildValidator({
+		text: { type: 'string', description: 'text', required: false },
+	});
+	assert.equal(validate(undefined).ok, true);
+	assert.equal(validate({}).ok, true);
+	assert.equal(validate([]).ok, false);
 });
 
 // --- generateWebMcpDescriptor（宣言的定義 → 実行可能ディスクリプタの経路） ---
