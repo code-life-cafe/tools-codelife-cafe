@@ -115,7 +115,12 @@ async function snapshot(page: Page) {
 					: el.value,
 			),
 			local: read(localStorage),
-			session: read(sessionStorage),
+			// 匿名計測のタブ限りのID（WebMCP実行の計測で作られる、#923）は入力・結果ではないので比較しない
+			session: Object.fromEntries(
+				Object.entries(read(sessionStorage)).filter(
+					([key]) => key !== 'clc_analytics_session_id',
+				),
+			),
 		};
 	});
 }
@@ -533,8 +538,12 @@ test.describe('WebMCP テキスト入出力系ツール（#900）', () => {
 			(await execute(page, 'lookup_zipcode', { zipcode: CANARY })).isError,
 		).toBe(true);
 
-		// ツールの実行で増えた通信は、同じサイトの上2桁のファイル1件だけ
-		const added = requested.slice(beforeCount).map((url) => new URL(url));
+		// ツールの実行で増えた通信は、同じサイトの上2桁のファイル1件だけ。
+		// WebMCP実行の匿名計測（/api/event、#923）は除いて数える。送信内容は下で確かめる
+		const added = requested
+			.slice(beforeCount)
+			.map((url) => new URL(url))
+			.filter((url) => url.pathname !== '/api/event');
 		expect(added.map((url) => url.pathname)).toEqual(['/data/zipcode/10.json']);
 		expect(added[0].origin).toBe(new URL(page.url()).origin);
 		expect(added[0].search).toBe('');

@@ -1,3 +1,4 @@
+import { generateDedupeKey, track } from './analytics.ts';
 import type { WebMcpToolDefinition } from './webmcp/tool-factory.ts';
 
 export type WebMcpTool = {
@@ -13,12 +14,42 @@ type MaybeDisposable =
 	| { dispose?: () => void; unregister?: () => void }
 	| (() => void);
 
+/** slugとして送れる形（functions/api/event.ts の検証と同じ） */
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/**
+ * WebMCP実行の計測に使うページのslug。パスの先頭セグメント（/cipher/morse/ → cipher）。
+ * トップページは `top`。slugの形でなければ undefined（送らない）。
+ */
+export function getWebMcpPageSlug(pathname: string): string | undefined {
+	const first = pathname.split('/').filter(Boolean)[0];
+	const slug = first === undefined ? 'top' : first;
+	return SLUG_PATTERN.test(slug) ? slug : undefined;
+}
+
+/**
+ * WebMCPツールの実行1回につき、既存の tool_run を source='api' で1回送る（Issue #923）。
+ * 入力・出力・エラー文・ツール関数名は送らない。tool_engage は発火させない。
+ * 計測の失敗はツールの実行に影響させない。
+ */
+function trackWebMcpRun(): void {
+	try {
+		if (typeof location === 'undefined') return;
+		const tool = getWebMcpPageSlug(location.pathname);
+		if (!tool) return;
+		track('tool_run', { tool, source: 'api', dedupeKey: generateDedupeKey() });
+	} catch {
+		/* 計測失敗でツールを止めない */
+	}
+}
+
 function wrapToolForClient(tool: WebMcpToolDefinition): WebMcpTool {
 	const wrapped: WebMcpTool = {
 		name: tool.name,
 		description: tool.description,
 		inputSchema: tool.inputSchema,
 		async execute(input: unknown) {
+			trackWebMcpRun();
 			const result = await tool.run(input);
 			if (result.ok) {
 				return result.value;

@@ -135,7 +135,12 @@ async function snapshot(page: Page) {
 			badge: document.body.innerText.match(/\d+行を変換しました/)?.[0] ?? null,
 			href: location.href,
 			local: read(localStorage),
-			session: read(sessionStorage),
+			// 匿名計測のタブ限りのID（WebMCP実行の計測で作られる、#923）は入力・結果ではないので比較しない
+			session: Object.fromEntries(
+				Object.entries(read(sessionStorage)).filter(
+					([key]) => key !== 'clc_analytics_session_id',
+				),
+			),
 			cookie: document.cookie,
 			databases: (await indexedDB.databases?.()) ?? [],
 			caches: await caches.keys(),
