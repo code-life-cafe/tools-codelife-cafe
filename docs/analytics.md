@@ -52,6 +52,7 @@ CODE:LIFE Tools はクライアントサイド完結のツール集であり、�
   - `paste`: クリップボード貼り付け（`Ctrl+V` 等）
   - `shortcut`: キーボードショートカット起点の実行
   - `api`: WebMCP 等、UIを介さないプログラム的な呼び出し
+    - **WebMCP実行の計測（Issue #923、2026-12-20 marumo承認）**: `provideToolsFromFactory` で登録したWebMCPツールが実行されるたびに、共通ラッパー（`src/lib/webmcp.ts` の `trackWebMcpRun`）が `tool_run` を `source:'api'` で1回送る。`tool` はページのslug（パスの先頭セグメント。`/cipher/morse/` は `cipher`、トップページのサイト共通ツール `list_tools` / `search_tools` は `top`）。入力の検証で失敗した呼び出しも実行試行として数える。**入力・出力・エラー文・ツール関数名は送らない**。`tool_engage` は発火させない（人の操作の指標と分ける）。WebMCPのエージェントは利用者のブラウザ内で動くため、`blob6`（traffic_type）は多くが `human` になる。関数名・成功/失敗の区別は送っていない（追加はAllowlist拡張でC）。
   - `unknown`: 上記のいずれにも分類できない、または `functions/api/event.ts` 側で不正な値として棄却された場合のフォールバック
   - 実コードの既存起点に合わせた列挙であり、新しい起点が生じた場合は最小限追加してよい（`src/lib/analytics.ts` の `ToolRunSource` と `functions/api/event.ts` の `ALLOWED_TOOL_RUN_SOURCES` の両方を更新する）。
   - `trackRun(source)` は明示的に起点を渡せる呼び出し元（`Base64Converter.tsx`、`BgRemove.tsx`、`CsvEditor.tsx` 等）でのみ意味のある値を送る。それ以外の呼び出し元は既定値 `button` のまま横展開されており、必要に応じて個別に置き換えていく。

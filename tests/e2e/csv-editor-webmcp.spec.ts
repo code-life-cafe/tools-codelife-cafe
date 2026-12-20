@@ -119,7 +119,12 @@ async function snapshot(page: Page) {
 			Array.from(r.querySelectorAll('input')).map((e) => e.value),
 		),
 		local: { ...localStorage },
-		session: { ...sessionStorage },
+		// 匿名計測のタブ限りのID（WebMCP実行の計測で作られる、#923）は入力・結果ではないので比較しない
+		session: Object.fromEntries(
+			Object.entries({ ...sessionStorage }).filter(
+				([key]) => key !== 'clc_analytics_session_id',
+			),
+		),
 		url: location.href,
 	}));
 }
@@ -355,7 +360,16 @@ test('本文/結果/条件の通信・保存・consoleなし、MCP由来計測�
 			expect(line).not.toContain(secret);
 			expect(line).not.toContain(encodeURIComponent(secret));
 		}
-	expect(requests.slice(offset).join('\n')).not.toMatch(/tool_run|tool_engage/);
+	// MCP実行で送ってよい計測は tool_run（source=api）だけ（#923）。tool_engage は出さない
+	const mcpEvents = requests
+		.slice(offset)
+		.filter((line) => line.includes('/api/event'));
+	expect(mcpEvents.length).toBeGreaterThan(0);
+	for (const line of mcpEvents) {
+		expect(line).toContain('"event":"tool_run"');
+		expect(line).toContain('"source":"api"');
+		expect(line).not.toContain('tool_engage');
+	}
 });
 for (const mode of ['unsupported', 'incomplete', 'throw'] as const)
 	test(`${mode}: 通常CSV編集は利用可能`, async ({ page, createToolPage }) => {

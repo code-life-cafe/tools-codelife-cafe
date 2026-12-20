@@ -219,6 +219,61 @@ test.describe('ネイティブWebMCPでの発見と実行', () => {
 		).toContain('"indent"');
 	});
 
+	test('WebMCPの実行を tool_run（source=api）で計測し、入力・出力・関数名は送らない（#923）', async ({
+		page,
+	}) => {
+		const events: { event: string; props: Record<string, unknown> }[] = [];
+		const bodies: string[] = [];
+		await page.route('**/api/event', async (route) => {
+			const body = route.request().postData() ?? '';
+			bodies.push(body);
+			try {
+				events.push(JSON.parse(body));
+			} catch {
+				/* 計測以外の本文は無視 */
+			}
+			await route.fulfill({ status: 204 });
+		});
+		const client = await NativeWebMcpClient.connect(page);
+		await page.goto('/hash/');
+		await client.waitForTools(['generate_hash']);
+
+		const marker = 'WEBMCP_PRIVACY_MARKER_923';
+		const output = await client.call('generate_hash', {
+			text: marker,
+			algorithm: 'sha-256',
+		});
+		// 入力の検証で失敗する呼び出しも、実行の試行として1回数える
+		await client.callExpectingError('generate_hash', { text: marker });
+
+		const apiRuns = () =>
+			events.filter((e) => e.event === 'tool_run' && e.props.source === 'api');
+		await expect.poll(() => apiRuns().length).toBe(2);
+		for (const run of apiRuns()) {
+			expect(Object.keys(run.props).sort()).toEqual([
+				'dedupeKey',
+				'source',
+				'tool',
+			]);
+			expect(run.props.tool).toBe('hash');
+		}
+		const sent = bodies.join('\n');
+		expect(sent).not.toContain(marker);
+		expect(sent).not.toContain(String(output.hash));
+		expect(sent).not.toContain('generate_hash');
+		// エージェントの実行では、人の操作の指標（tool_engage）を発火させない
+		expect(events.some((e) => e.event === 'tool_engage')).toBe(false);
+
+		// トップのサイト共通ツールは tool=top で数える
+		await page.goto('/');
+		await client.waitForTools(siteWebMcpToolNames);
+		await client.call('search_tools', { query: marker });
+		await expect
+			.poll(() => apiRuns().filter((e) => e.props.tool === 'top').length)
+			.toBe(1);
+		expect(bodies.join('\n')).not.toContain(marker);
+	});
+
 	test('ページを移ると前のページのツールが残らず、重複登録もない', async ({
 		page,
 	}) => {

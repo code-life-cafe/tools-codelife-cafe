@@ -75,7 +75,12 @@ async function snapshot(page: Page) {
 			t.getAttribute('aria-selected'),
 		]),
 		local: { ...localStorage },
-		session: { ...sessionStorage },
+		// 匿名計測のタブ限りのID（WebMCP実行の計測で作られる、#923）は入力・結果ではないので比較しない
+		session: Object.fromEntries(
+			Object.entries({ ...sessionStorage }).filter(
+				([key]) => key !== 'clc_analytics_session_id',
+			),
+		),
 		url: location.href,
 	}));
 }

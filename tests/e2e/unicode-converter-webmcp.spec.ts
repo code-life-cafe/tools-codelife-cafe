@@ -92,7 +92,12 @@ async function snapshot(page: Page) {
 			.querySelector('[role="switch"]')
 			?.getAttribute('aria-checked'),
 		local: { ...localStorage },
-		session: { ...sessionStorage },
+		// 匿名計測のタブ限りのID（WebMCP実行の計測で作られる、#923）は入力・結果ではないので比較しない
+		session: Object.fromEntries(
+			Object.entries({ ...sessionStorage }).filter(
+				([key]) => key !== 'clc_analytics_session_id',
+			),
+		),
 		url: location.href,
 	}));
 }
@@ -216,7 +221,16 @@ test('MCP入力と結果は通信・console・storage・URLへ流れず、MCP由
 		expect(record).not.toContain(marker);
 		expect(record).not.toContain(encodeURIComponent(marker));
 	}
-	expect(requests.slice(offset).join('\n')).not.toMatch(/tool_run|tool_engage/);
+	// MCP実行で送ってよい計測は tool_run（source=api）だけ（#923）。tool_engage は出さない
+	const mcpEvents = requests
+		.slice(offset)
+		.filter((line) => line.includes('/api/event'));
+	expect(mcpEvents.length).toBeGreaterThan(0);
+	for (const line of mcpEvents) {
+		expect(line).toContain('"event":"tool_run"');
+		expect(line).toContain('"source":"api"');
+		expect(line).not.toContain('tool_engage');
+	}
 });
 
 for (const mode of ['unsupported', 'incomplete', 'throw'] as const)
