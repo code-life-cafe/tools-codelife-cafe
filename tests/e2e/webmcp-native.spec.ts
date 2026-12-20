@@ -1,0 +1,228 @@
+import type { CDPSession, Page } from '@playwright/test';
+import { toolCatalog } from '../../src/lib/tools/catalog.ts';
+import {
+	getWebMcpToolNamesByToolId,
+	siteWebMcpToolNames,
+} from '../../src/lib/webmcp/supported-tools.ts';
+import { expect, test } from './fixtures/base';
+
+// ChromiumのネイティブWebMCP実装（document.modelContext）で、登録と実行を確かめる（Issue #918）。
+// 他のWebMCPのE2Eは document.modelContext / navigator.modelContext を mock に差し替えて
+// 登録内容を見ている。ここでは mock を使わず、ブラウザ内エージェントと同じ経路
+// （Chrome DevTools Protocol の WebMCP ドメイン: toolsAdded / invokeTool / toolResponded）で
+// ツールを発見・実行する。ネイティブ実装はスキーマを検査するので、mock では
+// 見つからない登録拒否もここで落ちる。
+//
+// WebMCP は Chrome では Origin Trial かテスト用フラグでしか有効にならないため、
+// このファイルだけ --enable-features=WebMCP（chrome://flags/#enable-webmcp-testing 相当）で起動する。
+// CDP を使うので chromium プロジェクトだけで実行する。
+test.use({ launchOptions: { args: ['--enable-features=WebMCP'] } });
+
+test.beforeEach(({ browserName }, testInfo) => {
+	test.skip(
+		browserName !== 'chromium' || testInfo.project.name !== 'chromium',
+		'ネイティブWebMCPはデスクトップChromiumプロジェクトだけで確認する',
+	);
+});
+
+interface ToolResponse {
+	invocationId: string;
+	status: 'Completed' | 'Canceled' | 'Error';
+	output?: unknown;
+	errorText?: string;
+}
+
+class NativeWebMcpClient {
+	private readonly responses = new Map<string, ToolResponse>();
+
+	private constructor(
+		private readonly page: Page,
+		private readonly session: CDPSession,
+	) {
+		session.on('WebMCP.toolResponded', (event) => {
+			const response = event as unknown as ToolResponse;
+			this.responses.set(response.invocationId, response);
+		});
+	}
+
+	static async connect(page: Page): Promise<NativeWebMcpClient> {
+		const session = await page.context().newCDPSession(page);
+		const client = new NativeWebMcpClient(page, session);
+		// enable 時点で登録済みのツールも toolsAdded で届く
+		await session.send('WebMCP.enable' as never);
+		return client;
+	}
+
+	/** ページの document.modelContext.getTools() が返すツール名（登録順） */
+	async toolNames(): Promise<string[]> {
+		return this.page.evaluate(async () => {
+			const ctx = (
+				document as unknown as {
+					modelContext?: { getTools?: () => Promise<{ name: string }[]> };
+				}
+			).modelContext;
+			if (!ctx?.getTools) return [];
+			return (await ctx.getTools()).map((tool) => tool.name);
+		});
+	}
+
+	async waitForTools(expected: readonly string[]): Promise<void> {
+		await expect
+			.poll(async () => [...(await this.toolNames())].sort(), {
+				message: 'ネイティブ document.modelContext に登録されたツール',
+			})
+			.toEqual([...expected].sort());
+	}
+
+	async invoke(
+		toolName: string,
+		input: Record<string, unknown>,
+	): Promise<ToolResponse> {
+		const { frameTree } = (await this.session.send('Page.getFrameTree')) as {
+			frameTree: { frame: { id: string } };
+		};
+		const { invocationId } = (await this.session.send(
+			'WebMCP.invokeTool' as never,
+			{ frameId: frameTree.frame.id, toolName, input } as never,
+		)) as { invocationId: string };
+		await expect
+			.poll(() => this.responses.has(invocationId), {
+				message: `${toolName} の応答`,
+			})
+			.toBe(true);
+		return this.responses.get(invocationId) as ToolResponse;
+	}
+
+	/** 成功した呼び出しの出力を返す。サイトのエラー（isError）も失敗として扱う */
+	async call(
+		toolName: string,
+		input: Record<string, unknown>,
+	): Promise<Record<string, unknown>> {
+		const response = await this.invoke(toolName, input);
+		expect(response.status, JSON.stringify(response)).toBe('Completed');
+		const output = response.output as Record<string, unknown>;
+		expect(output.isError, JSON.stringify(output)).toBeUndefined();
+		return output;
+	}
+
+	/** サイトが返す、AIが入力を直せるエラー文を返す */
+	async callExpectingError(
+		toolName: string,
+		input: Record<string, unknown>,
+	): Promise<string> {
+		const response = await this.invoke(toolName, input);
+		expect(response.status, JSON.stringify(response)).toBe('Completed');
+		const output = response.output as { error?: unknown; isError?: unknown };
+		expect(output.isError, JSON.stringify(output)).toBe(true);
+		expect(typeof output.error).toBe('string');
+		return output.error as string;
+	}
+}
+
+test.describe('ネイティブWebMCPでの発見と実行', () => {
+	test('トップで list_tools・search_tools を発見し、検索とエラーを返せる', async ({
+		page,
+	}) => {
+		const client = await NativeWebMcpClient.connect(page);
+		await page.goto('/');
+		await client.waitForTools(siteWebMcpToolNames);
+
+		const list = await client.call('list_tools', {});
+		const listed = list.tools as { id: string; url: string }[];
+		expect(listed.length).toBe(toolCatalog.length);
+
+		const search = await client.call('search_tools', { query: 'ハッシュ' });
+		const hits = search.tools as { id: string; url: string }[];
+		expect(hits[0]).toMatchObject({
+			id: 'hash',
+			url: 'https://tools.codelife.cafe/hash/',
+		});
+
+		expect(await client.callExpectingError('search_tools', {})).toContain(
+			'"query"',
+		);
+		expect(
+			await client.callExpectingError('search_tools', { query: '   ' }),
+		).toContain('空にできません');
+	});
+
+	test('/hash/ の generate_hash が正しい値と修正可能なエラーを返す', async ({
+		page,
+	}) => {
+		const client = await NativeWebMcpClient.connect(page);
+		await page.goto('/hash/');
+		await client.waitForTools(['generate_hash']);
+
+		expect(
+			await client.call('generate_hash', {
+				text: 'hello',
+				algorithm: 'sha-256',
+			}),
+		).toEqual({
+			hash: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+		});
+
+		expect(
+			await client.callExpectingError('generate_hash', { text: 'hello' }),
+		).toContain('"algorithm" は必須です');
+		expect(
+			await client.callExpectingError('generate_hash', {
+				text: 'hello',
+				algorithm: 'sha256',
+			}),
+		).toContain('md5, sha-256, sha-512');
+	});
+
+	test('/json-formatter/ の format_json が整形・最小化・構文エラーを返す', async ({
+		page,
+	}) => {
+		const client = await NativeWebMcpClient.connect(page);
+		await page.goto('/json-formatter/');
+		await client.waitForTools(['format_json']);
+
+		expect(
+			await client.call('format_json', {
+				json: '{"a":1,"big":12345678901234567890}',
+			}),
+		).toEqual({ output: '{\n  "a": 1,\n  "big": 12345678901234567890\n}' });
+		expect(
+			await client.call('format_json', {
+				json: '{ "a" : [1, 2] }',
+				minify: true,
+			}),
+		).toEqual({ output: '{"a":[1,2]}' });
+		expect(
+			await client.callExpectingError('format_json', { json: '{"a":' }),
+		).toContain('JSON構文エラー');
+		expect(
+			await client.callExpectingError('format_json', { json: '{}', indent: 3 }),
+		).toContain('"indent"');
+	});
+
+	test('ページを移ると前のページのツールが残らず、重複登録もない', async ({
+		page,
+	}) => {
+		const client = await NativeWebMcpClient.connect(page);
+		await page.goto('/hash/');
+		await client.waitForTools(['generate_hash']);
+		await page.goto('/');
+		await client.waitForTools(siteWebMcpToolNames);
+		const names = await client.toolNames();
+		expect(names).not.toContain('generate_hash');
+		expect(new Set(names).size).toBe(names.length);
+	});
+});
+
+const hrefById = new Map(toolCatalog.map((t) => [t.id, t.href]));
+
+test.describe('ネイティブWebMCPが対応表の全ツールを受け付ける', () => {
+	for (const [toolId, names] of getWebMcpToolNamesByToolId()) {
+		test(`${toolId}: ${names.join(', ')}`, async ({ page }) => {
+			const href = hrefById.get(toolId);
+			expect(href, `${toolId} の href`).toBeDefined();
+			const client = await NativeWebMcpClient.connect(page);
+			await page.goto(href as string);
+			await client.waitForTools(names);
+		});
+	}
+});
