@@ -13,15 +13,26 @@ export type SiteToolSummary = {
 	url: string;
 	category: string;
 	keywords: readonly string[];
+	/**
+	 * そのツールのページ（url）で登録される WebMCP ツール名。非対応なら空配列。
+	 * 正本は supported-tools.ts の getWebMcpToolNamesByToolId()（ビルド時に埋め込む）。
+	 */
+	webMcpToolNames: readonly string[];
 };
 
-type SiteToolOutput = Omit<SiteToolSummary, 'keywords'>;
+type SiteToolOutput = Omit<SiteToolSummary, 'keywords'> & {
+	webMcpSupported: boolean;
+};
 
 const MAX_QUERY_CHARS = 200;
 
 function toOutput(tool: SiteToolSummary): SiteToolOutput {
-	const { keywords: _keywords, ...rest } = tool;
-	return rest;
+	const { keywords: _keywords, webMcpToolNames, ...rest } = tool;
+	return {
+		...rest,
+		webMcpSupported: webMcpToolNames.length > 0,
+		webMcpToolNames: [...webMcpToolNames],
+	};
 }
 
 const TOOL_LIST_SCHEMA = {
@@ -37,8 +48,27 @@ const TOOL_LIST_SCHEMA = {
 					description: { type: 'string' },
 					url: { type: 'string' },
 					category: { type: 'string' },
+					webMcpSupported: {
+						type: 'boolean',
+						description:
+							'True if the tool page registers WebMCP tools / ツールのページがWebMCPツールを登録するか',
+					},
+					webMcpToolNames: {
+						type: 'array',
+						items: { type: 'string' },
+						description:
+							'WebMCP tool names available after opening url (empty if unsupported) / urlを開くと使えるWebMCPツール名（非対応なら空）',
+					},
 				},
-				required: ['id', 'title', 'description', 'url', 'category'],
+				required: [
+					'id',
+					'title',
+					'description',
+					'url',
+					'category',
+					'webMcpSupported',
+					'webMcpToolNames',
+				],
 			},
 		},
 	},
@@ -59,7 +89,7 @@ export function createSiteTools(
 	>({
 		name: 'list_tools',
 		description:
-			'List all web tools available on tools.codelife.cafe. Every tool runs entirely client-side and never sends input data to a server. / サイトで利用できる全Webツールの一覧を返す。全ツールがブラウザ内で完結し、入力データを外部送信しない。',
+			'List all web tools available on tools.codelife.cafe. Every tool runs entirely client-side and never sends input data to a server. Each entry has webMcpSupported and webMcpToolNames: open its url to call those WebMCP tools. / サイトで利用できる全Webツールの一覧を返す。全ツールがブラウザ内で完結し、入力データを外部送信しない。各項目の webMcpToolNames は、そのurlを開くと呼べるWebMCPツール名。',
 		inputSchema: { type: 'object', properties: {} },
 		outputSchema: TOOL_LIST_SCHEMA,
 		annotations: { readOnlyHint: true },
@@ -81,7 +111,7 @@ export function createSiteTools(
 	>({
 		name: 'search_tools',
 		description:
-			'Search tools.codelife.cafe web tools by keyword (Japanese or English). Matches tool title, description, category, and keywords. / キーワードでツールを検索する。タイトル・説明・カテゴリ・キーワードに部分一致したツールを返す。',
+			'Search tools.codelife.cafe web tools by keyword (Japanese or English). Matches tool title, description, category, keywords, and WebMCP tool names. Each result has webMcpSupported and webMcpToolNames: open its url to call those WebMCP tools. / キーワードでツールを検索する。タイトル・説明・カテゴリ・キーワード・WebMCPツール名に部分一致したツールを返す。各結果の webMcpToolNames は、そのurlを開くと呼べるWebMCPツール名。',
 		inputSchema: {
 			type: 'object',
 			properties: {
@@ -119,7 +149,8 @@ export function createSiteTools(
 						tool.title.toLowerCase().includes(q) ||
 						tool.description.toLowerCase().includes(q) ||
 						tool.category.toLowerCase().includes(q) ||
-						tool.keywords.some((k) => k.toLowerCase().includes(q)),
+						tool.keywords.some((k) => k.toLowerCase().includes(q)) ||
+						tool.webMcpToolNames.some((n) => n.toLowerCase().includes(q)),
 				)
 				.map(toOutput);
 			return { tools: hits };

@@ -1,3 +1,5 @@
+import { toolCatalog } from '../../src/lib/tools/catalog.ts';
+import { getWebMcpToolNamesByToolId } from '../../src/lib/webmcp/supported-tools.ts';
 import { expect, test } from './fixtures/base';
 
 interface WebMcpMockTool {
@@ -359,6 +361,41 @@ test.describe('WebMCP Tool Registration — homepage', () => {
 		expect(result.tools.length).toBeGreaterThan(0);
 		const hashEntry = result.tools.find((t) => t.id === 'hash');
 		expect(hashEntry?.url).toBe('https://tools.codelife.cafe/hash/');
+	});
+
+	test('list_tools の対応有無と関数名が対応表（supported-tools.ts）と一致する（#918 P1-A）', async ({
+		page,
+	}) => {
+		await page.addInitScript(WEBMCP_INIT_SCRIPT);
+		await page.goto('/');
+
+		const result = (await page.evaluate(async () => {
+			const tool = (window as unknown as WebMcpMockWindow).__webmcpCalls
+				.at(-1)
+				?.tools.find((t: WebMcpMockTool) => t.name === 'list_tools');
+			if (!tool) throw new Error('list_tools tool is not registered');
+			return await tool.execute({});
+		})) as {
+			tools: {
+				id: string;
+				webMcpSupported: boolean;
+				webMcpToolNames: string[];
+			}[];
+		};
+
+		const expected = getWebMcpToolNamesByToolId();
+		const published = toolCatalog.filter((t) => t.published !== false);
+		expect(result.tools.map((t) => t.id).sort()).toEqual(
+			published.map((t) => t.id).sort(),
+		);
+		for (const entry of result.tools) {
+			const names = [...(expected.get(entry.id) ?? [])];
+			expect(entry.webMcpToolNames, entry.id).toEqual(names);
+			expect(entry.webMcpSupported, entry.id).toBe(names.length > 0);
+		}
+		expect(result.tools.filter((t) => t.webMcpSupported)).toHaveLength(
+			[...expected.keys()].length,
+		);
 	});
 
 	for (const api of ['document', 'navigator'] as const) {
