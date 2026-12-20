@@ -117,6 +117,8 @@ export function createSiteTools(
 			properties: {
 				query: {
 					type: 'string',
+					minLength: 1,
+					maxLength: MAX_QUERY_CHARS,
 					description: 'Search keyword / 検索キーワード（日本語・英語）',
 				},
 			},
@@ -130,14 +132,15 @@ export function createSiteTools(
 			}
 			const query = requireString(input, 'query');
 			if (!query.ok) return query;
-			const trimmed = query.value.trim();
-			if (trimmed === '') {
-				return failure('"query" must not be empty / "query" は空にできません');
-			}
-			if (trimmed.length > MAX_QUERY_CHARS) {
+			// schema の maxLength と同じく、trim 前の長さで上限を検査する
+			if (query.value.length > MAX_QUERY_CHARS) {
 				return failure(
 					'"query" exceeds the maximum length / "query" が長すぎます',
 				);
+			}
+			const trimmed = query.value.trim();
+			if (trimmed === '') {
+				return failure('"query" must not be empty / "query" は空にできません');
 			}
 			return { ok: true, value: { query: trimmed } };
 		},

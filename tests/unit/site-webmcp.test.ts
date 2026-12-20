@@ -81,6 +81,8 @@ test('list_tools: undefined / null 入力も許容する', async () => {
 test('list_tools: オブジェクト以外の入力は拒否する', async () => {
 	assert.equal((await getTool('list_tools').run('x')).ok, false);
 	assert.equal((await getTool('list_tools').run(42)).ok, false);
+	assert.equal((await getTool('list_tools').run([])).ok, false);
+	assert.equal((await getTool('list_tools').run(['x'])).ok, false);
 });
 
 // --- search_tools ---
@@ -158,4 +160,25 @@ test('search_tools: queryが空・空白のみ・非文字列・欠落なら失�
 test('search_tools: 200文字を超えるqueryは拒否する', async () => {
 	const result = await getTool('search_tools').run({ query: 'あ'.repeat(201) });
 	assert.equal(result.ok, false);
+	assert.ok(
+		(await getTool('search_tools').run({ query: 'あ'.repeat(200) })).ok,
+	);
+});
+
+test('search_tools: 前後の空白を含めて200文字を超えるqueryも拒否する', async () => {
+	const tool = getTool('search_tools');
+	const padded = `${' '.repeat(10_000)}半角${' '.repeat(10_000)}`;
+	assert.equal((await tool.run({ query: padded })).ok, false);
+});
+
+test('search_tools: 配列の入力は拒否する', async () => {
+	assert.equal((await getTool('search_tools').run([])).ok, false);
+});
+
+test('search_tools: inputSchema の query は runtime と同じ長さ制約を宣言する', () => {
+	const schema = getTool('search_tools').inputSchema as {
+		properties: { query: { minLength?: number; maxLength?: number } };
+	};
+	assert.equal(schema.properties.query.minLength, 1);
+	assert.equal(schema.properties.query.maxLength, 200);
 });

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { WEBMCP_ORIGIN_TRIAL_TOKEN } from '../../src/lib/webmcp/origin-trial.ts';
 import { expect, test } from './fixtures/base';
 
 // Chrome では WebMCP（document.modelContext）は Origin Trial かテスト用フラグでしか公開されない（Issue #918）。
@@ -8,7 +9,11 @@ import { expect, test } from './fixtures/base';
 // 対照として、同じ応答からトークンの meta を除くと API が出ないことも確かめる。
 
 const PRODUCTION_ORIGIN = 'https://tools.codelife.cafe';
-const ORIGIN_TRIAL_META = /<meta http-equiv="origin-trial"[^>]*>/;
+// 別の Origin Trial の meta が増えても取り違えないよう、WebMCP のトークン値で特定する
+const WEBMCP_TOKEN_META = new RegExp(
+	`<meta http-equiv="origin-trial" content="${WEBMCP_ORIGIN_TRIAL_TOKEN.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}"\\s*/?>`,
+	'g',
+);
 
 test.beforeEach(({ browserName }, testInfo) => {
 	test.skip(
@@ -24,6 +29,12 @@ async function serveProductionOriginLocally(
 ) {
 	await page.context().route(`${PRODUCTION_ORIGIN}/**`, async (route) => {
 		const url = new URL(route.request().url());
+		// 計測の送信先は fixture（tests/e2e/fixtures/base.ts）の遮断に委ねる。
+		// このrouteは後から登録されて優先されるため、委ねないと fixture の記録を素通りする
+		if (url.pathname === '/api/event') {
+			await route.fallback();
+			return;
+		}
 		const response = await route.fetch({
 			url: new URL(url.pathname + url.search, baseURL).toString(),
 		});
@@ -35,13 +46,12 @@ async function serveProductionOriginLocally(
 			return;
 		}
 		const html = await response.text();
-		if (!stripToken) {
-			expect(html).toMatch(ORIGIN_TRIAL_META);
+		expect(html.match(WEBMCP_TOKEN_META)).toHaveLength(1);
+		const body = stripToken ? html.replace(WEBMCP_TOKEN_META, '') : html;
+		if (stripToken) {
+			expect(body).not.toContain(WEBMCP_ORIGIN_TRIAL_TOKEN);
 		}
-		await route.fulfill({
-			response,
-			body: stripToken ? html.replace(ORIGIN_TRIAL_META, '') : html,
-		});
+		await route.fulfill({ response, body });
 	});
 }
 

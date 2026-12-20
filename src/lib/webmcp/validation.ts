@@ -2,7 +2,7 @@ import type { WebMcpToolResult } from './errors.ts';
 import { failure } from './errors.ts';
 
 export function isObject(input: unknown): input is Record<string, unknown> {
-	return typeof input === 'object' && input !== null;
+	return typeof input === 'object' && input !== null && !Array.isArray(input);
 }
 
 export function requireString(
