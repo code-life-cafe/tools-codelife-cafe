@@ -19,10 +19,12 @@ All tools on this site run entirely in the browser (client-side). Input data is 
 
 On the homepage (https://tools.codelife.cafe/), the site registers WebMCP tools via the Model Context API on page load:
 
-- `list_tools` — returns the full catalog of available tools (id, title, description, url, category).
-- `search_tools` — searches the catalog by keyword (Japanese or English); input: `{ "query": "..." }`.
+- `list_tools` — returns the full catalog of available tools. Each entry includes `url`, `webMcpSupported`, and `webMcpToolNames`.
+- `search_tools` — searches the catalog by keyword (Japanese or English), including WebMCP tool names; input: `{ "query": "..." }`. Results have the same fields.
 
-Some individual tool pages register additional WebMCP tools for direct execution (for example, hash generation on /hash and Japanese consumption-tax calculation on /tax).
+Many individual tool pages register additional WebMCP tools for direct execution (for example, `generate_hash` on /hash/, `convert_cipher` on /cipher/, `generate_qr_code` on /qr-generator/). Open the tool's `url` and call the names listed in `webMcpToolNames`. The same names are listed as `[WebMCP: …]` in llms.txt. WebMCP tools are page-scoped: they are available only while that page is open.
+
+Calling a WebMCP tool sends one anonymous usage count to this site (the page name only). The input, the output, error messages, and the tool name are never sent.
 
 ## Notes for agents
 
