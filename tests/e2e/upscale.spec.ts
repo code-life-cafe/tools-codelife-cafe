@@ -333,6 +333,38 @@ test.describe('画像アップスケール', () => {
 		await expect.poll(liveUrls).toEqual([]);
 	});
 
+	test('Workerを読み込めないと日本語エラーを出し、再実行でWorkerを作り直す（#880 候補1）', async ({
+		page,
+	}) => {
+		let workerRequests = 0;
+		await page.context().route('**/upscale.worker*.js', (route) => {
+			workerRequests++;
+			return route.fulfill({
+				contentType: 'text/javascript',
+				body: "throw new Error('e2e: worker load failure');",
+			});
+		});
+
+		await uploadGeneratedImage(page, 64, 64);
+		const runButton = page.locator('[data-testid="upscale-run"]');
+		await runButton.click();
+		await expect(page.getByRole('alert')).toContainText(
+			'処理の準備に失敗しました',
+			{ timeout: 15000 },
+		);
+		// 処理中表示が終わり、もう一度実行できる
+		await expect(runButton).toBeEnabled();
+
+		// 失敗したWorkerは使い回さず、再実行で新しく読み込む
+		await runButton.click();
+		await expect(page.getByRole('alert')).toContainText(
+			'処理の準備に失敗しました',
+			{ timeout: 15000 },
+		);
+		await expect(runButton).toBeEnabled();
+		expect(workerRequests).toBe(2);
+	});
+
 	test('解像度上限超過は日本語エラー', async ({ page }) => {
 		await uploadGeneratedImage(page, 2001, 100);
 		await expect(page.getByRole('alert')).toContainText('2000px');

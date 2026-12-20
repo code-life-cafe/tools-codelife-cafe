@@ -140,6 +140,30 @@ test.describe('QRコード読み取りツール', () => {
 		});
 	});
 
+	test('Workerを読み込めなくても画像の読み取りが終わる（#880 候補1）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.context().route('**/qr-reader.worker*.js', (route) =>
+			route.fulfill({
+				contentType: 'text/javascript',
+				body: "throw new Error('e2e: worker load failure');",
+			}),
+		);
+		const toolPage = createToolPage('qr-reader');
+		await toolPage.goto();
+
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await page
+			.getByLabel('QRコード画像を選択')
+			.setInputFiles(fixture('single-qr.png'));
+
+		// 結果が返らないまま「読み取り中」で止まらず、0件のヒントまで進む
+		await expect(page.getByText('QRコードが見つかりませんでした')).toBeVisible({
+			timeout: 15000,
+		});
+	});
+
 	test('同じ値を2回読み取ると2件目に重複バッジが表示される', async ({
 		page,
 		createToolPage,

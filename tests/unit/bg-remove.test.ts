@@ -22,12 +22,25 @@ class FakeWorker {
 		FakeWorker.instances.push(this);
 	}
 
-	addEventListener(_type: string, handler: (e: { data: unknown }) => void) {
-		this.listeners.add(handler);
+	// error / messageerror（読み込み失敗・未捕捉例外・復元失敗）の待ち受け
+	failureListeners = new Map<string, Set<() => void>>();
+
+	addEventListener(type: string, handler: (e: { data: unknown }) => void) {
+		if (type === 'message') {
+			this.listeners.add(handler);
+			return;
+		}
+		const set = this.failureListeners.get(type) ?? new Set();
+		set.add(handler as () => void);
+		this.failureListeners.set(type, set);
 	}
 
-	removeEventListener(_type: string, handler: (e: { data: unknown }) => void) {
-		this.listeners.delete(handler);
+	removeEventListener(type: string, handler: (e: { data: unknown }) => void) {
+		if (type === 'message') {
+			this.listeners.delete(handler);
+			return;
+		}
+		this.failureListeners.get(type)?.delete(handler as () => void);
 	}
 
 	postMessage(data: unknown) {
@@ -41,6 +54,11 @@ class FakeWorker {
 	emit(data: unknown) {
 		for (const listener of [...this.listeners]) listener({ data });
 	}
+
+	emitFailure(type: 'error' | 'messageerror') {
+		for (const listener of [...(this.failureListeners.get(type) ?? [])])
+			listener();
+	}
 }
 
 // bg-remove.ts の `new Worker(...)` が本 Fake を使うようにしてからインポートする
@@ -48,6 +66,9 @@ class FakeWorker {
 
 const { removeBackground, terminateWorker } = await import(
 	'../../src/lib/tools/bg-remove.ts'
+);
+const { WORKER_FAILURE_MESSAGE } = await import(
+	'../../src/lib/worker-failure.ts'
 );
 
 afterEach(() => {
@@ -165,3 +186,29 @@ test('terminateWorker: 未解決の呼び出しを reject してから Worker �
 	await assert.rejects(promise);
 	assert.equal(w.terminated, true);
 });
+
+for (const type of ['error', 'messageerror'] as const) {
+	test(`removeBackground: Worker の ${type} で処理中の呼び出しを reject し、次回は Worker を作り直す（#880 候補1）`, async () => {
+		const file = new Blob(['x'], { type: 'image/png' });
+		const promise = removeBackground(file, 'fast');
+		await new Promise((r) => setTimeout(r, 0));
+
+		const w = lastWorker();
+		w.emitFailure(type);
+
+		await assert.rejects(promise, (err: Error) => {
+			assert.equal(err.message, WORKER_FAILURE_MESSAGE);
+			return true;
+		});
+		assert.equal(w.terminated, true, '失敗した Worker を終了する');
+		assert.equal(w.listeners.size, 0, 'message リスナーが残らない');
+
+		// 次の呼び出しは新しい Worker で行う
+		const next = removeBackground(file, 'fast');
+		await new Promise((r) => setTimeout(r, 0));
+		const w2 = lastWorker();
+		assert.notEqual(w2, w, '新しい Worker が作られる');
+		w2.emit({ type: 'error', id: lastRequestId(w2), message: 'cleanup' });
+		await assert.rejects(next);
+	});
+}

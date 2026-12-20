@@ -9,6 +9,7 @@ import type {
 	WorkerResultMessage,
 } from '@/workers/qr-reader.worker';
 import { downloadBlob } from '../download.ts';
+import { onWorkerFailure, WORKER_FAILURE_MESSAGE } from '../worker-failure.ts';
 
 // --- 型定義 ---
 
@@ -440,10 +441,16 @@ let worker: Worker | null = null;
 
 function getWorker(): Worker {
 	if (!worker) {
-		worker = new Worker(
+		const created = new Worker(
 			new URL('../../workers/qr-reader.worker.ts', import.meta.url),
 			{ type: 'module' },
 		);
+		// 失敗した Worker は再利用せず、次回の呼び出しで作り直す
+		onWorkerFailure(created, () => {
+			created.terminate();
+			if (worker === created) worker = null;
+		});
+		worker = created;
 	}
 	return worker;
 }
@@ -467,12 +474,19 @@ export function decodeFrame(
 		const w = getWorker();
 		const id = crypto.randomUUID();
 
+		// 読み込み失敗等で結果が返らない場合も Promise を終わらせる
+		const stopFailureWatch = onWorkerFailure(w, () => {
+			w.removeEventListener('message', handler);
+			reject(new Error(WORKER_FAILURE_MESSAGE));
+		});
+
 		const handler = (
 			e: MessageEvent<WorkerResultMessage | WorkerErrorMessage>,
 		) => {
 			const msg = e.data;
 			if (msg.id !== id) return;
 			w.removeEventListener('message', handler);
+			stopFailureWatch();
 			if (msg.type === 'result') {
 				resolve(msg.symbols);
 			} else {
@@ -502,12 +516,19 @@ export function decodeImageFile(
 		const w = getWorker();
 		const id = crypto.randomUUID();
 
+		// 読み込み失敗等で結果が返らない場合も Promise を終わらせる
+		const stopFailureWatch = onWorkerFailure(w, () => {
+			w.removeEventListener('message', handler);
+			reject(new Error(WORKER_FAILURE_MESSAGE));
+		});
+
 		const handler = (
 			e: MessageEvent<WorkerResultMessage | WorkerErrorMessage>,
 		) => {
 			const msg = e.data;
 			if (msg.id !== id) return;
 			w.removeEventListener('message', handler);
+			stopFailureWatch();
 			if (msg.type === 'result') {
 				resolve(msg.symbols);
 			} else {
