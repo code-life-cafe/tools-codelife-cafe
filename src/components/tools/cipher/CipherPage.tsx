@@ -9,17 +9,17 @@ import {
 import {
 	type CipherAlgorithm,
 	type CipherDirection,
-	type CodeDecodeResult,
-	type CodeEncodeResult,
 	caesarCipher,
 	caesarMapping,
+	describeCodeDecodeNotice,
+	describeCodeEncodeNotice,
+	describeMorseDecodeNotice,
+	describeMorseEncodeNotice,
 	getMaxShift,
 	kanaGridDecode,
 	kanaGridEncode,
 	kanaGridMapping,
 	type MappingGroup,
-	type MorseDecodeResult,
-	type MorseEncodeResult,
 	type MorseMode,
 	morseDecode,
 	morseEncode,
@@ -33,6 +33,12 @@ import {
 	rot13Mapping,
 } from '@/lib/cipher';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import {
+	convertCipherMcpTool,
+	crackCaesarMcpTool,
+} from '@/lib/tools/cipher.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
 import { AlgorithmInfo } from './AlgorithmInfo';
 import { BruteForcePanel } from './BruteForcePanel';
 import { DirectionToggle } from './DirectionToggle';
@@ -43,59 +49,10 @@ import { OutputPanel } from './OutputPanel';
 import { SegmentedToggle } from './SegmentedToggle';
 import { ShiftSlider } from './ShiftSlider';
 
-const NOTICE_CHAR_LIMIT = 10;
-
-function summarize(items: string[]): string {
-	const shown = items.slice(0, NOTICE_CHAR_LIMIT).map((c) => `「${c}」`);
-	const rest = items.length - NOTICE_CHAR_LIMIT;
-	return rest > 0 ? `${shown.join('')}ほか${rest}種類` : shown.join('');
-}
-
-function describeMorseEncodeNotice(r: MorseEncodeResult): string {
-	const parts: string[] = [];
-	if (r.unsupportedCount > 0) {
-		parts.push(
-			`一部の文字は変換されません（${r.unsupportedCount}件を除外）: ${summarize(r.unsupportedChars)}。結果は入力の一部を欠いた不完全なものです。`,
-		);
-	}
-	if (r.smallKanaConverted) {
-		parts.push(
-			'小書きのかな（ャ・ッ など）は大きいかなとして符号化しました。符号から戻すと大きいかなになります。',
-		);
-	}
-	return parts.join(' ');
-}
-
-function describeMorseDecodeNotice(
-	r: MorseDecodeResult,
-	mode: MorseMode,
-): string {
-	if (r.unknownCount === 0) return '';
-	const base = `未定義の符号が${r.unknownCount}件あり「?」に置き換えました: ${summarize(r.unknownCodes)}。`;
-	return mode === 'wabun'
-		? `${base}欧文（英数字）の符号を戻す場合は、「符号の種類」を欧文に切り替えてください。`
-		: `${base}出力の「?」には、正規の疑問符（..--..）と未定義の符号が混在している場合があります。`;
-}
-
-function describeCodeEncodeNotice(r: CodeEncodeResult): string {
-	const parts: string[] = [];
-	if (r.unsupportedCount > 0) {
-		parts.push(
-			`一部の文字は変換されません（${r.unsupportedCount}件を除外）: ${summarize(r.unsupportedChars)}。結果は入力の一部を欠いた不完全なものです。`,
-		);
-	}
-	if (r.smallKanaConverted) {
-		parts.push(
-			'小書きのかな（ゃ・っ など）は大きいかなとして変換しました。数字から戻すと大きいかなになります。',
-		);
-	}
-	return parts.join(' ');
-}
-
-function describeCodeDecodeNotice(r: CodeDecodeResult): string {
-	if (r.unknownCount === 0) return '';
-	return `文字にできない部分が${r.unknownCount}件あり「?」に置き換えました: ${summarize(r.unknownCodes)}。`;
-}
+const WEBMCP_TOOLS = [
+	generateWebMcpDescriptor(convertCipherMcpTool),
+	generateWebMcpDescriptor(crackCaesarMcpTool),
+];
 
 const CODE_DIRECTION_OPTIONS = [
 	{ value: 'encode', label: '文字 → 数字' },
@@ -135,6 +92,10 @@ export function CipherPage({
 	initialMorseMode = 'intl',
 }: CipherPageProps = {}) {
 	const { trackRunDebounced } = useToolAnalytics('cipher');
+
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
 	const [activeTab, setActiveTab] = useState<CipherAlgorithm>(initialTab);
 	const [input, setInput] = useState('');
 

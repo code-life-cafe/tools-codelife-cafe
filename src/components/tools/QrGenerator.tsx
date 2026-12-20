@@ -22,6 +22,11 @@ import {
 	type QROptions,
 	type QRSize,
 } from '@/lib/tools/qr-generator';
+import { qrGeneratorMcpTool } from '@/lib/tools/qr-generator.mcp';
+import { provideToolsFromFactory } from '@/lib/webmcp';
+import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
+
+const WEBMCP_TOOLS = [generateWebMcpDescriptor(qrGeneratorMcpTool)];
 
 function hexToRgb(hex: string) {
 	const h = hex.replace('#', '');
@@ -53,6 +58,10 @@ function getContrastRatio(hex1: string, hex2: string) {
 
 export default function QrGenerator() {
 	const { trackRunDebounced } = useToolAnalytics('qr-generator');
+
+	useEffect(() => {
+		return provideToolsFromFactory(WEBMCP_TOOLS);
+	}, []);
 	const [text, setText] = useState('');
 	const [options, setOptions] = useState<QROptions>(defaultOptions);
 	const [qrDataUrl, setQrDataUrl] = useState('');

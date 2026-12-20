@@ -2594,6 +2594,182 @@
       "annotations": {
         "readOnlyHint": true
       }
+    },
+    {
+      "toolId": "cipher",
+      "name": "convert_cipher",
+      "description": "Encode or decode text with classic puzzle ciphers that use no secret key: Caesar shift (English letters and Japanese kana, shift 1-25, or 1-45 when the text contains kana), ROT13, reversed text, Morse code (international or Japanese wabun), the Japanese gojūon grid code (two digits per kana, e.g. あ=11), and letter numbering (A=1-Z=26 or あ=1-ん=46). Not for securing data. Returns the result and notes in Japanese about characters that could not be converted. Runs entirely in the browser; no data is sent externally. / 秘密の鍵を使わない、謎解き・遊び向けの暗号でテキストを変換・復号する。シーザー暗号（英字とかな。シフトは1〜25、かなを含むと1〜45）、ROT13、逆さ文字、モールス符号（欧文・和文）、五十音座標（かな1文字を2桁、例: あ=11）、文字↔数字（A=1〜Z=26、あ=1〜ん=46）に対応。データの保護には使えない。結果と、変換できなかった文字などの注意（日本語）を返す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to convert, up to 100,000 characters. For decoding Morse, separate letters with spaces and words with \"/\" / 変換するテキスト（100,000文字まで）。モールスの復号では文字を空白、単語を「/」で区切る",
+            "maxLength": 100000
+          },
+          "method": {
+            "type": "string",
+            "description": "caesar, rot13, reverse, morse, kana-grid (gojūon grid code), or number (letter numbering) / 方式（シーザー・ROT13・逆さ文字・モールス・五十音座標・文字↔数字）",
+            "enum": [
+              "caesar",
+              "rot13",
+              "reverse",
+              "morse",
+              "kana-grid",
+              "number"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "description": "encode (text to cipher) or decode (cipher to text). Ignored by rot13 and reverse, which are their own inverse / encode（暗号にする）または decode（元に戻す）。ROT13と逆さ文字は同じ操作で戻るため無視する",
+            "enum": [
+              "encode",
+              "decode"
+            ],
+            "default": "encode"
+          },
+          "shift": {
+            "type": "integer",
+            "description": "Caesar only, required: how many letters to shift (1-25, or 1-45 when the text contains kana) / シーザー暗号で必須。ずらす文字数（1〜25、かなを含むと1〜45）",
+            "minimum": 1,
+            "maximum": 45
+          },
+          "morseMode": {
+            "type": "string",
+            "description": "Morse only: intl (international, letters and digits) or wabun (Japanese kana) / モールスのみ。intl（欧文）または wabun（和文）",
+            "enum": [
+              "intl",
+              "wabun"
+            ],
+            "default": "intl"
+          },
+          "charset": {
+            "type": "string",
+            "description": "Letter numbering only: kana (あ=1-ん=46) or latin (A=1-Z=26) / 文字↔数字のみ。kana（あ=1〜ん=46）または latin（A=1〜Z=26）",
+            "enum": [
+              "kana",
+              "latin"
+            ],
+            "default": "kana"
+          }
+        },
+        "required": [
+          "text",
+          "method"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "Converted text / 変換結果"
+          },
+          "notes": {
+            "type": "array",
+            "description": "Notes in Japanese, e.g. characters that were skipped or codes replaced with \"?\" / 除外した文字や「?」に置き換えた符号などの注意（日本語）"
+          }
+        },
+        "required": [
+          "output",
+          "notes"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "cipher",
+      "name": "crack_caesar",
+      "description": "Decode a Caesar cipher whose shift is unknown by trying every shift (25 for English-only text, 45 when it contains Japanese kana). Returns the candidates that look most like natural Japanese or English first, with the shift and a score. The score is a heuristic: check the candidates yourself. Runs entirely in the browser; no data is sent externally. / シフト量がわからないシーザー暗号を、すべてのシフト（英字だけなら25通り、かなを含むと45通り）で戻し、日本語・英語として読みやすい順に候補を返す（シフト量と点数付き）。点数は目安なので、候補は自分で確かめる。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Caesar-encrypted text, up to 5,000 characters / シーザー暗号の文（5,000文字まで）",
+            "maxLength": 5000
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Number of candidates to return (1-45, default 10) / 返す候補の数（1〜45、既定10）",
+            "minimum": 1,
+            "maximum": 45,
+            "default": 10
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "description": "Candidates as {shift, output, score}, highest score first / 候補（シフト量・復号した文・点数）。点数の高い順"
+          },
+          "totalShifts": {
+            "type": "integer",
+            "description": "Number of shifts tried (25 or 45) / 試したシフトの数（25または45）"
+          }
+        },
+        "required": [
+          "candidates",
+          "totalShifts"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "toolId": "qr-generator",
+      "name": "generate_qr_code",
+      "description": "Generate a QR code from text or a URL and return it as an SVG string (black on white, 400 px, 2-module quiet zone). Higher error correction makes the code more robust but holds less data; long text may not fit. Runs entirely in the browser; no data is sent externally. / テキストやURLからQRコードを作り、SVG文字列で返す（白地に黒、400px、余白2セル）。誤り訂正を高くすると汚れに強くなる代わりに入る量が減り、長いテキストは入らない場合がある。処理はブラウザ内で完結し、外部送信は行わない。",
+      "aliases": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text or URL to encode. Japanese text fits about 900 characters at most / QRコードにするテキストやURL（日本語は最大で約900文字）",
+            "maxLength": 7089
+          },
+          "errorCorrection": {
+            "type": "string",
+            "description": "Error correction level: L (7%), M (15%), Q (25%), H (30%) / 誤り訂正レベル（L 7%・M 15%・Q 25%・H 30%）",
+            "enum": [
+              "L",
+              "M",
+              "Q",
+              "H"
+            ],
+            "default": "M"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "svg": {
+            "type": "string",
+            "description": "QR code as an SVG document / QRコードのSVG"
+          }
+        },
+        "required": [
+          "svg"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
     }
   ]
 }
