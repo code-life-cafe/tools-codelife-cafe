@@ -310,7 +310,7 @@ export const hashMcpTool = defineMcpTool({
 });
 ```
 
-`params` の各フィールドは `type`（`string`/`number`/`boolean`）・`description`・`required`（省略時 true）・`enum`・`default`・`maxLength` のみを宣言します。これらから `src/lib/webmcp/descriptor-generator.ts` の `generateWebMcpDescriptor()` が `inputSchema`・`outputSchema`・`validate` 関数を自動生成します。
+`params` の各フィールドは `type`（`string`/`number`/`integer`/`boolean`）・`description`・`required`（省略時 true）・`enum`・`default`・`maxLength`（`string` のみ。Unicodeコードポイント数）・`minimum`/`maximum`（`number`/`integer` のみ）だけを宣言します。これらから `src/lib/webmcp/descriptor-generator.ts` の `generateWebMcpDescriptor()` が `inputSchema`・`outputSchema`・`validate` 関数を自動生成します。
 
 ### 9.2 新規ツールへのWebMCP追加手順（定数コスト）
 
@@ -330,6 +330,8 @@ export const hashMcpTool = defineMcpTool({
 
 新規1ツールを追加する場合でも、`inputSchema`/`outputSchema`/`validate` の個別実装（ディスクリプタ側の手書き実装）は不要です。
 
+エージェントからの入力は画面より大きく・病的になり得るため、文字列を受け取る・返すツールは `src/lib/webmcp/text-tool.ts` の共通ヘルパーを使います: 入力上限 `MCP_MAX_TEXT_LENGTH`（10万文字）、結果の上限 `limitOutput()`（JSONのUTF-8で1MiB。超えたら部分結果を返さずエラー）、入力を含むエラー文の切り詰め `shortenError()`、説明文末尾の「ブラウザ内で完結」定型 `describeLocalTool()`。上限付近の入力で処理時間と結果の大きさをunitで確かめてください。
+
 ### 9.3 ビルド時のディスクリプタ生成・検証
 
 `scripts/generate-webmcp-manifest.ts` が `src/lib/webmcp/registry.ts` に登録された全定義からディスクリプタを生成し、JSON Schemaとして妥当かを検証したうえで `public/.well-known/webmcp/tools.generated.json` に書き出します（`npm run build` に組み込み済み）。単体で実行する場合:
@@ -343,6 +345,8 @@ npm run webmcp:generate
 ### 9.4 ランタイムの登録経路（変更なし）
 
 ブラウザ側での実際の登録（`document.modelContext.registerTool()` / 旧仕様の `navigator.modelContext.provideContext()` フォールバック）は `src/lib/webmcp.ts` の `provideToolsFromFactory()` が担い、本節の変更による影響はありません。
+
+`provideToolsFromFactory()` で登録したツールは、実行のたびに匿名の `tool_run`（`source:'api'`、`tool` はページのslug）を1回送ります（Issue #923）。入力・出力・エラー文・関数名は送りません。ツールごとの計測コードは不要で、追加もしないでください（詳細と許可範囲は [analytics.md](analytics.md)）。E2Eで通信を検査するときは、計測ビーコンの本文が `Blob` で届く点に注意します（`String(blob)` では中身を読めないため、`blob.text()` で読んでから入力の目印が無いことを確かめる）。
 
 ### 9.5 移行中の旧パターン（新規実装では使わない）
 
