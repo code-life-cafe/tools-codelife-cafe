@@ -6,7 +6,7 @@
 			"type": "skill-md",
 			"description": "Guide for using tools.codelife.cafe, a collection of privacy-first Japanese business web tools that run entirely client-side.",
 			"url": "https://tools.codelife.cafe/.well-known/agent-skills/tools-guide/SKILL.md",
-			"digest": "sha256:e73ea2d0cc065364ec1db5a5f2ac850e832ecab048afb92e571ba2b538a440ba"
+			"digest": "sha256:21ea41ce17c472eedcec2a49bbb11c6f77a600255d4fa6f7a43d71025e23f8bc"
 		}
 	]
 }

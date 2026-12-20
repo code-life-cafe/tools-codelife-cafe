@@ -102,7 +102,7 @@
 | [ハッシュ値計算](https://tools.codelife.cafe/hash/) | MD5・SHA-1・SHA-256・SHA-512・CRC32の計算と期待値照合（ファイルの改ざんチェック） |
 | [SQLフォーマッター](https://tools.codelife.cafe/sql-formatter/) | SQL文の整形（MySQL, PostgreSQL等の方言対応） |
 | [個人情報マスキング](https://tools.codelife.cafe/masking/) | メール・電話番号・カード番号等を自動検出してマスキング |
-| [暗号変換](https://tools.codelife.cafe/cipher/) | シーザー暗号（ひらがな対応）・ROT13・モールス信号（欧文・和文）・五十音座標・文字↔数字・逆さ文字の変換と、シフト量が不明なシーザー暗号の解読 |
+| [暗号変換](https://tools.codelife.cafe/cipher/) | シーザー暗号（ひらがな・カタカナ対応）・ROT13・モールス信号（欧文・和文）・五十音座標・文字↔数字・文字列反転の変換と、シフト量が不明なシーザー暗号の解読 |
 | [カラーコード変換](https://tools.codelife.cafe/color/) | HEX・RGB・HSL・CMYKの相互変換。カラーピッカー連動・ワンクリックコピー |
 | [ファビコン生成](https://tools.codelife.cafe/favicon/) | 画像から favicon.ico・各サイズPNG・apple-touch-icon・site.webmanifest を一括生成。アップロード不要・HTMLタグ出力対応（完全ローカル実行） |
 | [画像Base64変換](https://tools.codelife.cafe/image-base64/) | 画像をBase64/Data URIへ相互変換。`<img>`タグ・CSS `url()` スニペット出力。逆変換対応 |
