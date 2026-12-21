@@ -67,11 +67,12 @@ function StrengthMeter({ level }: { level: StrengthLevel }) {
 export function PasswordGenerator() {
 	const id = useId();
 	const { trackRun } = useToolAnalytics('password-generator');
-	const [settings, updateSettings] = useToolSettings<PasswordOptions>(
-		'password-generator',
-		DEFAULT_PASSWORD_OPTIONS,
-		sanitizePasswordSettings,
-	);
+	const [settings, updateSettings, , settingsRestored] =
+		useToolSettings<PasswordOptions>(
+			'password-generator',
+			DEFAULT_PASSWORD_OPTIONS,
+			sanitizePasswordSettings,
+		);
 	const [passwords, setPasswords] = useState<string[]>([]);
 	const [generateError, setGenerateError] = useState<string | null>(null);
 	const [checkInput, setCheckInput] = useState('');
@@ -93,11 +94,12 @@ export function PasswordGenerator() {
 		return result.ok;
 	}, [settings]);
 
-	// 初回表示時に既定（または復元した）設定で生成する。計測は送らない
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 初回マウント時のみ実行
+	// 初回表示時に既定（または復元した）設定で生成する。計測は送らない。
+	// 保存値の復元はマウント後に行われるため、復元が済んでから1回だけ生成する（Issue #940）
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 復元完了時に1回だけ実行
 	useEffect(() => {
-		generate();
-	}, []);
+		if (settingsRestored) generate();
+	}, [settingsRestored]);
 
 	const handleGenerate = useCallback(() => {
 		if (generate()) trackRun();

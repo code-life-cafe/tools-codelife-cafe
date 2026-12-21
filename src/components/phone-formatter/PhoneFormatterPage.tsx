@@ -3,7 +3,7 @@
  * 全状態管理・モード切り替え
  */
 import { Info } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { phoneFormatterMcpTool } from '@/lib/phone-formatter/phone-formatter.mcp';
 import type { BulkResult, ParseResult } from '@/lib/phone-formatter/types';
@@ -27,11 +27,18 @@ export default function PhoneFormatterPage() {
 		return provideToolsFromFactory(WEBMCP_TOOLS);
 	}, []);
 
-	const [mode, setMode] = useState<'single' | 'bulk'>(() => {
-		// SSR時はデフォルト値
-		if (typeof window === 'undefined') return 'single';
-		return (localStorage.getItem(STORAGE_KEY) as 'single' | 'bulk') || 'single';
-	});
+	// 初回描画はサーバー描画と同じ 'single' にし、保存したモードは描画前に復元する
+	// （useState の初期化で読むとハイドレーションが食い違う。Issue #940）
+	const [mode, setMode] = useState<'single' | 'bulk'>('single');
+	useLayoutEffect(() => {
+		try {
+			if (localStorage.getItem(STORAGE_KEY) === 'bulk') {
+				setMode('bulk');
+			}
+		} catch {
+			// localStorage が使えない環境では既定の単一入力のままにする
+		}
+	}, []);
 
 	const [singleResult, setSingleResult] = useState<ParseResult | null>(null);
 	const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);

@@ -33,7 +33,7 @@ interface GeneratePanelProps {
 const isUuidKind = (kind: IdKind) => kind === 'uuid-v4' || kind === 'uuid-v7';
 
 export function GeneratePanel({ onGenerated }: GeneratePanelProps) {
-	const [settings, updateSettings] = useToolSettings(
+	const [settings, updateSettings, , settingsRestored] = useToolSettings(
 		'uuid',
 		{
 			kind: 'uuid-v4' as IdKind,
@@ -74,11 +74,12 @@ export function GeneratePanel({ onGenerated }: GeneratePanelProps) {
 		}
 	}, [kind, count, countError, onGenerated]);
 
-	// 初回マウント時に既定件数で自動生成する
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 初回マウント時のみ実行
+	// 初回表示時に既定（または復元した）件数で自動生成する。
+	// 保存値の復元はマウント後に行われるため、復元が済んでから1回だけ生成する（Issue #940）
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 復元完了時に1回だけ実行
 	useEffect(() => {
-		handleGenerate();
-	}, []);
+		if (settingsRestored) handleGenerate();
+	}, [settingsRestored]);
 
 	const displayedResults = result
 		? result.ids.map((id) =>
