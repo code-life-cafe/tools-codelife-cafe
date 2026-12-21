@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import CameraScanner from '@/components/qr-reader/CameraScanner';
 import ImageUploader from '@/components/qr-reader/ImageUploader';
 import ModeTabs, { type ScanMode } from '@/components/qr-reader/ModeTabs';
@@ -350,13 +351,12 @@ function EncryptTab() {
 				</Button>
 
 				{error && (
-					<div className="flex items-start gap-2 rounded-xl border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
-						<AlertTriangle
-							className="h-4 w-4 shrink-0 mt-0.5"
-							aria-hidden="true"
-						/>
-						<span>{error}</span>
-					</div>
+					<ErrorMessage
+						className="items-start"
+						icon={<AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />}
+					>
+						{error}
+					</ErrorMessage>
 				)}
 
 				<div className="flex flex-wrap gap-3">
@@ -557,13 +557,12 @@ function DecryptTab() {
 			</Button>
 
 			{error && (
-				<div className="flex items-start gap-2 rounded-xl border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
-					<AlertTriangle
-						className="h-4 w-4 shrink-0 mt-0.5"
-						aria-hidden="true"
-					/>
-					<span>{error}</span>
-				</div>
+				<ErrorMessage
+					className="items-start"
+					icon={<AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />}
+				>
+					{error}
+				</ErrorMessage>
 			)}
 
 			{plaintext !== null && (

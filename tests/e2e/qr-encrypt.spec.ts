@@ -121,6 +121,31 @@ test.describe('QR Encrypt Tool', () => {
 		await expect(generate).toBeEnabled();
 	});
 
+	test('暗号化後にQR上限を超えるとエラーを role="alert" で伝える（#880 候補9）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const toolPage = createToolPage('qr-encrypt');
+		await toolPage.goto();
+
+		// 圧縮が効かない3,000文字は暗号化後に上限2,953バイトを必ず超える
+		await page
+			.getByPlaceholder(
+				'QRコードにして共有したい秘密のメッセージを入力してください',
+			)
+			.fill(randomPayloadText(3000));
+		await page.getByPlaceholder('共有するパスフレーズ').fill('passphrase');
+		await page.getByRole('button', { name: '暗号化してQR生成' }).click();
+
+		await expect(page.getByRole('alert')).toHaveText(
+			'暗号化後のデータがQRコードの上限（2953バイト）を超えました。テキストを短くしてください。',
+			{ timeout: 15_000 },
+		);
+		await expect(page.getByRole('img', { name: '暗号化QRコード' })).toHaveCount(
+			0,
+		);
+	});
+
 	test('shows validation error for empty passphrase-less generation attempt', async ({
 		page,
 		createToolPage,
