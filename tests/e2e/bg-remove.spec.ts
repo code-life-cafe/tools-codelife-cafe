@@ -73,5 +73,28 @@ test.describe('背景削除ツール', () => {
 			page.getByText(/AIモデルをロード中|AI背景削除を実行中/),
 		).toHaveCount(0);
 		await expect(page.getByRole('switch')).toBeEnabled();
+		// 処理失敗のエラーも支援技術へ伝わる（#880 候補9）
+		await expect(page.getByRole('alert')).toContainText(
+			'処理の準備に失敗しました。',
+		);
+	});
+
+	test('非対応形式のファイルはエラー文だけを role="alert" で伝え、閉じると消える（#880 候補9）', async ({
+		page,
+	}) => {
+		await page
+			.locator('input[type="file"]')
+			.first()
+			.setInputFiles({
+				name: 'memo.txt',
+				mimeType: 'text/plain',
+				buffer: Buffer.from('画像ではないファイル'),
+			});
+
+		const alert = page.getByRole('alert');
+		// 「閉じる」ボタン名は読み上げ対象に含めない
+		await expect(alert).toHaveText('対応形式: PNG、JPG、WEBP のみ');
+		await page.getByRole('button', { name: '閉じる', exact: true }).click();
+		await expect(alert).toHaveCount(0);
 	});
 });

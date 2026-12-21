@@ -1,5 +1,6 @@
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import type {
 	AnalyzeOptions,
@@ -183,10 +184,12 @@ export function WordCloudPage() {
 
 			{/* エラー表示 */}
 			{error && (
-				<div className="flex items-center gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive">
-					<AlertCircle className="h-4 w-4 shrink-0" />
-					<span>{error}</span>
-				</div>
+				<ErrorMessage
+					className="rounded-md bg-destructive/10 text-xs"
+					icon={<AlertCircle className="h-4 w-4 shrink-0" />}
+				>
+					{error}
+				</ErrorMessage>
 			)}
 
 			{/* ワードクラウド描画キャンバス */}

@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Download, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { convertEncoding } from '@/lib/encoding/convert';
@@ -108,10 +109,12 @@ export function DownloadButton({
 			</Button>
 
 			{status === 'error' && errorMessage && (
-				<div className="mt-3 text-sm text-destructive flex items-center bg-destructive/10 px-3 py-2 rounded-md">
-					<AlertCircle className="w-4 h-4 mr-2 shrink-0" />
-					<p>{errorMessage}</p>
-				</div>
+				<ErrorMessage
+					className="mt-3 gap-0 rounded-md border-0 bg-destructive/10 px-3 py-2"
+					icon={<AlertCircle className="w-4 h-4 mr-2 shrink-0" />}
+				>
+					{errorMessage}
+				</ErrorMessage>
 			)}
 		</div>
 	);

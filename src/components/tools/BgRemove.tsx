@@ -11,6 +11,7 @@ import {
 	Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -383,18 +384,22 @@ export default function BgRemove() {
 
 			{/* エラー表示 */}
 			{error && (
-				<div className="flex items-center gap-2 rounded-xl border border-destructive/50 bg-destructive/5 p-4 text-sm text-destructive">
-					<X className="h-4 w-4 shrink-0" />
-					<span>{error}</span>
-					<Button
-						variant="ghost"
-						size="sm"
-						className="ml-auto"
-						onClick={() => setError(null)}
-					>
-						閉じる
-					</Button>
-				</div>
+				<ErrorMessage
+					className="p-4"
+					icon={<X className="h-4 w-4 shrink-0" />}
+					action={
+						<Button
+							variant="ghost"
+							size="sm"
+							className="ml-auto"
+							onClick={() => setError(null)}
+						>
+							閉じる
+						</Button>
+					}
+				>
+					{error}
+				</ErrorMessage>
 			)}
 
 			{/* ドロップゾーン / プレビュー */}

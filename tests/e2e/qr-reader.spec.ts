@@ -164,6 +164,26 @@ test.describe('QRコード読み取りツール', () => {
 		});
 	});
 
+	test('非対応形式のファイルはエラー文を role="alert" で伝え、名前付きの閉じるボタンで消せる（#880 候補9）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const toolPage = createToolPage('qr-reader');
+		await toolPage.goto();
+
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await page.getByLabel('QRコード画像を選択').setInputFiles({
+			name: 'memo.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('画像ではないファイル'),
+		});
+
+		const alert = page.getByRole('alert');
+		await expect(alert).toHaveText('対応形式: PNG、JPG、WEBP、GIF のみ');
+		await page.getByRole('button', { name: 'エラーを閉じる' }).click();
+		await expect(alert).toHaveCount(0);
+	});
+
 	test('同じ値を2回読み取ると2件目に重複バッジが表示される', async ({
 		page,
 		createToolPage,

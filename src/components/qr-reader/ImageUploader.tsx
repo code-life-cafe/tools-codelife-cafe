@@ -1,5 +1,6 @@
 import { AlertTriangle, Loader2, Upload, X } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { decodeImageFile } from '@/lib/tools/qr-reader';
 
@@ -193,18 +194,22 @@ export default function ImageUploader({ onDecoded }: ImageUploaderProps) {
 			)}
 
 			{error && (
-				<div className="flex items-center gap-2 rounded-xl border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
-					<AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-					<span>{error}</span>
-					<Button
-						variant="ghost"
-						size="sm"
-						className="ml-auto"
-						onClick={() => setError(null)}
-					>
-						<X className="h-4 w-4" />
-					</Button>
-				</div>
+				<ErrorMessage
+					icon={<AlertTriangle className="h-4 w-4 shrink-0" />}
+					action={
+						<Button
+							variant="ghost"
+							size="sm"
+							className="ml-auto"
+							aria-label="エラーを閉じる"
+							onClick={() => setError(null)}
+						>
+							<X className="h-4 w-4" aria-hidden="true" />
+						</Button>
+					}
+				>
+					{error}
+				</ErrorMessage>
 			)}
 
 			{zeroDetectHint && (
