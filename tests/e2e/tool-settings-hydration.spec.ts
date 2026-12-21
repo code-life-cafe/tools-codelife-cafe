@@ -64,6 +64,8 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		createToolPage,
 	}) => {
 		const errors = collectPageErrors(page);
+		// ヘッダー行のチェックは sm（640px）以上でだけ表示される
+		await page.setViewportSize({ width: 1280, height: 900 });
 		await createToolPage('csv-editor').goto();
 
 		const header = page.getByRole('checkbox', {
