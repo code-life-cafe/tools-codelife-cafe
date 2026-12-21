@@ -81,8 +81,10 @@ test.describe('ダミー電話番号のLP（/dummy-data/phone/）', () => {
 		for (const value of withHyphen) expect(value).toMatch(PHONE);
 
 		await page.getByRole('checkbox', { name: /ハイフンを入れる/ }).click();
-		const withoutHyphen = await listItems(page).allTextContents();
-		expect(withoutHyphen).toEqual(withHyphen.map((v) => v.replaceAll('-', '')));
+		const withoutHyphen = withHyphen.map((v) => v.replaceAll('-', ''));
+		await expect
+			.poll(async () => listItems(page).allTextContents())
+			.toEqual(withoutHyphen);
 
 		await page.getByRole('button', { name: '再生成' }).click();
 		await expect
