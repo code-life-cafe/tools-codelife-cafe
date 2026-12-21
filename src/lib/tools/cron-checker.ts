@@ -754,8 +754,7 @@ export interface ReverseGenerateFailure {
 }
 
 export type ReverseGenerateResult =
-	| ReverseGenerateSuccess
-	| ReverseGenerateFailure;
+	ReverseGenerateSuccess | ReverseGenerateFailure;
 
 const FALLBACK_SUGGESTIONS = [
 	'毎日9時',

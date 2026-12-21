@@ -277,9 +277,7 @@ export function estimatePassphraseStrength(
 // --- 暗号化 ---
 
 export type EncryptFailureReason =
-	| 'empty-plaintext'
-	| 'plaintext-too-large'
-	| 'payload-too-large';
+	'empty-plaintext' | 'plaintext-too-large' | 'payload-too-large';
 
 export type EncryptResult =
 	| {
@@ -345,13 +343,10 @@ export async function encryptToQrPayload(
 // --- 復号 ---
 
 export type DecodeFailureReason =
-	| 'invalid-format'
-	| 'unsupported-version'
-	| 'unsupported-kdf';
+	'invalid-format' | 'unsupported-version' | 'unsupported-kdf';
 
 export type DecryptFailureReason =
-	| DecodeFailureReason
-	| 'invalid-passphrase-or-corrupted';
+	DecodeFailureReason | 'invalid-passphrase-or-corrupted';
 
 export type DecodedEnvelope =
 	| { ok: true; envelope: EnvelopeV1 }
@@ -420,8 +415,7 @@ export function decodeQrPayload(raw: string): DecodedEnvelope {
 }
 
 export type DecryptResult =
-	| { ok: true; plaintext: string }
-	| { ok: false; reason: DecryptFailureReason };
+	{ ok: true; plaintext: string } | { ok: false; reason: DecryptFailureReason };
 
 /**
  * QRペイロード文字列をパスフレーズで復号する。

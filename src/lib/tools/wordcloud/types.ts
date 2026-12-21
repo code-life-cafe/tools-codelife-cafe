@@ -1,10 +1,6 @@
 export type Analyzer = 'sudachi' | 'tiny-segmenter';
 export type PartOfSpeech =
-	| 'noun'
-	| 'proper-noun'
-	| 'verb'
-	| 'adjective'
-	| 'adverb';
+	'noun' | 'proper-noun' | 'verb' | 'adjective' | 'adverb';
 
 export type Token = {
 	surface: string; // 表層形
@@ -54,5 +50,4 @@ export type AnalyzeResult = {
 };
 
 export type TextInputValidation =
-	| { ok: true }
-	| { ok: false; reason: 'empty' | 'too-large'; message: string };
+	{ ok: true } | { ok: false; reason: 'empty' | 'too-large'; message: string };

@@ -10,9 +10,7 @@ export type WebMcpTool = {
 };
 
 type MaybeDisposable =
-	| undefined
-	| { dispose?: () => void; unregister?: () => void }
-	| (() => void);
+	undefined | { dispose?: () => void; unregister?: () => void } | (() => void);
 
 /** slugとして送れる形（functions/api/event.ts の検証と同じ） */
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;

@@ -4,11 +4,7 @@
  */
 
 export type WizardFrequency =
-	| 'minutes'
-	| 'hours'
-	| 'daily'
-	| 'weekly'
-	| 'monthly';
+	'minutes' | 'hours' | 'daily' | 'weekly' | 'monthly';
 
 /** n分ごとに選べる間隔（60の約数。1時間の中で等間隔になるもの） */
 export const WIZARD_MINUTE_INTERVALS = [

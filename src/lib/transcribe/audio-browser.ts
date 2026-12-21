@@ -26,8 +26,7 @@ export const MAX_FILE_SIZE = 300 * 1024 * 1024;
 const METADATA_TIMEOUT_MS = 15_000;
 
 export type AudioFileValidation =
-	| { ok: true }
-	| { ok: false; code: ErrorCode; message: string };
+	{ ok: true } | { ok: false; code: ErrorCode; message: string };
 
 export function validateAudioFile(file: {
 	name: string;

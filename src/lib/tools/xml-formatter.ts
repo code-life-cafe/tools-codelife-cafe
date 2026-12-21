@@ -543,12 +543,7 @@ export function escapeXmlAttribute(value: string): string {
 }
 
 export type JsonLike =
-	| null
-	| boolean
-	| number
-	| string
-	| JsonLike[]
-	| { [key: string]: JsonLike };
+	null | boolean | number | string | JsonLike[] | { [key: string]: JsonLike };
 
 function setOwn(
 	target: Record<string, JsonLike>,
@@ -757,8 +752,7 @@ export const DEFAULT_XML_SETTINGS: XmlToolSettings = {
 };
 
 export type XmlToolResult =
-	| { ok: true; output: string }
-	| { ok: false; error: string };
+	{ ok: true; output: string } | { ok: false; error: string };
 
 function jsonIndent(indentType: IndentType): string | number {
 	return indentType === 'tab' ? '\t' : Number(indentType);

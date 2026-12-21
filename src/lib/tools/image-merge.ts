@@ -25,11 +25,7 @@ export type MergeMode = 'vertical' | 'horizontal' | 'grid';
  * - cover: 最小幅×最小高さのセルを埋め、はみ出す部分を切り抜く（余白なし。#855）
  */
 export type FitPolicy =
-	| 'original'
-	| 'fit-width'
-	| 'fit-min'
-	| 'uniform-cell'
-	| 'cover';
+	'original' | 'fit-width' | 'fit-min' | 'uniform-cell' | 'cover';
 export type OutputFormat = 'png' | 'jpeg' | 'webp';
 
 export type MergeOptions = {

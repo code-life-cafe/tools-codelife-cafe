@@ -1,12 +1,7 @@
 import type { ReactElement } from 'react';
 
 export type BadgeState =
-	| 'checking'
-	| 'offline'
-	| 'ready'
-	| 'available'
-	| 'downloading'
-	| 'error';
+	'checking' | 'offline' | 'ready' | 'available' | 'downloading' | 'error';
 
 export type OfflineBadgePanelProps = {
 	trigger: ReactElement;

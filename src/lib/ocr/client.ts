@@ -29,12 +29,7 @@ export type OcrPhase = 'model' | 'engine' | 'recognize';
 export type OcrProgress = { phase: OcrPhase; ratio: number | null };
 
 export type OcrErrorCode =
-	| 'aborted'
-	| 'timeout'
-	| 'model'
-	| 'engine'
-	| 'decode'
-	| 'too-large';
+	'aborted' | 'timeout' | 'model' | 'engine' | 'decode' | 'too-large';
 
 export class OcrError extends Error {
 	readonly code: OcrErrorCode;

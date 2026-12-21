@@ -28,8 +28,7 @@ export interface ParsedUrl {
 }
 
 export type ParseUrlResult =
-	| { ok: true; value: ParsedUrl }
-	| { ok: false; error: string };
+	{ ok: true; value: ParsedUrl } | { ok: false; error: string };
 
 type DecodeResult = { ok: true; text: string } | { ok: false };
 
@@ -177,8 +176,7 @@ export function serializeParams(rows: readonly ParamRow[]): string {
 }
 
 export type BuildUrlResult =
-	| { ok: true; url: string }
-	| { ok: false; error: string };
+	{ ok: true; url: string } | { ok: false; error: string };
 
 /** ベースURL（パス・ハッシュ保持）にパラメータ行を再適用してURLを生成する。 */
 export function buildUrl(

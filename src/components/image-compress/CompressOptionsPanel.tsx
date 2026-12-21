@@ -14,11 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import type { CompressFormat } from '@/lib/tools/image-compress';
 
 export type ResizeKind =
-	| 'none'
-	| 'max-width'
-	| 'max-height'
-	| 'long-edge'
-	| 'percent';
+	'none' | 'max-width' | 'max-height' | 'long-edge' | 'percent';
 
 export type CompressUiOptions = {
 	format: CompressFormat;

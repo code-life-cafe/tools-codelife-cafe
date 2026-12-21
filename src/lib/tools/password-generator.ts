@@ -143,8 +143,7 @@ export function generatePassword(
 }
 
 export type GenerateResult =
-	| { ok: true; passwords: string[] }
-	| { ok: false; error: string };
+	{ ok: true; passwords: string[] } | { ok: false; error: string };
 
 /** 設定に従ってパスワードを件数分生成する */
 export function generatePasswords(

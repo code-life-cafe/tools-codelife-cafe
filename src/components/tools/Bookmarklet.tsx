@@ -65,8 +65,7 @@ const DIRECTION_LABEL: Record<DirectionMode, string> = {
 };
 
 type ConvertResult =
-	| { ok: true; output: string }
-	| { ok: false; error: string };
+	{ ok: true; output: string } | { ok: false; error: string };
 
 const DEBOUNCE_MS = 200;
 

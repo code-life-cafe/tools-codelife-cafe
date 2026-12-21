@@ -55,8 +55,7 @@ interface FileDropzoneMultipleProps extends FileDropzoneCommonProps {
 }
 
 export type FileDropzoneProps =
-	| FileDropzoneSingleProps
-	| FileDropzoneMultipleProps;
+	FileDropzoneSingleProps | FileDropzoneMultipleProps;
 
 function matchesAccept(file: File, accept?: string): boolean {
 	if (!accept) return true;

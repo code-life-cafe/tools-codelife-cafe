@@ -1,10 +1,6 @@
 export type SpreadsheetInputFormat = 'auto' | 'csv' | 'tsv';
 export type PromptTask =
-	| 'analyze'
-	| 'summarize'
-	| 'clean'
-	| 'transform'
-	| 'custom';
+	'analyze' | 'summarize' | 'clean' | 'transform' | 'custom';
 
 export interface SpreadsheetPromptOptions {
 	input: string;

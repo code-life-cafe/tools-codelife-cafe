@@ -18,11 +18,7 @@ export const MAX_MOJIBAKE_INPUT_LENGTH = 20000;
 export const MAX_MOJIBAKE_CANDIDATES = 5;
 
 export type MojibakeEncoding =
-	| 'utf-8'
-	| 'shift_jis'
-	| 'euc-jp'
-	| 'windows-1252'
-	| 'iso-2022-jp';
+	'utf-8' | 'shift_jis' | 'euc-jp' | 'windows-1252' | 'iso-2022-jp';
 
 export const MOJIBAKE_ENCODING_LABELS: Record<MojibakeEncoding, string> = {
 	'utf-8': 'UTF-8',

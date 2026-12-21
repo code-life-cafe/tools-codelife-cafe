@@ -13,10 +13,7 @@ import {
 } from './cron-checker.ts';
 
 export type ScheduleImportFormat =
-	| 'aws-cron'
-	| 'aws-rate'
-	| 'github-actions'
-	| 'systemd';
+	'aws-cron' | 'aws-rate' | 'github-actions' | 'systemd';
 
 export interface ScheduleImportSuccess {
 	success: true;
@@ -41,8 +38,7 @@ export interface ScheduleImportFailure {
 }
 
 export type ScheduleImportResult =
-	| ScheduleImportSuccess
-	| ScheduleImportFailure;
+	ScheduleImportSuccess | ScheduleImportFailure;
 
 const JST_OFFSET_HOURS = 9;
 /** 月末をまたがない日の上限（2月の28日を考慮し、翌日も同じ月に収まる日） */

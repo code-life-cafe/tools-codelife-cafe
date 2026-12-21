@@ -45,8 +45,7 @@ export interface AnalysisResult {
 }
 
 export type AnalyzeResult =
-	| { ok: true; value: AnalysisResult }
-	| { ok: false; error: string };
+	{ ok: true; value: AnalysisResult } | { ok: false; error: string };
 
 const ISO_PATTERN =
 	/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:[.,](\d+))?(Z|[+-]\d{2}:?\d{2})$/;
@@ -69,8 +68,7 @@ function fractionMicros(
 }
 
 export type ParseTimeResult =
-	| { ok: true; micros: bigint }
-	| { ok: false; reason: string };
+	{ ok: true; micros: bigint } | { ok: false; reason: string };
 
 export function parseTimestamp(
 	token: string,

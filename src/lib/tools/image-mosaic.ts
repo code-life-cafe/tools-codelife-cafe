@@ -80,8 +80,7 @@ export type RegionInput = {
 };
 
 export type RegionInputResult =
-	| { ok: true; rect: Rect }
-	| { ok: false; message: string };
+	{ ok: true; rect: Rect } | { ok: false; message: string };
 
 /** キーボードで範囲を追加するときの初期値: 画像中央に縦横半分の範囲 */
 export function defaultRegionInput(

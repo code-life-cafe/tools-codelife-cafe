@@ -1,6 +1,5 @@
 export type WebMcpToolResult<T> =
-	| { ok: true; value: T }
-	| { ok: false; error: string };
+	{ ok: true; value: T } | { ok: false; error: string };
 
 export function success<T>(value: T): WebMcpToolResult<T> {
 	return { ok: true, value };
