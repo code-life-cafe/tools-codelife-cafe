@@ -348,3 +348,97 @@ export function getServiceCounts(text: string): ServiceCountResult[] {
 		return { ...def, ...progress };
 	});
 }
+
+// ===== バイト数の換算（/char-count/bytes/ の早見表・上限チェック） =====
+
+/** 早見表に載せるバイト数。業務システムの項目長でよく使われる値 */
+export const BYTE_TABLE_SIZES: readonly number[] = [
+	10, 20, 30, 40, 50, 60, 64, 80, 100, 128, 200, 255, 256,
+];
+
+export const BYTE_LIMIT_MIN = 1;
+export const BYTE_LIMIT_MAX = 1_000_000;
+export const DEFAULT_BYTE_LIMIT = 40;
+
+/** Nバイトに入る最大文字数（同じ種類の文字だけで埋めた場合） */
+export interface ByteCapacity {
+	bytes: number;
+	/** Shift_JIS: 全角（ひらがな・漢字・全角英数など、1文字2バイト） */
+	sjisFullwidth: number;
+	/** Shift_JIS: 半角英数字・半角カナ（1文字1バイト） */
+	sjisHalfwidth: number;
+	/** UTF-8: ひらがな・カタカナ・一般的な漢字・全角英数（1文字3バイト） */
+	utf8Japanese: number;
+	/** UTF-8: 半角英数字・記号（ASCII、1文字1バイト） */
+	utf8Ascii: number;
+}
+
+export function getByteCapacity(bytes: number): ByteCapacity {
+	const n = Number.isFinite(bytes) && bytes > 0 ? Math.floor(bytes) : 0;
+	return {
+		bytes: n,
+		sjisFullwidth: Math.floor(n / 2),
+		sjisHalfwidth: n,
+		utf8Japanese: Math.floor(n / 3),
+		utf8Ascii: n,
+	};
+}
+
+export interface ByteLimitResult {
+	used: number;
+	limit: number;
+	/** 上限までの残りバイト数（超過時は0） */
+	remaining: number;
+	/** 上限を超えたバイト数（以内なら0） */
+	overBy: number;
+	status: LimitStatus;
+}
+
+/** 使用バイト数と上限から、残り・超過・状態を求める。上限の90%以上で warning */
+export function getByteLimitResult(
+	used: number,
+	limit: number,
+): ByteLimitResult {
+	const safeUsed = Number.isFinite(used) ? Math.max(0, used) : 0;
+	const safeLimit = Number.isFinite(limit)
+		? Math.max(BYTE_LIMIT_MIN, Math.floor(limit))
+		: BYTE_LIMIT_MIN;
+	const overBy = Math.max(0, safeUsed - safeLimit);
+	const remaining = Math.max(0, safeLimit - safeUsed);
+	const status: LimitStatus =
+		overBy > 0 ? 'over' : safeUsed >= safeLimit * 0.9 ? 'warning' : 'normal';
+	return { used: safeUsed, limit: safeLimit, remaining, overBy, status };
+}
+
+/** 「1文字は何バイトか」の表に使う文字の種類と例。バイト数は countChars で求める */
+export const BYTE_CHAR_KINDS: readonly { kind: string; sample: string }[] = [
+	{ kind: '半角英数字・記号', sample: 'A' },
+	{ kind: '半角カタカナ', sample: 'ｱ' },
+	{ kind: 'ひらがな・全角カタカナ', sample: 'あ' },
+	{ kind: '漢字（一般的なもの）', sample: '漢' },
+	{ kind: '全角英数字', sample: 'Ａ' },
+	{ kind: '全角記号・長音（ー）', sample: 'ー' },
+	{ kind: '環境依存文字（①・㈱・髙など）', sample: '①' },
+	{ kind: '絵文字（😀など多くのもの）', sample: '😀' },
+	{ kind: '一部の漢字（「𠮷」など）', sample: '𠮷' },
+];
+
+export interface ByteCharKindRow {
+	kind: string;
+	sample: string;
+	/** Shift_JISで表せない文字は null */
+	sjis: number | null;
+	utf8: number;
+}
+
+export function getByteCharKindRows(): ByteCharKindRow[] {
+	return BYTE_CHAR_KINDS.map(({ kind, sample }) => {
+		const r = countChars(sample);
+		return {
+			kind,
+			sample,
+			sjis: r.hasUnsupportedShiftJis ? null : r.bytesShiftJis,
+			utf8: r.bytesUtf8,
+		};
+	});
+}

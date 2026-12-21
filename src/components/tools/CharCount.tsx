@@ -1,5 +1,6 @@
 import { AlertTriangle, ChevronDown, Info, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ClampedNumberInput } from '@/components/common/ClampedNumberInput';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -13,7 +14,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
+	BYTE_LIMIT_MAX,
+	BYTE_LIMIT_MIN,
+	type ByteLimitResult,
 	countChars,
+	DEFAULT_BYTE_LIMIT,
+	getByteLimitResult,
 	getServiceCounts,
 	type LimitStatus,
 	type ServiceCountResult,
@@ -111,7 +117,57 @@ function ServiceProgressCard({ service }: { service: ServiceCountResult }) {
 	);
 }
 
-export default function CharCount() {
+function ByteLimitRow({
+	label,
+	result,
+}: {
+	label: string;
+	result: ByteLimitResult;
+}) {
+	const message =
+		result.status === 'over'
+			? `${formatNumber(result.overBy)}バイト超過`
+			: `残り${formatNumber(result.remaining)}バイト`;
+	return (
+		<div>
+			<div className="flex items-center justify-between gap-2 flex-wrap mb-1">
+				<span className="text-sm font-medium">{label}</span>
+				<span
+					className={`min-w-0 break-all text-sm font-mono tabular-nums ${STATUS_TEXT_CLASS[result.status]}`}
+				>
+					<span className="sr-only">{STATUS_LABEL[result.status]}: </span>
+					{formatNumber(result.used)} / {formatNumber(result.limit)} バイト（
+					{message}）
+				</span>
+			</div>
+			<div
+				className="h-2 rounded-full bg-muted overflow-hidden"
+				role="progressbar"
+				aria-valuemin={0}
+				aria-valuemax={result.limit}
+				aria-valuenow={Math.min(result.used, result.limit)}
+				aria-valuetext={`${formatNumber(result.used)}バイト / 上限${formatNumber(result.limit)}バイト（${message}）`}
+				aria-label={label}
+			>
+				<div
+					className={`h-full rounded-full transition-all duration-300 ${STATUS_BAR_CLASS[result.status]}`}
+					style={{
+						width: `${Math.min(100, (result.used / result.limit) * 100)}%`,
+					}}
+				/>
+			</div>
+		</div>
+	);
+}
+
+interface CharCountProps {
+	/** bytes: バイト数を主に見せる（/char-count/bytes/）。上限チェックを表示し、SNS・SEOの上限は省く */
+	variant?: 'standard' | 'bytes';
+}
+
+export default function CharCount({ variant = 'standard' }: CharCountProps) {
+	const isBytes = variant === 'bytes';
+	const [byteLimit, setByteLimit] = useState(DEFAULT_BYTE_LIMIT);
 	const { trackRunDebounced } = useToolAnalytics('char-count');
 	const [text, setText] = useState('');
 	const [secondarySnsOpen, setSecondarySnsOpen] = useState(false);
@@ -149,7 +205,7 @@ export default function CharCount() {
 	);
 	const seoServices = services.filter((s) => s.category === 'seo');
 
-	const stats = [
+	const standardStats = [
 		{
 			label: '文字数（空白含む）',
 			value: formatNumber(result.charsWithSpaces),
@@ -177,6 +233,27 @@ export default function CharCount() {
 		},
 		{ label: '行数', value: formatNumber(result.lines), unit: '行' },
 	];
+
+	const byteStats = [
+		{
+			label: 'バイト数（Shift-JIS）',
+			value: formatNumber(result.bytesShiftJis),
+			unit: 'bytes',
+		},
+		{
+			label: 'バイト数（UTF-8）',
+			value: formatNumber(result.bytesUtf8),
+			unit: 'bytes',
+		},
+		{
+			label: '文字数（空白含む）',
+			value: formatNumber(result.charsWithSpaces),
+			unit: '文字',
+		},
+	];
+	const stats = isBytes ? byteStats : standardStats;
+	const sjisLimit = getByteLimitResult(result.bytesShiftJis, byteLimit);
+	const utf8Limit = getByteLimitResult(result.bytesUtf8, byteLimit);
 
 	return (
 		<div className="space-y-6">
@@ -209,7 +286,11 @@ export default function CharCount() {
 					id="char-count-input"
 					value={text}
 					onChange={(e) => setText(e.target.value)}
-					placeholder="ここに文章を入力すると、リアルタイムで文字数がカウントされます。"
+					placeholder={
+						isBytes
+							? 'ここに文章を入力すると、Shift-JIS・UTF-8のバイト数をリアルタイムで計算します。'
+							: 'ここに文章を入力すると、リアルタイムで文字数がカウントされます。'
+					}
 					className="min-h-[200px] font-mono-tool rounded-xl focus:ring-2 focus:ring-primary"
 				/>
 			</div>
@@ -243,56 +324,87 @@ export default function CharCount() {
 				))}
 			</div>
 
+			{isBytes && (
+				<section
+					aria-labelledby="byte-limit-heading"
+					className="rounded-xl border p-4 space-y-4"
+				>
+					<div className="flex items-center justify-between gap-3 flex-wrap">
+						<h2 id="byte-limit-heading" className="text-base font-semibold">
+							バイト数の上限チェック
+						</h2>
+						<div className="flex items-center gap-2">
+							<Label htmlFor="byte-limit-input" className="text-sm">
+								上限
+							</Label>
+							<ClampedNumberInput
+								id="byte-limit-input"
+								value={byteLimit}
+								min={BYTE_LIMIT_MIN}
+								max={BYTE_LIMIT_MAX}
+								onValueChange={setByteLimit}
+								className="w-28 tabular-nums"
+							/>
+							<span className="text-sm text-muted-foreground">バイト</span>
+						</div>
+					</div>
+					<ByteLimitRow label="Shift-JIS" result={sjisLimit} />
+					<ByteLimitRow label="UTF-8" result={utf8Limit} />
+				</section>
+			)}
+
 			{/* SNS / SEO 文字数制限 */}
-			<Tabs defaultValue="sns" className="w-full">
-				<TabsList>
-					<TabsTrigger value="sns">SNS</TabsTrigger>
-					<TabsTrigger value="seo">SEO</TabsTrigger>
-				</TabsList>
-				<TabsContent value="sns" className="space-y-3 mt-3">
-					{snsPrimary.map((service) => (
-						<ServiceProgressCard key={service.id} service={service} />
-					))}
-					{snsSecondary.length > 0 && (
-						<Collapsible
-							open={secondarySnsOpen}
-							onOpenChange={setSecondarySnsOpen}
-						>
-							<CollapsibleTrigger asChild>
-								<Button
-									variant="ghost"
-									size="sm"
-									className="w-full justify-between text-muted-foreground"
-								>
-									<span>
-										その他のSNS（
-										{snsSecondary.map((s) => s.label).join('・')}）
-									</span>
-									<ChevronDown
-										className={`h-4 w-4 transition-transform ${secondarySnsOpen ? 'rotate-180' : ''}`}
-										aria-hidden="true"
-									/>
-								</Button>
-							</CollapsibleTrigger>
-							<CollapsibleContent
-								ref={secondarySnsContentRef}
-								tabIndex={-1}
-								aria-label="その他のSNSの文字数制限"
-								className="space-y-3 pt-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+			{!isBytes && (
+				<Tabs defaultValue="sns" className="w-full">
+					<TabsList>
+						<TabsTrigger value="sns">SNS</TabsTrigger>
+						<TabsTrigger value="seo">SEO</TabsTrigger>
+					</TabsList>
+					<TabsContent value="sns" className="space-y-3 mt-3">
+						{snsPrimary.map((service) => (
+							<ServiceProgressCard key={service.id} service={service} />
+						))}
+						{snsSecondary.length > 0 && (
+							<Collapsible
+								open={secondarySnsOpen}
+								onOpenChange={setSecondarySnsOpen}
 							>
-								{snsSecondary.map((service) => (
-									<ServiceProgressCard key={service.id} service={service} />
-								))}
-							</CollapsibleContent>
-						</Collapsible>
-					)}
-				</TabsContent>
-				<TabsContent value="seo" className="space-y-3 mt-3">
-					{seoServices.map((service) => (
-						<ServiceProgressCard key={service.id} service={service} />
-					))}
-				</TabsContent>
-			</Tabs>
+								<CollapsibleTrigger asChild>
+									<Button
+										variant="ghost"
+										size="sm"
+										className="w-full justify-between text-muted-foreground"
+									>
+										<span>
+											その他のSNS（
+											{snsSecondary.map((s) => s.label).join('・')}）
+										</span>
+										<ChevronDown
+											className={`h-4 w-4 transition-transform ${secondarySnsOpen ? 'rotate-180' : ''}`}
+											aria-hidden="true"
+										/>
+									</Button>
+								</CollapsibleTrigger>
+								<CollapsibleContent
+									ref={secondarySnsContentRef}
+									tabIndex={-1}
+									aria-label="その他のSNSの文字数制限"
+									className="space-y-3 pt-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+								>
+									{snsSecondary.map((service) => (
+										<ServiceProgressCard key={service.id} service={service} />
+									))}
+								</CollapsibleContent>
+							</Collapsible>
+						)}
+					</TabsContent>
+					<TabsContent value="seo" className="space-y-3 mt-3">
+						{seoServices.map((service) => (
+							<ServiceProgressCard key={service.id} service={service} />
+						))}
+					</TabsContent>
+				</Tabs>
+			)}
 		</div>
 	);
 }

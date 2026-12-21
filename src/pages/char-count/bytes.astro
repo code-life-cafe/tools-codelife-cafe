@@ -1,0 +1,110 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import JsonLd from '../../components/common/JsonLd.astro';
+import ToolHero from '../../components/tool/ToolHero.astro';
+import Faq from '../../components/tool/Faq.astro';
+import CharCountTool from '../../components/tools/CharCount.tsx';
+import {
+  BYTE_TABLE_SIZES,
+  countChars,
+  getByteCapacity,
+  getByteCharKindRows,
+} from '../../lib/tools/char-count';
+import { generateJsonLd } from '../../lib/jsonld';
+import { normalizeCanonicalPath } from '../../lib/seo/url';
+
+const title = 'バイト数計算・チェック｜Nバイトは何文字？早見表つき（Shift-JIS/UTF-8）';
+const description = '文字列のバイト数をShift-JIS・UTF-8で計算し、上限を超えていないか確かめられる無料ツール。40バイトは全角20文字など、Nバイトが何文字かの早見表と1文字のバイト数の一覧つき。入力は外部に送信しません。';
+const path = normalizeCanonicalPath('/char-count/bytes/');
+const forty = getByteCapacity(40);
+const faq = [
+  { q: '40バイトは何文字ですか？', a: `Shift-JISでは全角（ひらがな・漢字など）なら${forty.sjisFullwidth}文字、半角英数字なら${forty.sjisHalfwidth}文字です。UTF-8では日本語（ひらがな・一般的な漢字）なら${forty.utf8Japanese}文字、半角英数字なら${forty.utf8Ascii}文字です。全角と半角が混ざる場合は、文字ごとのバイト数の合計で決まります。上の入力欄に文章を入れて「上限」を40にすると、収まるかどうかをそのまま確認できます。` },
+  { q: '全角1文字は何バイトですか？', a: 'Shift-JISでは全角1文字が2バイト、半角英数字と半角カタカナが1バイトです。UTF-8では、ひらがな・カタカナ・一般的な漢字・全角英数字が3バイト、半角英数字が1バイト、半角カタカナが3バイト、😀など多くの絵文字と「𠮷」など一部の漢字が4バイトです。☀など一部の絵文字は3バイトで、肌の色や家族など複数を組み合わせた絵文字は合計でさらに多くなります。①・㈱・髙などの環境依存文字は、このツールではShift-JIS（Windows-31J）で2バイトとして数えます。' },
+  { q: 'Shift-JISとUTF-8のどちらで数えればよいですか？', a: '入力先のシステムが使う文字コードで数えます。一般に、古くからある業務システムや、日本語版Excelの「CSV（コンマ区切り）」形式ではShift-JIS（Windows-31J）が、Webサービスや新しいデータベースではUTF-8が多く使われます。どちらか分からない場合は、入力先の仕様書や管理者に確認してください。' },
+  { q: '絵文字や「𠮷」、①などの環境依存文字はどう数えますか？', a: '絵文字や「𠮷」（つちよし）などはShift-JISに含まれない文字です。このツールでは警告を表示し、Shift-JISのバイト数には含めません。そのままShift-JISのシステムに入力すると、文字化けやエラーになる可能性があります。UTF-8では😀や「𠮷」は4バイトです。①・㈱・髙などの環境依存文字はWindows-31Jでは2バイトで表せますが、JIS X 0208の範囲だけに対応するシステムでは表せず、文字化けやエラーになることがあります。' },
+  { q: '改行は何バイトですか？', a: 'このツールでは改行1つを1バイト（LF）として数えます。Windowsの改行（CRLF）で保存されるファイルやシステムでは、改行1つにつき2バイトになります。' },
+  { q: '入力した文章は保存・送信されますか？', a: '入力した文章は保存せず、外部にも送信しません。バイト数の計算はブラウザ内で完結します。' },
+];
+const jsonLd = generateJsonLd(
+  { title, path, summary: description, faq, category: '文字数カウント・バイト数計算', breadcrumbTitle: 'バイト数計算' },
+  '/char-count/',
+);
+const capacities = BYTE_TABLE_SIZES.map((n) => getByteCapacity(n));
+const kindRows = getByteCharKindRows();
+const example = '東京都ABC';
+const exampleResult = countChars(example);
+const fmt = (n: number) => n.toLocaleString('ja-JP');
+---
+
+<BaseLayout title={title} description={description} path={path} ogImage="/og/char-count.png">
+  <JsonLd slot="head" data={jsonLd} />
+  <div class="mx-auto max-w-[800px] xl:max-w-5xl px-4 sm:px-6 py-8">
+    <nav aria-label="パンくずリスト" class="mb-6 text-sm text-muted-foreground">
+      <a href="/" class="underline">ホーム</a> › <a href="/char-count/" class="underline">文字数カウント・バイト数計算</a> › <span aria-current="page">バイト数計算</span>
+    </nav>
+    <ToolHero title="バイト数計算：Nバイトは何文字かを確認" summary={description} />
+    <section aria-label="ツール操作エリア" class="my-8 min-w-0 rounded-2xl border border-border/80 bg-card p-4 sm:p-6 shadow-xs">
+      <CharCountTool client:load variant="bytes" />
+    </section>
+    <p class="mb-8"><a href="/char-count/" class="text-primary underline">文字数カウントツールへ</a>（空白を除く文字数・行数、SNSやSEOの文字数上限も確認できます）</p>
+    <section aria-labelledby="capacity-heading" class="mb-8 space-y-3">
+      <h2 id="capacity-heading" class="text-xl font-bold">Nバイトは何文字？バイト数と文字数の早見表</h2>
+      <p class="leading-relaxed">同じ種類の文字だけで埋めたときに入る最大の文字数です。割り切れない分は切り捨てています。全角と半角が混ざる場合は、文字ごとのバイト数の合計で決まります。</p>
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[520px] border-collapse text-sm tabular-nums" data-testid="byte-capacity-table">
+          <caption class="sr-only">バイト数ごとの最大文字数（Shift-JIS・UTF-8）</caption>
+          <thead>
+            <tr class="border-b">
+              <th scope="col" class="px-2 py-2 text-left">バイト数</th>
+              <th scope="col" class="px-2 py-2 text-right">Shift-JIS 全角</th>
+              <th scope="col" class="px-2 py-2 text-right">Shift-JIS 半角</th>
+              <th scope="col" class="px-2 py-2 text-right">UTF-8 日本語</th>
+              <th scope="col" class="px-2 py-2 text-right">UTF-8 半角英数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {capacities.map((c) => (
+              <tr class="border-b border-border/60">
+                <th scope="row" class="px-2 py-1.5 text-left font-semibold">{fmt(c.bytes)}バイト</th>
+                <td class="px-2 py-1.5 text-right">{fmt(c.sjisFullwidth)}文字</td>
+                <td class="px-2 py-1.5 text-right">{fmt(c.sjisHalfwidth)}文字</td>
+                <td class="px-2 py-1.5 text-right">{fmt(c.utf8Japanese)}文字</td>
+                <td class="px-2 py-1.5 text-right">{fmt(c.utf8Ascii)}文字</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="text-sm text-muted-foreground leading-relaxed">「全角」はひらがな・カタカナ・漢字・全角英数字、「UTF-8 日本語」はひらがな・カタカナ・一般的な漢字・全角英数字です。UTF-8の半角カタカナは1文字3バイトです。</p>
+    </section>
+    <section aria-labelledby="per-char-heading" class="mb-8 space-y-3">
+      <h2 id="per-char-heading" class="text-xl font-bold">1文字は何バイト？文字の種類ごとのバイト数</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[480px] border-collapse text-sm" data-testid="byte-per-char-table">
+          <caption class="sr-only">文字の種類ごとの1文字のバイト数</caption>
+          <thead>
+            <tr class="border-b">
+              <th scope="col" class="px-2 py-2 text-left">文字の種類</th>
+              <th scope="col" class="px-2 py-2 text-left">例</th>
+              <th scope="col" class="px-2 py-2 text-right">Shift-JIS</th>
+              <th scope="col" class="px-2 py-2 text-right">UTF-8</th>
+            </tr>
+          </thead>
+          <tbody>
+            {kindRows.map((row) => (
+              <tr class="border-b border-border/60">
+                <th scope="row" class="px-2 py-1.5 text-left font-normal">{row.kind}</th>
+                <td class="px-2 py-1.5">{row.sample}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{row.sjis === null ? '表せない' : `${row.sjis}バイト`}</td>
+                <td class="px-2 py-1.5 text-right tabular-nums">{row.utf8}バイト</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="leading-relaxed">このツールのShift-JISは、Windowsで使われるWindows-31J（CP932）として数えます。①・㈱・髙などの環境依存文字はWindows-31Jでは2バイトですが、JIS X 0208の範囲だけに対応するシステムでは表せないことがあります。絵文字は種類によってバイト数が変わり、☀など一部は3バイト、複数を組み合わせた絵文字は合計でさらに多くなります。</p>
+      <p class="leading-relaxed">計算の例：「{example}」は、Shift-JISでは全角3文字×2バイト＋半角3文字×1バイトで{exampleResult.bytesShiftJis}バイト、UTF-8では3文字×3バイト＋3文字×1バイトで{exampleResult.bytesUtf8}バイトです。</p>
+    </section>
+    <Faq faq={faq} />
+  </div>
+</BaseLayout>
