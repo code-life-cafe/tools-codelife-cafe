@@ -139,10 +139,16 @@ export function BrewGuide({
 		initialSession ? null : 3,
 	);
 	const [nowMs, setNowMs] = useState(Date.now());
-	const [settings, updateSettings] = useToolSettings('drip-coffee-guide', {
-		soundEnabled: true,
-		soundVolume: 50,
-	});
+	const [settings, updateSettings, , settingsRestored] = useToolSettings(
+		'drip-coffee-guide',
+		{
+			soundEnabled: true,
+			soundVolume: 50,
+		},
+	);
+	// 保存した設定（音のON/OFF・音量）の復元はマウント後に行われる。
+	// 復元前の既定値で音を鳴らさないよう、効果音は復元が済んでから有効にする（Issue #940）
+	const soundOn = settingsRestored && settings.soundEnabled;
 	const [showAbortConfirm, setShowAbortConfirm] = useState(false);
 	const [pendingJumpStepIndex, setPendingJumpStepIndex] = useState<
 		number | null
@@ -169,7 +175,7 @@ export function BrewGuide({
 	useEffect(() => {
 		if (countdown === null) return;
 		if (countdown > 0) {
-			if (settings.soundEnabled && audioContext) {
+			if (soundOn && audioContext) {
 				playBeep(audioContext, 'pre', settings.soundVolume ?? 50);
 			}
 			const timer = setTimeout(() => {
@@ -179,7 +185,7 @@ export function BrewGuide({
 		}
 
 		// countdown === 0: カウントダウン完了、タイマースタート
-		if (settings.soundEnabled && audioContext) {
+		if (soundOn && audioContext) {
 			playBeep(audioContext, 'step', settings.soundVolume ?? 50);
 		}
 		const now = Date.now();
@@ -195,7 +201,7 @@ export function BrewGuide({
 		setCountdown(null);
 	}, [
 		countdown,
-		settings.soundEnabled,
+		soundOn,
 		settings.soundVolume,
 		audioContext,
 		recipe.id,
@@ -203,7 +209,7 @@ export function BrewGuide({
 	]);
 
 	const handleSkipCountdown = () => {
-		if (settings.soundEnabled && audioContext) {
+		if (soundOn && audioContext) {
 			playBeep(audioContext, 'step', settings.soundVolume ?? 50);
 		}
 		const now = Date.now();
@@ -330,21 +336,15 @@ export function BrewGuide({
 		lastStepIndexRef.current = stepIndex;
 		lastCountdownSecRef.current = null;
 		setSession((prev) => ({ ...prev, currentStepIndex: stepIndex }));
-		if (settings.soundEnabled && audioContext) {
+		if (soundOn && audioContext) {
 			playBeep(audioContext, 'step', settings.soundVolume ?? 50);
 		}
-	}, [
-		stepIndex,
-		countdown,
-		settings.soundEnabled,
-		settings.soundVolume,
-		audioContext,
-	]);
+	}, [stepIndex, countdown, soundOn, settings.soundVolume, audioContext]);
 
 	// 次のメモリ（ステップ切替）到達直前（残り3秒、2秒、1秒）の予告時報音
 	useEffect(() => {
 		if (session.status !== 'running' || countdown !== null) return;
-		if (!settings.soundEnabled || !audioContext) return;
+		if (!soundOn || !audioContext) return;
 
 		const nextStep = steps[stepIndex + 1];
 		if (!nextStep) return;
@@ -360,7 +360,7 @@ export function BrewGuide({
 		elapsedSec,
 		session.status,
 		countdown,
-		settings.soundEnabled,
+		soundOn,
 		settings.soundVolume,
 		audioContext,
 		stepIndex,

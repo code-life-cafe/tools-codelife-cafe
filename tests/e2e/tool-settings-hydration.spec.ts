@@ -49,8 +49,13 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 			.locator('span')
 			.first()
 			.textContent();
-		// 出力も保存した設定（大文字）どおり
+		// 出力も保存した設定（大文字・ハイフン）どおり
 		expect(first?.trim()).toMatch(/^[0-9A-F-]+$/);
+		if (hyphensAfter === 'true') {
+			expect(first).toContain('-');
+		} else {
+			expect(first).not.toContain('-');
+		}
 		expect(errors).toEqual([]);
 	});
 
@@ -130,5 +135,61 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 
 		await expect(bulkTab).toHaveAttribute('aria-selected', 'true');
 		expect(errors).toEqual([]);
+	});
+	test.describe('ハンドドリップガイド: 復元前の既定値で効果音を鳴らさない', () => {
+		// 鳴った効果音（OscillatorNode.start）を数える
+		async function countBeeps(page: Page, settings: Record<string, unknown>) {
+			await page.addInitScript((saved) => {
+				localStorage.setItem(
+					'tool_settings_drip-coffee-guide',
+					JSON.stringify(saved),
+				);
+				const w = window as unknown as { __beeps: number };
+				w.__beeps = 0;
+				const original = OscillatorNode.prototype.start;
+				OscillatorNode.prototype.start = function (
+					...args: Parameters<OscillatorNode['start']>
+				) {
+					w.__beeps += 1;
+					return original.apply(this, args);
+				};
+			}, settings);
+		}
+
+		const beeps = (page: Page) =>
+			page.evaluate(() => (window as unknown as { __beeps: number }).__beeps);
+
+		test('音をOFFで保存していると、カウントダウン中に音が鳴らない', async ({
+			page,
+			createToolPage,
+		}) => {
+			const errors = collectPageErrors(page);
+			await countBeeps(page, { soundEnabled: false, soundVolume: 50 });
+			await createToolPage('drip-coffee-guide').goto();
+			await page.getByRole('button', { name: /4:6メソッド/ }).click();
+			await page.getByRole('button', { name: 'ガイド開始' }).click();
+
+			const countdown = page.getByTestId('guide-countdown');
+			await expect(countdown).toContainText('開始まであと2秒');
+			expect(await beeps(page)).toBe(0);
+			expect(errors).toEqual([]);
+		});
+
+		test('音量を変えて保存していると、カウントダウンの音は1秒に1回だけ鳴る', async ({
+			page,
+			createToolPage,
+		}) => {
+			const errors = collectPageErrors(page);
+			await countBeeps(page, { soundEnabled: true, soundVolume: 30 });
+			await createToolPage('drip-coffee-guide').goto();
+			await page.getByRole('button', { name: /4:6メソッド/ }).click();
+			await page.getByRole('button', { name: 'ガイド開始' }).click();
+
+			const countdown = page.getByTestId('guide-countdown');
+			await expect(countdown).toContainText('開始まであと2秒');
+			// 「3」と「2」で1回ずつ。既定値（50）と保存値（30）で二重に鳴らない
+			expect(await beeps(page)).toBe(2);
+			expect(errors).toEqual([]);
+		});
 	});
 });
