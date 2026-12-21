@@ -1,0 +1,91 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import JsonLd from '../../components/common/JsonLd.astro';
+import ToolHero from '../../components/tool/ToolHero.astro';
+import Faq from '../../components/tool/Faq.astro';
+import DummyPhoneGenerator from '../../components/tools/DummyPhoneGenerator';
+import { PHONE_COUNT_MAX } from '../../lib/tools/dummy-phone';
+import { generateJsonLd } from '../../lib/jsonld';
+import { normalizeCanonicalPath } from '../../lib/seo/url';
+
+const title = 'ダミー電話番号生成｜携帯・固定・050の架空の番号をランダムに作成（無料）';
+const description = 'テスト用のダミー電話番号を携帯（090・080・070）・固定・IP電話（050）から選んでランダムに作成。最大1,000件、ハイフンの有無も切り替えてコピーやCSV保存ができます。ブラウザ内で処理し外部に送信しません。';
+const path = normalizeCanonicalPath('/dummy-data/phone/');
+const maxCount = PHONE_COUNT_MAX.toLocaleString('ja-JP');
+const soumuNumbers = 'https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/index.html';
+const soumuQa = 'https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/q_and_a.html';
+const soumuUsage = 'https://www.soumu.go.jp/menu_news/s-news/01kiban06_02000107.html';
+const faq = [
+  { q: '生成した電話番号は実在しますか？', a: '形式だけを合わせたランダムな番号なので、実際に使われている番号に当たることがあります。総務省の公表では、携帯電話用の070・080・090番号は令和5年度末時点で約1億8,783万番号が使われています。番号の作り方から数えると070・080・090で作れるのは約2億7,000万通りなので、ランダムに作った携帯番号のおよそ7割は使用中の番号に当たる計算です。電話をかけたりSMSを送ったりする用途には使わないでください。' },
+  { q: '架空の電話番号として決まった番号帯はありますか？', a: '総務省の電気通信番号の種別の表には、架空・テスト用の番号帯は見当たりません。このツールの番号も実在の番号と区別できないため、画面や帳票の表示テスト、入力チェックのテストなど、実際には発信・送信しない場面で使ってください。' },
+  { q: 'どんな形式の番号を作れますか？', a: '携帯電話は070・080・090で始まる11桁（例: 090-1234-5678）、IP電話は050で始まる11桁（例: 050-1234-5678）、固定電話は東京（03）・大阪（06）・札幌（011）・横浜（045）・名古屋（052）・福岡（092）の市外局番を使った10桁（例: 03-2345-6789、052-234-5678）です。「ハイフンを入れる」を外すと数字だけで出力します。' },
+  { q: '一度に何件まで作れますか？', a: `1〜${maxCount}件です。画面には先頭100件まで表示し、コピーと保存は全件が対象です。` },
+  { q: 'CSVをExcelで開くと先頭の0が消えます', a: 'ハイフンなしの番号は、Excelでそのまま開くと数値として扱われ先頭の0が消えます。Excelの［データ］→［テキストまたはCSVから］で読み込み、電話番号の列をテキストとして指定してください。ハイフンありの番号なら文字として読み込まれます。' },
+  { q: '名前や住所もまとめて作れますか？', a: 'ダミーデータ生成ツールで、氏名・フリガナ・メールアドレス・郵便番号・住所などと電話番号を1行にまとめて作れます。JSON・CSV・TSVで出力できます。' },
+];
+const jsonLd = generateJsonLd(
+  { title, path, summary: description, faq, category: '生成ツール', breadcrumbTitle: 'ダミー電話番号' },
+  '/dummy-data/',
+);
+---
+
+<BaseLayout title={title} description={description} path={path} ogImage="/og/dummy-data.png">
+  <JsonLd slot="head" data={jsonLd} />
+  <div class="mx-auto max-w-[800px] xl:max-w-5xl px-4 sm:px-6 py-8">
+    <nav aria-label="パンくずリスト" class="mb-6 text-sm text-muted-foreground">
+      <a href="/" class="underline">ホーム</a> › <a href="/dummy-data/" class="underline">ダミーデータ生成</a> › <span aria-current="page">ダミー電話番号</span>
+    </nav>
+    <ToolHero title="ダミー電話番号を作る（携帯・固定・IP電話）" summary={description} />
+    <section aria-label="ツール操作エリア" class="my-8 min-w-0 rounded-2xl border border-border/80 bg-card p-4 sm:p-6 shadow-xs">
+      <DummyPhoneGenerator client:load />
+    </section>
+    <p class="mb-8"><a href="/dummy-data/" class="text-primary underline">ダミーデータ生成ツールへ</a>（氏名・住所・メールアドレスなどと電話番号をまとめて作れます）</p>
+    <section aria-labelledby="format-heading" class="mb-8 space-y-3 leading-relaxed">
+      <h2 id="format-heading" class="text-xl font-bold">作れる電話番号の形式</h2>
+      <p>番号の桁数と並びは、総務省の<a href={soumuNumbers} class="text-primary underline" rel="noopener">電気通信番号制度</a>と<a href={soumuQa} class="text-primary underline" rel="noopener">電話番号に関するQ&amp;A</a>にある番号の構成に合わせています。</p>
+      <div class="overflow-x-auto">
+        <table data-testid="phone-format-table" class="w-full min-w-[28rem] border-collapse text-sm">
+          <thead>
+            <tr class="border-b">
+              <th scope="col" class="py-2 pr-4 text-left">種類</th>
+              <th scope="col" class="py-2 pr-4 text-left">先頭の番号</th>
+              <th scope="col" class="py-2 pr-4 text-left">桁数</th>
+              <th scope="col" class="py-2 text-left">例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="border-b">
+              <th scope="row" class="py-2 pr-4 text-left font-normal">携帯電話</th>
+              <td class="py-2 pr-4">070・080・090</td>
+              <td class="py-2 pr-4">11桁</td>
+              <td class="py-2 font-mono-tool">090-1234-5678</td>
+            </tr>
+            <tr class="border-b">
+              <th scope="row" class="py-2 pr-4 text-left font-normal">IP電話</th>
+              <td class="py-2 pr-4">050</td>
+              <td class="py-2 pr-4">11桁</td>
+              <td class="py-2 font-mono-tool">050-1234-5678</td>
+            </tr>
+            <tr class="border-b">
+              <th scope="row" class="py-2 pr-4 text-left font-normal">固定電話</th>
+              <td class="py-2 pr-4">市外局番（03・06・011・045・052・092）</td>
+              <td class="py-2 pr-4">10桁</td>
+              <td class="py-2 font-mono-tool">03-2345-6789</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>携帯電話とIP電話の番号は、先頭3桁の次の数字が0になりません。固定電話は、市外局番と市内局番を合わせて5桁（先頭の0を除く）、その後ろに4桁の加入者番号が続きます。市内局番は、0や1で始まる番号（特別な用途の番号）と重ならないよう2〜9で始まる形にしています。携帯電話の番号には060も加わっていますが、このツールでは作りません。</p>
+    </section>
+    <section aria-labelledby="caution-heading" class="mb-8 space-y-3 leading-relaxed">
+      <h2 id="caution-heading" class="text-xl font-bold">ダミー電話番号を使うときの注意</h2>
+      <p>ここで作る番号は形式だけを合わせたもので、実在する番号かどうかは確かめていません。総務省の<a href={soumuUsage} class="text-primary underline" rel="noopener">電気通信番号に関する使用状況の公表（令和5年度）</a>では、令和5年度末時点で携帯電話用の070・080・090番号が約1億8,783万番号、IP電話用の050番号が約973万番号、固定電話用の番号が約5,385万番号使われています。とくに携帯電話の番号は、ランダムに作ると使用中の番号に当たりやすくなります。</p>
+      <ul class="list-disc space-y-1 pl-6">
+        <li>画面や帳票の表示確認、入力チェック、データ取り込みのテストに使ってください。</li>
+        <li>発信やSMS送信を伴うテストでは、送信処理を止めた環境で使い、実際の番号へ届かないようにしてください。</li>
+        <li>作った番号を、実在の人や会社の連絡先として公開しないでください。</li>
+      </ul>
+    </section>
+    <Faq faq={faq} />
+  </div>
+</BaseLayout>
