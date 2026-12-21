@@ -399,8 +399,10 @@ export function getByteLimitResult(
 	used: number,
 	limit: number,
 ): ByteLimitResult {
-	const safeUsed = Math.max(0, used);
-	const safeLimit = Math.max(BYTE_LIMIT_MIN, Math.floor(limit));
+	const safeUsed = Number.isFinite(used) ? Math.max(0, used) : 0;
+	const safeLimit = Number.isFinite(limit)
+		? Math.max(BYTE_LIMIT_MIN, Math.floor(limit))
+		: BYTE_LIMIT_MIN;
 	const overBy = Math.max(0, safeUsed - safeLimit);
 	const remaining = Math.max(0, safeLimit - safeUsed);
 	const status: LimitStatus =
@@ -416,7 +418,8 @@ export const BYTE_CHAR_KINDS: readonly { kind: string; sample: string }[] = [
 	{ kind: '漢字（一般的なもの）', sample: '漢' },
 	{ kind: '全角英数字', sample: 'Ａ' },
 	{ kind: '全角記号・長音（ー）', sample: 'ー' },
-	{ kind: '絵文字', sample: '😀' },
+	{ kind: '環境依存文字（①・㈱・髙など）', sample: '①' },
+	{ kind: '絵文字（😀など多くのもの）', sample: '😀' },
 	{ kind: '一部の漢字（「𠮷」など）', sample: '𠮷' },
 ];
 

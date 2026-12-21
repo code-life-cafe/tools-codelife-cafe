@@ -133,7 +133,7 @@ function ByteLimitRow({
 			<div className="flex items-center justify-between gap-2 flex-wrap mb-1">
 				<span className="text-sm font-medium">{label}</span>
 				<span
-					className={`text-sm font-mono tabular-nums whitespace-nowrap ${STATUS_TEXT_CLASS[result.status]}`}
+					className={`min-w-0 break-all text-sm font-mono tabular-nums ${STATUS_TEXT_CLASS[result.status]}`}
 				>
 					<span className="sr-only">{STATUS_LABEL[result.status]}: </span>
 					{formatNumber(result.used)} / {formatNumber(result.limit)} バイト（

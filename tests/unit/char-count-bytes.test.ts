@@ -71,6 +71,8 @@ test('getByteLimitResult: 以内・ちょうど・1超え・90%以上の境界',
 
 test('getByteLimitResult: 上限は最小値に丸め、使用量0は normal', () => {
 	assert.strictEqual(getByteLimitResult(0, 0).limit, BYTE_LIMIT_MIN);
+	assert.strictEqual(getByteLimitResult(5, Number.NaN).limit, BYTE_LIMIT_MIN);
+	assert.strictEqual(getByteLimitResult(Number.NaN, 40).used, 0);
 	assert.strictEqual(getByteLimitResult(0, 40).status, 'normal');
 });
 
@@ -85,6 +87,7 @@ test('getByteCharKindRows: 文字の種類ごとのバイト数（ページの�
 		漢: [2, 3],
 		Ａ: [2, 3],
 		ー: [2, 3],
+		'①': [2, 3],
 		'😀': [null, 4],
 		𠮷: [null, 4],
 	});

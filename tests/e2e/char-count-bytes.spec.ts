@@ -152,6 +152,29 @@ test.describe('バイト数計算LP（/char-count/bytes/）', () => {
 		);
 	});
 
+	test('375pxで上限・入力が大きくても横にはみ出さない', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 900 });
+		await page.goto(path);
+		const limit = page.getByRole('spinbutton', { name: '上限' });
+		await limit.fill('1000000');
+		await limit.blur();
+		await page
+			.getByRole('textbox', { name: '入力テキスト' })
+			.fill('あ'.repeat(200_000));
+		await expect(
+			page.getByRole('progressbar', { name: 'UTF-8' }),
+		).toHaveAttribute(
+			'aria-valuetext',
+			'600,000バイト / 上限1,000,000バイト（残り400,000バイト）',
+		);
+		const overflow = await page.evaluate(
+			() =>
+				document.documentElement.scrollWidth -
+				document.documentElement.clientWidth,
+		);
+		expect(overflow).toBeLessThanOrEqual(0);
+	});
+
 	for (const width of [375, 1440]) {
 		test(`${width}px で横にはみ出さない`, async ({ page }) => {
 			await page.setViewportSize({ width, height: 900 });
