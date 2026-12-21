@@ -1,10 +1,5 @@
 export type CipherAlgorithm =
-	| 'caesar'
-	| 'rot13'
-	| 'reverse'
-	| 'morse'
-	| 'kana-grid'
-	| 'number';
+	'caesar' | 'rot13' | 'reverse' | 'morse' | 'kana-grid' | 'number';
 export type CipherDirection = 'encode' | 'decode';
 
 export type CaesarOptions = {

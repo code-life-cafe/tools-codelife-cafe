@@ -25,8 +25,7 @@ export interface ParsedBcryptHash {
 }
 
 export type ParseBcryptHashResult =
-	| { ok: true; value: ParsedBcryptHash }
-	| { ok: false; error: string };
+	{ ok: true; value: ParsedBcryptHash } | { ok: false; error: string };
 
 /** 計算本体として使う関数（bcryptjs の hash / compare と同じ形） */
 export interface BcryptImpl {

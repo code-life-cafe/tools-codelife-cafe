@@ -88,8 +88,7 @@ export function shuffle<T>(
 }
 
 export type SplitResult =
-	| { ok: true; groups: string[][] }
-	| { ok: false; error: string };
+	{ ok: true; groups: string[][] } | { ok: false; error: string };
 
 /** 先頭から均等に分配する。各グループの人数差は最大1。 */
 export function splitIntoGroups(

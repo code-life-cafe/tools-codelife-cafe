@@ -39,8 +39,7 @@ const SUBTLE_NAMES: Record<HmacAlgorithm, string> = {
 };
 
 export type ParsedHmacKey =
-	| { ok: true; bytes: Uint8Array<ArrayBuffer> }
-	| { ok: false; error: string };
+	{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; error: string };
 
 /** 鍵の文字列を、指定した形式のバイト列として解釈する。 */
 export function parseHmacKey(

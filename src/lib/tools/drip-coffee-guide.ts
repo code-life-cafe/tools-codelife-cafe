@@ -396,8 +396,7 @@ export const PRESET_RECIPES: readonly Recipe[] = [
 // --- 注湯量スケーリング -------------------------------------------------
 
 export type ScaleStepsResult =
-	| { ok: true; steps: RecipeStep[] }
-	| { ok: false; message: string };
+	{ ok: true; steps: RecipeStep[] } | { ok: false; message: string };
 
 /**
  * レシピ基準の豆量(recipeDoseG)に対する実際の豆量(actualDoseG)の比率で、

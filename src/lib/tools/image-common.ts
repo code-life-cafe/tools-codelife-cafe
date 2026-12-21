@@ -27,8 +27,7 @@ export type ImageErrorCode =
 	| 'decode-failed';
 
 export type ImageValidationResult =
-	| { ok: true }
-	| { ok: false; code: ImageErrorCode; message: string };
+	{ ok: true } | { ok: false; code: ImageErrorCode; message: string };
 
 /** 画像読み込み時の型付きエラー */
 export class ImageLoadError extends Error {

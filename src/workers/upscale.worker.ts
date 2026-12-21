@@ -42,9 +42,7 @@ export interface UpscaleErrorMessage {
 }
 
 export type UpscaleWorkerResponse =
-	| UpscaleProgressMessage
-	| UpscaleResultMessage
-	| UpscaleErrorMessage;
+	UpscaleProgressMessage | UpscaleResultMessage | UpscaleErrorMessage;
 
 self.addEventListener('unhandledrejection', (event) => {
 	event.preventDefault();

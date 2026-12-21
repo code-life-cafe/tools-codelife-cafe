@@ -50,8 +50,7 @@ export type JsonDiffOptions = {
 };
 
 export type ParseResult =
-	| { ok: true; value: JsonValue }
-	| { ok: false; error: string };
+	{ ok: true; value: JsonValue } | { ok: false; error: string };
 
 type ReviverContext = { source?: string } | undefined;
 

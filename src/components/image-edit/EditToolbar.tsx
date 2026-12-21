@@ -21,14 +21,7 @@ import { Toggle } from '@/components/ui/toggle';
 import type { EditOps, OutputFormat } from '@/lib/tools/image-edit';
 
 export type AspectPreset =
-	| 'free'
-	| '1:1'
-	| '4:3'
-	| '16:9'
-	| '3:4'
-	| '9:16'
-	| '3:2'
-	| '2:3';
+	'free' | '1:1' | '4:3' | '16:9' | '3:4' | '9:16' | '3:2' | '2:3';
 
 const ASPECT_LABELS: Record<AspectPreset, string> = {
 	free: '自由',

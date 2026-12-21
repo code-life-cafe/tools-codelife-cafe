@@ -14,13 +14,7 @@ export type ModelId = 'tiny' | 'base' | 'small';
 
 /** transformers.js の DATA_TYPES のうち本ツールで使い得るもの */
 export type DtypeName =
-	| 'fp32'
-	| 'fp16'
-	| 'int8'
-	| 'uint8'
-	| 'q8'
-	| 'q4'
-	| 'bnb4';
+	'fp32' | 'fp16' | 'int8' | 'uint8' | 'q8' | 'q4' | 'bnb4';
 
 export type ArtifactFile = {
 	/** repositoryPath からの相対パス */

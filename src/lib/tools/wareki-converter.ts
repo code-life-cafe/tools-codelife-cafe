@@ -47,8 +47,7 @@ export interface ConversionResult {
 }
 
 export type NormalizeResult =
-	| { ok: true; eraId: string; eraYear: number }
-	| { ok: false; error: string };
+	{ ok: true; eraId: string; eraYear: number } | { ok: false; error: string };
 
 /** 日本がグレゴリオ暦を採用した日（明治5年12月3日→明治6年1月1日）。これより前の月日は厳密な日付換算の対象外。 */
 export const GREGORIAN_ADOPTION_DATE: CalendarDate = {

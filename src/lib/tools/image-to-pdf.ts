@@ -201,8 +201,7 @@ export const TOTAL_SIZE_EXCEEDED_MESSAGE =
 	'合計サイズが300MBを超えています。ブラウザのメモリ上限により処理できない可能性があります。枚数またはサイズを減らしてください。';
 
 export type FileCheck =
-	| { ok: true; mime: SupportedImageMime }
-	| { ok: false; message: string };
+	{ ok: true; mime: SupportedImageMime } | { ok: false; message: string };
 
 /** 1ファイルのサイズと形式（先頭バイト）を検証する */
 export function checkImageFile(size: number, head: Uint8Array): FileCheck {

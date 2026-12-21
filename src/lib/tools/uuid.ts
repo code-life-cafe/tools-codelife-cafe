@@ -265,12 +265,7 @@ export function formatUuid(
 // ---------------------------------------------------------------------------
 
 export type DetectedKind =
-	| 'uuid-v1'
-	| 'uuid-v4'
-	| 'uuid-v7'
-	| 'uuid-other'
-	| 'ulid'
-	| 'unknown';
+	'uuid-v1' | 'uuid-v4' | 'uuid-v7' | 'uuid-other' | 'ulid' | 'unknown';
 
 export interface DetectionResult {
 	kind: DetectedKind;
@@ -336,8 +331,7 @@ function hexToBytes(hex: string): Uint8Array {
 }
 
 export type TimestampExtraction =
-	| { ok: true; date: Date; iso: string }
-	| { ok: false; reason: string };
+	{ ok: true; date: Date; iso: string } | { ok: false; reason: string };
 
 // Gregorian暦の開始（1582-10-15）から UNIX epoch（1970-01-01）までの100ナノ秒間隔数
 const GREGORIAN_OFFSET_100NS = 122192928000000000n;

@@ -1,10 +1,5 @@
 export type MaskTarget =
-	| 'email'
-	| 'phone'
-	| 'zipcode'
-	| 'card'
-	| 'mynumber'
-	| 'name';
+	'email' | 'phone' | 'zipcode' | 'card' | 'mynumber' | 'name';
 export type MaskChar = '*' | '●';
 export type MaskStrength = 'partial' | 'full';
 

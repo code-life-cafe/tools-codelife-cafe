@@ -246,8 +246,7 @@ export function mapParseError(
 // ---------------------------------------------------------------------------
 
 type ParseValueResult =
-	| { ok: true; value: unknown }
-	| ({ ok: false } & ParseError);
+	{ ok: true; value: unknown } | ({ ok: false } & ParseError);
 
 function parseValue(
 	format: Format,
@@ -285,8 +284,7 @@ function parseValue(
 // ---------------------------------------------------------------------------
 
 type SerializeValueResult =
-	| { ok: true; output: string; note?: string }
-	| { ok: false; error: string };
+	{ ok: true; output: string; note?: string } | { ok: false; error: string };
 
 function serializeValue(
 	format: Format,

@@ -13,12 +13,10 @@ export interface DecodeOptions {
 }
 
 export type EncodeResult =
-	| { ok: true; output: string }
-	| { ok: false; error: string };
+	{ ok: true; output: string } | { ok: false; error: string };
 
 export type DecodeResult =
-	| { ok: true; output: string }
-	| { ok: false; error: string };
+	{ ok: true; output: string } | { ok: false; error: string };
 
 const BOOKMARKLET_PREFIX = 'javascript:';
 const INDENT_UNIT = '  ';

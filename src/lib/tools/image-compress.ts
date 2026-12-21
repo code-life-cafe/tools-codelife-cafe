@@ -41,13 +41,10 @@ export type CompressResult = {
 };
 
 export type ImageInputValidation =
-	| { ok: true }
-	| { ok: false; reason: ImageCompressErrorCode; message: string };
+	{ ok: true } | { ok: false; reason: ImageCompressErrorCode; message: string };
 
 export type ImageCompressErrorCode =
-	| 'unsupported-format'
-	| 'too-large-file'
-	| 'too-many-files';
+	'unsupported-format' | 'too-large-file' | 'too-many-files';
 
 // 対応形式は JPEG / PNG / WebP のみ（GIF / SVG は対象外）
 export const SUPPORTED_INPUT_TYPES = [

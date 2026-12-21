@@ -9,11 +9,7 @@
 import { neutralizeCsvFormula } from './csv-formula.ts';
 
 export type TimestampFormatId =
-	| 'unix-s'
-	| 'unix-ms'
-	| 'unix-us'
-	| 'unix-ns'
-	| 'slack-ts';
+	'unix-s' | 'unix-ms' | 'unix-us' | 'unix-ns' | 'slack-ts';
 
 export type Confidence = 'high' | 'low';
 

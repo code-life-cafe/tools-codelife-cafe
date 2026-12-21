@@ -24,10 +24,7 @@ export interface ChecksumEntry {
 }
 
 export type ChecksumLineErrorReason =
-	| 'no-file-name'
-	| 'unknown-length'
-	| 'algorithm-mismatch'
-	| 'invalid-line';
+	'no-file-name' | 'unknown-length' | 'algorithm-mismatch' | 'invalid-line';
 
 export interface ChecksumLineError {
 	lineNumber: number;
@@ -173,12 +170,7 @@ export function requiredAlgorithmsForFile(
 }
 
 export type ChecksumEntryStatus =
-	| 'match'
-	| 'mismatch'
-	| 'missing'
-	| 'duplicate-file'
-	| 'pending'
-	| 'failed';
+	'match' | 'mismatch' | 'missing' | 'duplicate-file' | 'pending' | 'failed';
 
 export interface ChecksumEntryReport extends ChecksumEntry {
 	status: ChecksumEntryStatus;
