@@ -1,0 +1,61 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import JsonLd from '../../components/common/JsonLd.astro';
+import ToolHero from '../../components/tool/ToolHero.astro';
+import Faq from '../../components/tool/Faq.astro';
+import ImageMergePage from '../../components/image-merge/ImageMergePage';
+import {
+  MAX_CANVAS_DIMENSION,
+  MAX_FILE_COUNT,
+} from '../../lib/tools/image-merge';
+import { generateJsonLd } from '../../lib/jsonld';
+import { normalizeCanonicalPath } from '../../lib/seo/url';
+
+const title = '画像を縦に並べる・つなげる｜スクショや写真を縦に1枚に連結（無料）';
+const description = '複数の画像やスクリーンショットを縦に並べて1枚につなげる無料ツール。幅の違う画像もそろえて連結でき、並び順や境目の余白も調整できます。スマホでも使え、画像は外部に送信せずブラウザ内で処理します。';
+const path = normalizeCanonicalPath('/image-merge/vertical/');
+const faq = [
+  { q: '幅の違う画像を縦に並べるとどうなりますか？', a: '「セルサイズ方針」で決まります。最初は「大きい画像にそろえる（拡大）」で、いちばん幅の広い画像に合わせて他の画像を拡大します。小さい画像がぼやけるのを避けたいときは「小さい画像にそろえる（縮小）」を選ぶと、いちばん狭い幅に合わせて縮小します。「原寸のまま」なら大きさを変えず、「揃え」で左・中央・右の寄せ方を選べます。' },
+  { q: '何枚まで縦につなげられますか？', a: `一度に${MAX_FILE_COUNT}枚まで追加できます。1ファイル50MB、合計300MBまでです。結合後の画像は高さ・幅とも${MAX_CANVAS_DIMENSION.toLocaleString('ja-JP')}pxまでなので、縦に長くなりすぎる場合は枚数を分けるか、「小さい画像にそろえる（縮小）」で幅を小さくしてください。` },
+  { q: 'スマホで撮ったスクリーンショットを縦につなげられますか？', a: 'できます。スマホのブラウザで画像を選び、並び順は各画像の前後へ移動ボタンで入れ替えます。結合した画像は「結合画像をダウンロード」で保存できます。' },
+  { q: '画像を横に並べたいときは？', a: '「結合モード」を「横に連結」に切り替えると、横に並べた1枚にできます。「グリッド」を選ぶと、列数を指定して格子状に並べられます。' },
+  { q: '結合した画像に透かしは入りますか？画像は送信されますか？', a: '透かしは入りません。画像の読み込みから結合・書き出しまでブラウザ内で処理し、画像を外部のサーバーへ送信・保存しません。' },
+];
+const jsonLd = generateJsonLd(
+  { title, path, summary: description, faq, category: '画像結合', breadcrumbTitle: '画像を縦に並べる' },
+  '/image-merge/',
+);
+---
+
+<BaseLayout title={title} description={description} path={path} ogImage="/og/image-merge.png">
+  <JsonLd slot="head" data={jsonLd} />
+  <div class="mx-auto max-w-[800px] xl:max-w-5xl px-4 sm:px-6 py-8">
+    <nav aria-label="パンくずリスト" class="mb-6 text-sm text-muted-foreground">
+      <a href="/" class="underline">ホーム</a> › <a href="/image-merge/" class="underline">画像結合</a> › <span aria-current="page">画像を縦に並べる</span>
+    </nav>
+    <ToolHero title="画像を縦に並べて1枚につなげる" summary={description} />
+    <section aria-label="ツール操作エリア" class="my-8 min-w-0 rounded-2xl border border-border/80 bg-card p-4 sm:p-6 shadow-xs">
+      <ImageMergePage client:load />
+    </section>
+    <p class="mb-8"><a href="/image-merge/" class="text-primary underline">画像結合ツールへ</a>（横に並べる・グリッドで並べる使い方も紹介しています）</p>
+    <section aria-labelledby="steps-heading" class="mb-8 space-y-3 leading-relaxed">
+      <h2 id="steps-heading" class="text-xl font-bold">画像を縦に並べてつなげる手順</h2>
+      <ol class="list-decimal space-y-2 pl-6">
+        <li>つなげたい画像を「画像をドラッグ＆ドロップ」の枠に入れるか、クリックして選びます。PCではスクリーンショットをコピーしてページ上で貼り付けても追加できます（Ctrl+V、Macは⌘V）。</li>
+        <li>「結合モード」が「縦に連結」になっていることを確かめます（最初から縦に連結です）。</li>
+        <li>上から並べたい順に、画像をドラッグするか矢印ボタンで入れ替えます。</li>
+        <li>プレビューを確かめて「結合画像をダウンロード」で保存します。「結合画像をコピー」を押すと、PNGとしてクリップボードに入り、チャットや資料に貼り付けられます。</li>
+      </ol>
+    </section>
+    <section aria-labelledby="tips-heading" class="mb-8 space-y-3 leading-relaxed">
+      <h2 id="tips-heading" class="text-xl font-bold">スクリーンショットや写真を縦につなげるときのコツ</h2>
+      <h3 class="text-base font-semibold">幅の違うスクリーンショットをそろえる</h3>
+      <p>PCとスマホのスクリーンショットなど幅が違う画像は、「セルサイズ方針」でそろえ方を選べます。小さい画像を引き伸ばしてぼやけさせたくないときは「小さい画像にそろえる（縮小）」が向いています。</p>
+      <h3 class="text-base font-semibold">画像の境目を分かりやすくする</h3>
+      <p>「画像間の余白」に数値を入れ、「背景・余白の色」を選ぶと、画像の間に区切りの帯が入ります。手順書やチャット画面の連結で、どこで画像が切り替わるかが分かりやすくなります。</p>
+      <h3 class="text-base font-semibold">縦に長くなりすぎるとき</h3>
+      <p>結合後の画像は高さ{MAX_CANVAS_DIMENSION.toLocaleString('ja-JP')}pxまでです。超える場合は、枚数を分けて結合するか、「小さい画像にそろえる（縮小）」で幅を小さくすると高さも小さくなります。</p>
+    </section>
+    <Faq faq={faq} />
+  </div>
+</BaseLayout>
