@@ -12,7 +12,7 @@ test.describe('郵便番号→住所変換', () => {
 		createToolPage,
 	}) => {
 		const toolPage = createToolPage('zipcode');
-		await toolPage.expectTitle('郵便番号から住所変換');
+		await toolPage.expectTitle('郵便番号から住所を一括変換');
 		await toolPage.expectSafetyBadge();
 		await expect(
 			page
