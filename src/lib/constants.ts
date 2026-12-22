@@ -29,6 +29,8 @@ export const FILE_SIZE_LIMITS_MB = {
 	IMAGE_TO_PDF: 50,
 	/** 画像→Base64変換。テキスト化でサイズが約1.37倍に膨張するため他の画像ツールより低め（image-base64.ts） */
 	IMAGE_BASE64: 10,
+	/** Base64変換のファイル入力。結果全文をテキスト欄に描画するため、75MBではタブが落ちる（2026-12 Chromium実測、30MBは表示可）（base64.ts） */
+	BASE64_FILE: 30,
 	/** メタデータ一括表示・削除（image-metadata.ts） */
 	IMAGE_METADATA: 25,
 	/** 画像アップスケール。推論処理の負荷が高いため厳しめ（upscale-core.ts） */

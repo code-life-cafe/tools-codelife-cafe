@@ -83,6 +83,7 @@ export default function BgRemove() {
 	const [bgOption, setBgOption] = useState<BackgroundOption>({
 		type: 'transparent',
 	});
+	const [bgError, setBgError] = useState<string | null>(null);
 	const [compositeUrl, setCompositeUrl] = useState<string | null>(null);
 	// ダウンロード時に downloadBlob() へ渡すため、表示用URLとは別にBlob実体も保持する
 	const [compositeBlob, setCompositeBlob] = useState<Blob | null>(null);
@@ -144,6 +145,7 @@ export default function BgRemove() {
 			setCompositeUrl(null);
 			setCompositeBlob(null);
 			setBgOption({ type: 'transparent' });
+			setBgError(null);
 
 			try {
 				const blob = await removeBackground(file, selectedMode, (info) => {
@@ -276,14 +278,26 @@ export default function BgRemove() {
 		}
 
 		let cancelled = false;
-		compositeBackground(resultBlob, bgOption).then((blob) => {
-			if (cancelled) return;
-			if (compositeUrlRef.current) URL.revokeObjectURL(compositeUrlRef.current);
-			const newUrl = URL.createObjectURL(blob);
-			compositeUrlRef.current = newUrl;
-			setCompositeUrl(newUrl);
-			setCompositeBlob(blob);
-		});
+		compositeBackground(resultBlob, bgOption)
+			.then((blob) => {
+				if (cancelled) return;
+				if (compositeUrlRef.current)
+					URL.revokeObjectURL(compositeUrlRef.current);
+				const newUrl = URL.createObjectURL(blob);
+				compositeUrlRef.current = newUrl;
+				setCompositeUrl(newUrl);
+				setCompositeBlob(blob);
+			})
+			.catch(() => {
+				if (cancelled) return;
+				// 前の背景が残ったまま表示・保存されないよう、透過へ戻して理由を伝える
+				setBgError(
+					bgOption.type === 'image'
+						? '背景画像を読み込めませんでした。別の画像を選んでください（背景は透過に戻しました）'
+						: '背景の合成に失敗しました（背景は透過に戻しました）',
+				);
+				setBgOption({ type: 'transparent' });
+			});
 
 		return () => {
 			cancelled = true;
@@ -317,19 +331,28 @@ export default function BgRemove() {
 		setProgress(null);
 		setError(null);
 		setBgOption({ type: 'transparent' });
+		setBgError(null);
 	}, [sourceUrl, resultUrl]);
 
 	// --- 背景画像アップロード ---
+	// 選び直したら前回の背景エラーは消す
+	const selectBackground = useCallback((option: BackgroundOption) => {
+		setBgError(null);
+		setBgOption(option);
+	}, []);
+
 	const bgImageInputRef = useRef<HTMLInputElement>(null);
 	const handleBgImageSelect = useCallback(
 		(e: React.ChangeEvent<HTMLInputElement>) => {
 			const file = e.target.files?.[0];
-			if (file) {
-				setBgOption({ type: 'image', value: file });
+			if (file && file.size > MAX_FILE_SIZE) {
+				setBgError('背景画像は20MB以下にしてください');
+			} else if (file) {
+				selectBackground({ type: 'image', value: file });
 			}
 			e.target.value = '';
 		},
-		[],
+		[selectBackground],
 	);
 
 	// --- 進捗率の計算 ---
@@ -402,6 +425,16 @@ export default function BgRemove() {
 				</ErrorMessage>
 			)}
 
+			{/* HTML仕様上 button の内容にインタラクティブ要素は置けないため、input は button の外に置く */}
+			<input
+				ref={fileInputRef}
+				type="file"
+				accept={ACCEPTED_TYPES.join(',')}
+				onChange={handleFileSelect}
+				aria-label="背景を削除する画像を選択"
+				className="hidden"
+			/>
+
 			{/* ドロップゾーン / プレビュー */}
 			{status === 'idle' && !sourceUrl ? (
 				<button
@@ -434,13 +467,6 @@ export default function BgRemove() {
 							Ctrl+V でクリップボードから貼り付けも可能
 						</p>
 					</div>
-					<input
-						ref={fileInputRef}
-						type="file"
-						accept={ACCEPTED_TYPES.join(',')}
-						onChange={handleFileSelect}
-						className="hidden"
-					/>
 				</button>
 			) : (
 				<div className="space-y-4">
@@ -570,7 +596,7 @@ export default function BgRemove() {
 								{/* 透過 */}
 								<button
 									type="button"
-									onClick={() => setBgOption({ type: 'transparent' })}
+									onClick={() => selectBackground({ type: 'transparent' })}
 									className={`
 										h-8 w-8 rounded-lg border-2 transition-all
 										${bgOption.type === 'transparent' ? 'border-primary ring-2 ring-primary/30' : 'border-border'}
@@ -584,7 +610,7 @@ export default function BgRemove() {
 										key={color}
 										type="button"
 										onClick={() =>
-											setBgOption({
+											selectBackground({
 												type: 'color',
 												value: color,
 											})
@@ -606,7 +632,7 @@ export default function BgRemove() {
 										type="color"
 										className="absolute inset-0 opacity-0 cursor-pointer"
 										onChange={(e) =>
-											setBgOption({
+											selectBackground({
 												type: 'color',
 												value: e.target.value,
 											})
@@ -629,9 +655,15 @@ export default function BgRemove() {
 									type="file"
 									accept="image/*"
 									onChange={handleBgImageSelect}
+									aria-label="背景に使う画像を選択"
 									className="hidden"
 								/>
 							</div>
+							{bgError && (
+								<ErrorMessage icon={<X className="h-4 w-4 shrink-0" />}>
+									{bgError}
+								</ErrorMessage>
+							)}
 						</div>
 					)}
 

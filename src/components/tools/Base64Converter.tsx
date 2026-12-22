@@ -1,4 +1,10 @@
-import { ArrowLeftRight, Download, Trash2, UploadCloud } from 'lucide-react';
+import {
+	AlertTriangle,
+	ArrowLeftRight,
+	Download,
+	Trash2,
+	UploadCloud,
+} from 'lucide-react';
 import {
 	type DragEvent,
 	useCallback,
@@ -8,6 +14,7 @@ import {
 	useState,
 } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -23,6 +30,7 @@ import {
 	getBase64ByteSize,
 	getByteSize,
 	stripDataUriPrefix,
+	validateBase64FileSize,
 } from '@/lib/tools/base64';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { base64McpWebTool } from '@/lib/webmcp/tools/base64.webmcp';
@@ -47,6 +55,7 @@ export default function Base64Converter() {
 	const [dragOver, setDragOver] = useState(false);
 	const [fileName, setFileName] = useState('');
 	const [loading, setLoading] = useState(false);
+	const [fileError, setFileError] = useState<string | null>(null);
 
 	const fileOutput = useMemo(() => {
 		if (!fileRawDataUrl) return '';
@@ -101,6 +110,11 @@ export default function Base64Converter() {
 
 	const processFile = useCallback(
 		async (file: File, source: 'drop' | 'file-input') => {
+			const sizeError = validateBase64FileSize(file.size);
+			if (sizeError) {
+				setFileError(sizeError);
+				return;
+			}
 			const signature = `${file.name}:${file.size}:${file.lastModified}`;
 			if (lastProcessedFileRef.current?.signature === signature) {
 				return;
@@ -115,6 +129,7 @@ export default function Base64Converter() {
 
 			const loadId = ++loadIdRef.current;
 			setLoading(true);
+			setFileError(null);
 			try {
 				const rawDataUrl = await fileToBase64(file, true);
 				// 後から選ばれたファイルがある場合、古い読込結果は破棄する
@@ -126,7 +141,7 @@ export default function Base64Converter() {
 				trackRun(source);
 			} catch (_err) {
 				if (loadId !== loadIdRef.current) return;
-				alert('ファイルの読み込みに失敗しました。');
+				setFileError('ファイルの読み込みに失敗しました。');
 			} finally {
 				if (loadId === loadIdRef.current) setLoading(false);
 			}
@@ -305,7 +320,7 @@ export default function Base64Converter() {
 									setDragOver(true);
 								}}
 								onDragLeave={() => setDragOver(false)}
-								className={`relative flex flex-col items-center justify-center min-h-[240px] rounded-xl border-2 border-dashed transition-colors ${
+								className={`relative flex flex-col items-center justify-center min-h-[240px] rounded-xl border-2 border-dashed transition-colors has-[:focus-visible]:border-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${
 									dragOver
 										? 'border-primary bg-primary/5'
 										: 'border-border bg-card hover:bg-muted/50'
@@ -346,6 +361,8 @@ export default function Base64Converter() {
 									className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
 									onChange={async (e) => {
 										const file = e.target.files?.[0];
+										// 同じファイルの再選択を可能にする
+										e.target.value = '';
 										if (file) {
 											await processFile(file, 'file-input');
 										}
@@ -353,6 +370,14 @@ export default function Base64Converter() {
 									title="クリックしてファイルを選択"
 								/>
 							</div>
+							{fileError && (
+								<ErrorMessage
+									className="mt-3"
+									icon={<AlertTriangle className="h-4 w-4 shrink-0" />}
+								>
+									{fileError}
+								</ErrorMessage>
+							)}
 						</div>
 
 						<div>
@@ -371,6 +396,7 @@ export default function Base64Converter() {
 										onClick={() => {
 											setFileRawDataUrl('');
 											setFileName('');
+											setFileError(null);
 										}}
 										disabled={!fileOutput}
 									>

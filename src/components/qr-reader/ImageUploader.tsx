@@ -156,16 +156,17 @@ export default function ImageUploader({ onDecoded }: ImageUploaderProps) {
 					{MAX_FILE_SIZE / 1024 / 1024}
 					MBまで
 				</p>
-				<input
-					ref={fileInputRef}
-					type="file"
-					accept={ACCEPTED_TYPES.join(',')}
-					multiple
-					className="sr-only"
-					onChange={handleFileSelect}
-					aria-label="QRコード画像を選択"
-				/>
 			</button>
+			{/* HTML仕様上 button の内容にインタラクティブ要素は置けないため、input は button の外に置く */}
+			<input
+				ref={fileInputRef}
+				type="file"
+				accept={ACCEPTED_TYPES.join(',')}
+				multiple
+				className="hidden"
+				onChange={handleFileSelect}
+				aria-label="QRコード画像を選択"
+			/>
 
 			{batch && (
 				<div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-sm">

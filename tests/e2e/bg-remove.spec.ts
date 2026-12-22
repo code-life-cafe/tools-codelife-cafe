@@ -97,4 +97,67 @@ test.describe('背景削除ツール', () => {
 		await page.getByRole('button', { name: '閉じる', exact: true }).click();
 		await expect(alert).toHaveCount(0);
 	});
+
+	test('ドロップゾーンの button に input を入れ子にせず、クリックでファイル選択が開く（#880 候補6）', async ({
+		page,
+	}) => {
+		let opened = 0;
+		page.on('filechooser', () => opened++);
+		await expect(page.locator('button input')).toHaveCount(0);
+		await expect(page.getByLabel('背景を削除する画像を選択')).toHaveCount(1);
+		await page
+			.getByRole('button', { name: /画像をドラッグ＆ドロップ/ })
+			.click();
+		await expect.poll(() => opened).toBe(1);
+	});
+
+	test('読めない画像・大きすぎる画像を背景に選ぶと理由を伝え、読める画像なら合成する（#880 候補6）', async ({
+		page,
+	}) => {
+		// AIモデルの代わりに、2x2の半透明画像を返すWorkerへ差し替える
+		await page.context().route('**/bg-remove.worker*.js', (route) =>
+			route.fulfill({
+				contentType: 'text/javascript',
+				body: `self.onmessage = (e) => {
+					const { id } = e.data;
+					self.postMessage({ type: 'progress', id, payload: { status: 'ready' } });
+					const data = new Uint8ClampedArray(16).fill(128).buffer;
+					self.postMessage({ type: 'result', id, width: 2, height: 2, data }, [data]);
+				};`,
+			}),
+		);
+		await page
+			.locator('input[type="file"]')
+			.first()
+			.setInputFiles('tests/e2e/fixtures/sample-400x300.png');
+		const result = page.getByAltText('背景削除後の画像');
+		await expect(result).toBeVisible();
+		const transparentSrc = await result.getAttribute('src');
+
+		const bgInput = page.locator('input[type="file"][accept="image/*"]');
+		const alert = page.getByRole('alert');
+
+		// 先に色背景を合成しておき、失敗時に前の背景が残らないことも確認する
+		await page.getByTitle('#3b82f6').click();
+		await expect(result).not.toHaveAttribute('src', transparentSrc ?? '');
+		await bgInput.setInputFiles({
+			name: 'broken.png',
+			mimeType: 'image/png',
+			buffer: Buffer.from('画像ではないデータ'),
+		});
+		await expect(alert).toContainText('背景画像を読み込めませんでした');
+		await expect(result).toHaveAttribute('src', transparentSrc ?? '');
+
+		await bgInput.setInputFiles({
+			name: 'large.png',
+			mimeType: 'image/png',
+			buffer: Buffer.alloc(20 * 1024 * 1024 + 1),
+		});
+		await expect(alert).toHaveText('背景画像は20MB以下にしてください');
+
+		await bgInput.setInputFiles('tests/e2e/fixtures/sample-400x300.png');
+		await expect(alert).toHaveCount(0);
+		await expect(result).not.toHaveAttribute('src', transparentSrc ?? '');
+		await expect(page.getByLabel('背景に使う画像を選択')).toHaveCount(1);
+	});
 });
