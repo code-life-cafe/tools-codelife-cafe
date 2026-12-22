@@ -184,6 +184,28 @@ test.describe('QRコード読み取りツール', () => {
 		await expect(alert).toHaveCount(0);
 	});
 
+	test('画像ドロップゾーンのTab停止は1回で、Enterでファイル選択が開く（#880 候補6）', async ({
+		page,
+		createToolPage,
+	}) => {
+		// 押す直前に waitForEvent すると待ち受けの有効化が間に合わないことがあるため、先に登録する
+		const choosers: boolean[] = [];
+		page.on('filechooser', (chooser) => choosers.push(chooser.isMultiple()));
+		await createToolPage('qr-reader').goto();
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		// button の中に操作部品を入れ子にしない
+		await expect(page.locator('button input')).toHaveCount(0);
+
+		const zone = page.getByRole('button', { name: /画像をドラッグ＆ドロップ/ });
+		await zone.focus();
+		await page.keyboard.press('Enter');
+		await expect.poll(() => choosers).toEqual([true]);
+
+		await page.keyboard.press('Tab');
+		await expect(zone).not.toBeFocused();
+		await expect(page.getByLabel('QRコード画像を選択')).not.toBeFocused();
+	});
+
 	test('同じ値を2回読み取ると2件目に重複バッジが表示される', async ({
 		page,
 		createToolPage,

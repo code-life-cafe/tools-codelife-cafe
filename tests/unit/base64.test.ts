@@ -4,6 +4,7 @@ import {
 	decodeBase64,
 	encodeBase64,
 	stripDataUriPrefix,
+	validateBase64FileSize,
 } from '../../src/lib/tools/base64.ts';
 import { base64McpWebTool } from '../../src/lib/webmcp/tools/base64.webmcp.ts';
 
@@ -80,4 +81,14 @@ test('decodeBase64: URL-Safe Base64 (- と _) 入力およびパディング欠�
 test('stripDataUriPrefix: Data URI から base64, 以降のみを残す', () => {
 	const dataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
 	assert.strictEqual(stripDataUriPrefix(dataUri), 'iVBORw0KGgoAAAANSUhEUg==');
+});
+
+test('validateBase64FileSize: 30MBちょうどは許容し、1バイトでも超えるとエラー文を返す', () => {
+	const limit = 30 * 1024 * 1024;
+	assert.strictEqual(validateBase64FileSize(0), null);
+	assert.strictEqual(validateBase64FileSize(limit), null);
+	assert.strictEqual(
+		validateBase64FileSize(limit + 1),
+		'ファイルサイズは30MB以下にしてください',
+	);
 });

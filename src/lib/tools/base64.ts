@@ -1,3 +1,13 @@
+import { FILE_SIZE_LIMITS_MB } from '../constants.ts';
+
+/** ファイルサイズが上限を超えていれば日本語のエラー文を返す（上限ちょうどは許容） */
+export function validateBase64FileSize(size: number): string | null {
+	const limitMb = FILE_SIZE_LIMITS_MB.BASE64_FILE;
+	return size > limitMb * 1024 * 1024
+		? `ファイルサイズは${limitMb}MB以下にしてください`
+		: null;
+}
+
 export function encodeBase64(text: string): string {
 	try {
 		const bytes = new TextEncoder().encode(text);

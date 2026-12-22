@@ -167,4 +167,92 @@ test.describe('Base64 Converter Tool', () => {
 		});
 		await expect(fileOutput).toHaveValue('data:text/plain;base64,aGk=');
 	});
+
+	test('file tab: 30MB超のファイルは読み込まずエラーを伝え、直前の結果を残す（#880 候補6）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('base64').goto();
+		await page.getByRole('tab', { name: 'ファイル変換' }).click();
+		const input = page.getByLabel('ファイル入力');
+		const output = page.getByRole('textbox', { name: 'Base64 出力' });
+		await input.setInputFiles({
+			name: 'a.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('hi'),
+		});
+		await expect(output).toHaveValue('data:text/plain;base64,aGk=');
+
+		await input.setInputFiles({
+			name: 'huge.bin',
+			mimeType: 'application/octet-stream',
+			buffer: Buffer.alloc(30 * 1024 * 1024 + 1),
+		});
+		await expect(page.getByRole('alert')).toHaveText(
+			'ファイルサイズは30MB以下にしてください',
+		);
+		await expect(output).toHaveValue('data:text/plain;base64,aGk=');
+
+		// 上限内のファイルを選び直すとエラーは消える
+		await input.setInputFiles({
+			name: 'b.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('ok'),
+		});
+		await expect(output).toHaveValue('data:text/plain;base64,b2s=');
+		await expect(page.getByRole('alert')).toHaveCount(0);
+	});
+
+	test('file tab: 読み込み失敗はダイアログではなくページ内で伝え、同じファイルを選び直せる（#880 候補6）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.addInitScript(() => {
+			const original = FileReader.prototype.readAsDataURL;
+			FileReader.prototype.readAsDataURL = function (this: FileReader, blob) {
+				if (blob instanceof File && blob.name === 'broken.txt') {
+					setTimeout(() => this.onerror?.(new ProgressEvent('error') as never));
+					return;
+				}
+				original.call(this, blob);
+			};
+		});
+		const dialogs: string[] = [];
+		page.on('dialog', async (dialog) => {
+			dialogs.push(dialog.message());
+			await dialog.dismiss();
+		});
+		await createToolPage('base64').goto();
+		await page.getByRole('tab', { name: 'ファイル変換' }).click();
+		const input = page.getByLabel('ファイル入力');
+		await input.setInputFiles({
+			name: 'broken.txt',
+			mimeType: 'text/plain',
+			buffer: Buffer.from('x'),
+		});
+		await expect(page.getByRole('alert')).toHaveText(
+			'ファイルの読み込みに失敗しました。',
+		);
+		expect(dialogs).toEqual([]);
+		// input が空に戻っていないと、同じファイルを選んでもブラウザは change を出さない
+		await expect(input).toHaveValue('');
+	});
+
+	test('file tab: キーボードでファイル選択へ移動するとドロップゾーンに枠が出る（#880 候補6）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('base64').goto();
+		await page.getByRole('tab', { name: 'ファイル変換' }).click();
+		const input = page.getByLabel('ファイル入力');
+		const zone = input.locator('..');
+		const shadow = () => zone.evaluate((el) => getComputedStyle(el).boxShadow);
+		const before = await shadow();
+		await page
+			.getByRole('checkbox', { name: /Data URI 形式を出力する/ })
+			.focus();
+		await page.keyboard.press('Tab');
+		await expect(input).toBeFocused();
+		await expect.poll(shadow).not.toBe(before);
+	});
 });
