@@ -42,6 +42,11 @@ const GARBLE_SAMPLE_TEXT = 'こんにちは、世界';
 const GARBLE_UPDATE_NOTICE = '文字化けした文章を更新しました。';
 /** 知らせを出すまでに、入力が止まるのを待つ時間。打つたびに読み上げないため。 */
 const GARBLE_UPDATE_NOTICE_DELAY_MS = 1000;
+/**
+ * 出した知らせを消すまでの時間。残したままだと、あとからこの場所を読んだときや、
+ * 別のタブから戻ったとき（パネルは隠れるだけで残る）に、いつのものか分からない知らせが読まれる。
+ */
+const GARBLE_UPDATE_NOTICE_CLEAR_MS = 7000;
 
 type Mode = 'restore' | 'garble';
 
@@ -154,6 +159,13 @@ export default function Mojibake() {
 		}, GARBLE_UPDATE_NOTICE_DELAY_MS);
 		return () => window.clearTimeout(timer);
 	}, [garbleSignature, garbleSummary]);
+	useEffect(() => {
+		if (garbleUpdateNotice === '') return;
+		const timer = window.setTimeout(() => {
+			setGarbleUpdateNotice('');
+		}, GARBLE_UPDATE_NOTICE_CLEAR_MS);
+		return () => window.clearTimeout(timer);
+	}, [garbleUpdateNotice]);
 
 	return (
 		<div className="space-y-6">
