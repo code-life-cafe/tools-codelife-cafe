@@ -1027,4 +1027,32 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 			await input.fill('');
 		}
 	});
+
+	test('ふつうの文字化けの一部が跡と同じ並びなら、ほかの箇所が欠けていても、選び直しの案内を表示する', async ({
+		page,
+	}) => {
+		// 「各種申請書の提出について」を EUC-JP で保存して Windows-1252 として読んだ表示から、
+		// 末尾の1文字を選び損ねた貼り付け。「ï¿½」は「種申」（BCEF BFBD）の一部で、「�」の跡ではない。
+		// A0〜FF のバイトは、Windows-1252 でも Unicode でも同じ番号の文字になる。
+		const text = String.fromCharCode(
+			...[
+				0xb3, 0xc6, 0xbc, 0xef, 0xbf, 0xbd, 0xc0, 0xc1, 0xbd, 0xf1, 0xa4, 0xce,
+				0xc4, 0xf3, 0xbd, 0xd0, 0xa4, 0xcb, 0xa4, 0xc4, 0xa4, 0xa4, 0xa4,
+			],
+		);
+		expect(text).toContain('ï¿½');
+		await page.getByLabel('文字化けしたテキスト').fill(text);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'各種申請書の提出につい\ufffd',
+		);
+		await expect(
+			page.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('1か所は復元できません');
+		await expect(page.locator('[data-reason="partial-loss"]')).toContainText(
+			'文字化けしている範囲を選び直して、コピーし直してください。',
+		);
+		await expect(
+			page.locator('[data-reason="replacement-garbled"]'),
+		).toHaveCount(0);
+	});
 });

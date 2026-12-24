@@ -1364,6 +1364,112 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		}
 	});
 
+	test('跡と同じ並びが文字化けの一部なら、ほかの箇所が欠けていても、跡と判定しない', () => {
+		// EUC-JP の「各種申請書の提出について」。「種」の2バイト目と「申」が EF BF BD と並ぶ。
+		const euc = [
+			0xb3, 0xc6, 0xbc, 0xef, 0xbf, 0xbd, 0xc0, 0xc1, 0xbd, 0xf1, 0xa4, 0xce,
+			0xc4, 0xf3, 0xbd, 0xd0, 0xa4, 0xcb, 0xa4, 0xc4, 0xa4, 0xa4, 0xa4, 0xc6,
+		];
+		assert.equal(readAs('euc-jp', euc), '各種申請書の提出について');
+		// 末尾の1文字を選び損ねた貼り付け。「ï¿½」は「種申」として読み直せていて、欠けは末尾だけ。
+		const cut = readAs('windows-1252', euc.slice(0, -1));
+		assert.equal(cut, '³Æ¼ï¿½ÀÁ½ñ¤ÎÄó½Ð¤Ë¤Ä¤¤¤');
+		const result = analyzeMojibake(cut);
+		assert.deepEqual(
+			result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+			[['euc-jp@windows-1252', '各種申請書の提出につい\ufffd', 1]],
+		);
+		// 欠けの原因は選択範囲の切れなので、選び直しを案内する理由だけを出す（#965 の前と同じ）。
+		assert.deepEqual(result.reasons, ['partial-loss']);
+
+		const partial = (input: string) => {
+			const restored = analyzeMojibake(input);
+			assert.equal(restored.candidates.length, 1, JSON.stringify(input));
+			assert.equal(restored.candidates[0].id, 'euc-jp@windows-1252');
+			assert.ok(restored.candidates[0].lostCount > 0, JSON.stringify(input));
+			assert.deepEqual(
+				restored.reasons,
+				['partial-loss'],
+				JSON.stringify(input),
+			);
+			return restored.candidates[0].text;
+		};
+		// 「作る」で作った表示の末尾が切れた場合（2バイト目が EF の漢字のあとに「申」が続く語）。
+		for (const source of [
+			'入居申込を受け付けました',
+			'通常申込の締め切り',
+			'機器申請の手続き',
+		]) {
+			const item = garbled(source, 'euc-jp@windows-1252');
+			assert.ok(item.text.includes('ï¿½'), source);
+			assert.equal(
+				partial(item.text.slice(0, -1)),
+				`${source.slice(0, -1)}\ufffd`,
+			);
+		}
+		// 途中の見えない文字（「き」の2バイト目 AD は、Windows-1252 ではソフトハイフン）がコピーで抜けた場合。
+		const hyphen = garbled('各種申請の手続きについて', 'euc-jp@windows-1252');
+		assert.ok(hyphen.text.includes('\u00ad'));
+		assert.ok(
+			partial(hyphen.text.replace('\u00ad', '')).startsWith('各種申請の手続'),
+		);
+		// 先頭の1バイトが欠けて全体が1バイトずれた場合。跡と同じ並びは別の漢字として読まれ、欠けは末尾に出る。
+		assert.ok(
+			!partial(readAs('windows-1252', euc.slice(1))).startsWith('各種'),
+		);
+	});
+
+	test('欠けのある候補で、跡の箇所が読み直せていないときは、跡として知らせる', () => {
+		const hello = garbled(HELLO, 'euc-jp@windows-1252').text;
+		const bye = garbled('さようなら', 'euc-jp@windows-1252').text;
+		const cut = garbled(
+			'各種申請書の提出について',
+			'euc-jp@windows-1252',
+		).text.slice(0, -1);
+		for (const [input, id, restored] of [
+			// UTF-8 の文章にまじった「�」。末尾の文字が切れていても、跡の箇所は「�」のまま。
+			[
+				`${garbled(HELLO, 'utf-8@windows-1252').text.slice(0, -1)}ï¿½`,
+				'utf-8@windows-1252',
+				'こんにち\ufffd',
+			],
+			// Shift_JIS の文章のあとの跡。Shift_JIS として読んでも「�」が出る。
+			[
+				`${garbled('テストです', 'shift_jis@windows-1252').text}ï¿½`,
+				'shift_jis@windows-1252',
+				'テストです\ufffdｽ',
+			],
+			// EUC-JP の文章のあとの跡。EUC-JP として読むと「鐃」と「�」になる。
+			[
+				`${hello}ï¿½ ${bye}`,
+				'euc-jp@windows-1252',
+				`${HELLO}鐃\ufffd さようなら`,
+			],
+			// 文字として読み直せる並びと、跡がそのまま残る並びの両方がある場合。
+			[
+				`${cut} ï¿½ï¿½`,
+				'euc-jp@windows-1252',
+				'各種申請書の提出につい\ufffd 鐃緒申',
+			],
+		] as const) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text]),
+				[[id, restored]],
+				JSON.stringify(input),
+			);
+			assert.ok(result.candidates[0].lostCount > 0, JSON.stringify(input));
+			assert.ok(
+				result.reasons.includes('replacement-garbled'),
+				`${JSON.stringify(input)}: ${result.reasons.join(',')}`,
+			);
+			assert.ok(
+				!result.reasons.includes('partial-loss'),
+				`${JSON.stringify(input)}: ${result.reasons.join(',')}`,
+			);
+		}
+	});
+
 	test('跡がそのまま残る候補があるうちは、欠けのない候補があっても跡として知らせる', () => {
 		// ISO-2022-JP の部分だけを戻した候補には、跡がそのまま残る。
 		const kept = analyzeMojibake('件名: $B$3$s$K$A$O(B 鐃緒申様');
