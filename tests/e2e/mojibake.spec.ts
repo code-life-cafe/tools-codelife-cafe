@@ -336,6 +336,11 @@ function garbleCard(page: Page, id: string): Locator {
 	return page.locator(`li[data-pattern="${id}"]`);
 }
 
+/** 「文字化けを作る」の結果の更新を読み上げに知らせる領域。 */
+function garbleStatus(page: Page): Locator {
+	return garblePanel(page).locator('[aria-live="polite"]');
+}
+
 async function openGarble(page: Page): Promise<Locator> {
 	await page.getByRole('tab', { name: '文字化けを作る' }).click();
 	const input = page.getByLabel('元の文章');
@@ -432,7 +437,16 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 			// 元の文章とは違う表示になっている。
 			expect(expected.texts[id]).not.toBe('請求書を送付します');
 		}
-		await expect(page.getByText('7通りの文字化けを作りました。')).toBeVisible();
+		// 結果の更新は aria-live の領域で知らせる。
+		await expect(garbleStatus(page)).toHaveText(
+			'7通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。',
+		);
+		// 表せる文字がない組み合わせを出さないときは、件数もそれに合わせる。
+		await input.fill('😀');
+		await expect(cards).toHaveCount(2);
+		await expect(garbleStatus(page)).toHaveText(
+			'2通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。',
+		);
 	});
 
 	test('元に戻せる表示の「元に戻してみる」を押すと、元の文章が候補に出る', async ({
@@ -584,9 +598,17 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 	}) => {
 		const input = await openGarble(page);
 		const cards = page.locator('li[data-pattern]');
-		await expect(
-			page.getByText('文章を入力すると、ここに文字化けした表示が出ます。'),
-		).toBeVisible();
+		const status = garbleStatus(page);
+		await expect(status).toHaveCount(1);
+		await expect(status).toHaveText(
+			'文章を入力すると、ここに文字化けした表示が出ます。',
+		);
+		await expect(cards).toHaveCount(0);
+		// 空白だけの入力も「空」として扱う。
+		await input.fill(' \n　');
+		await expect(status).toHaveText(
+			'文章を入力すると、ここに文字化けした表示が出ます。',
+		);
 		await expect(cards).toHaveCount(0);
 
 		await input.fill('Hello, World! 123');
@@ -595,7 +617,7 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		).toHaveText(
 			'英数字と記号だけの文章は、どの文字コードでも同じデータになるため、文字化けしません。ひらがな・カタカナ・漢字などを含む文章を入力してください。',
 		);
-		await expect(page.getByText('文字化けは作れませんでした。')).toBeVisible();
+		await expect(status).toHaveText('文字化けは作れませんでした。');
 		await expect(cards).toHaveCount(0);
 
 		// 上限を1文字でも超えたら変換しない。入力は切り詰めない。
@@ -606,11 +628,14 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect(alert).toContainText('5,000文字以内');
 		await expect(input).toHaveAttribute('aria-invalid', 'true');
 		await expect(cards).toHaveCount(0);
+		// 上限超えは alert で知らせるので、aria-live の領域は空にする（二重に読ませない）。
+		await expect(status).toHaveText('');
 		expect((await input.inputValue()).length).toBe(5001);
 
 		// ちょうど上限の長さは変換できる。
 		await input.fill('あ'.repeat(5000));
 		await expect(cards).toHaveCount(7);
+		await expect(status).toContainText('7通りの文字化けを作りました。');
 		await expect(alert).toHaveCount(0);
 		await expect(input).not.toHaveAttribute('aria-invalid', 'true');
 	});
