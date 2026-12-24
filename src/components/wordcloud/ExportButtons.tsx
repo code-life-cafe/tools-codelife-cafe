@@ -1,6 +1,18 @@
-import { FileCode, FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
+import {
+	AlertCircle,
+	FileCode,
+	FileSpreadsheet,
+	Image as ImageIcon,
+} from 'lucide-react';
+import { useState } from 'react';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
+import {
+	PNG_EXPORT_ERROR_MESSAGE,
+	svgToPngBlob,
+	toSvgBlob,
+} from '@/lib/svg-export';
 import type {
 	PlacedWord,
 	WordCloudLayoutOptions,
@@ -32,6 +44,10 @@ export function ExportButtons({
 	disabled,
 }: ExportButtonsProps) {
 	const hasData = frequencies.length > 0 && placedWords.length > 0;
+	// PNGにできなかった結果。今の結果と同じ間だけエラーを出し、分析し直せば消える
+	const [pngFailedWords, setPngFailedWords] = useState<PlacedWord[] | null>(
+		null,
+	);
 
 	const handleDownloadCsv = () => {
 		const csvContent = toCsv(frequencies);
@@ -40,37 +56,23 @@ export function ExportButtons({
 	};
 
 	const handleDownloadSvg = () => {
-		const svgContent = toSvg(placedWords, layoutOptions);
-		const blob = new Blob([svgContent], {
-			type: 'image/svg+xml;charset=utf-8;',
-		});
-		downloadBlob(blob, `wordcloud-${getFormattedTimestamp()}.svg`);
+		downloadBlob(
+			toSvgBlob(toSvg(placedWords, layoutOptions)),
+			`wordcloud-${getFormattedTimestamp()}.svg`,
+		);
 	};
 
-	const handleDownloadPng = () => {
-		const svgContent = toSvg(placedWords, layoutOptions);
-		const blob = new Blob([svgContent], {
-			type: 'image/svg+xml;charset=utf-8;',
-		});
-		const url = URL.createObjectURL(blob);
-
-		const img = new Image();
-		img.onload = () => {
-			const canvas = document.createElement('canvas');
-			canvas.width = layoutOptions.width;
-			canvas.height = layoutOptions.height;
-			const ctx = canvas.getContext('2d');
-			if (ctx) {
-				ctx.drawImage(img, 0, 0);
-				canvas.toBlob((pngBlob) => {
-					if (pngBlob) {
-						downloadBlob(pngBlob, `wordcloud-${getFormattedTimestamp()}.png`);
-					}
-				}, 'image/png');
-			}
-			URL.revokeObjectURL(url);
-		};
-		img.src = url;
+	const handleDownloadPng = async () => {
+		setPngFailedWords(null);
+		try {
+			const png = await svgToPngBlob(toSvg(placedWords, layoutOptions), {
+				width: layoutOptions.width,
+				height: layoutOptions.height,
+			});
+			downloadBlob(png, `wordcloud-${getFormattedTimestamp()}.png`);
+		} catch {
+			setPngFailedWords(placedWords);
+		}
 	};
 
 	return (
@@ -119,6 +121,15 @@ export function ExportButtons({
 					CSV ダウンロード
 				</Button>
 			</div>
+
+			{pngFailedWords === placedWords && (
+				<ErrorMessage
+					className="w-full"
+					icon={<AlertCircle className="h-4 w-4 shrink-0" />}
+				>
+					{PNG_EXPORT_ERROR_MESSAGE}
+				</ErrorMessage>
+			)}
 		</div>
 	);
 }
