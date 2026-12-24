@@ -713,9 +713,43 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		expect(page.url()).not.toContain('%');
 		expect(new URL(page.url()).search).toBe('');
 		expect(new URL(page.url()).hash).toBe('');
+		// 作成の実行は、既存の tool_run（入力が止まって 500ms 後）として数える。
+		// タブのクリックで tool_engage が先に届くので、tool_run が届くまで待ってから調べる。
+		const receivedEvents = () =>
+			eventBodies.map(
+				(body) =>
+					JSON.parse(body) as {
+						event: string;
+						props: Record<string, unknown>;
+					},
+			);
 		await expect
-			.poll(() => eventBodies.some((body) => body.includes('"mojibake"')))
+			.poll(() => receivedEvents().some((item) => item.event === 'tool_run'))
 			.toBe(true);
+		const events = receivedEvents();
+		// 送るのは既存の2種類だけで、項目も既存のまま（新しいイベント・項目を足していない）。
+		expect([...new Set(events.map((item) => item.event))].sort()).toEqual([
+			'tool_engage',
+			'tool_run',
+		]);
+		for (const item of events) {
+			expect(Object.keys(item).sort()).toEqual([
+				'event',
+				'props',
+				'sessionId',
+				'timestamp',
+				'webdriver',
+			]);
+			expect(item.props).toEqual(
+				item.event === 'tool_run'
+					? {
+							tool: 'mojibake',
+							source: 'debounced-input',
+							dedupeKey: expect.any(String),
+						}
+					: { tool: 'mojibake' },
+			);
+		}
 		for (const body of eventBodies) {
 			expect(body).not.toContain('縺');
 			expect(body).not.toContain('こんにちは');
