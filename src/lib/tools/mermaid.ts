@@ -348,6 +348,9 @@ export async function renderMermaidSvg(
 	const mermaid = mermaidModule.default;
 
 	const rendering = mermaidRenderQueue.then(async () => {
+		// 図の設定（テーマの色など）が不正で描画に失敗すると、その設定が Mermaid に残り、
+		// 次の initialize も同じ理由で失敗する。前の図の設定を捨ててから始める。
+		mermaid.mermaidAPI.reset();
 		mermaid.initialize({
 			startOnLoad: false,
 			securityLevel: 'strict',
