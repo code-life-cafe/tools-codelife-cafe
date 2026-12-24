@@ -1,4 +1,5 @@
 import {
+	AlertCircle,
 	AlertTriangle,
 	Check,
 	ChevronDown,
@@ -28,6 +29,7 @@ import {
 	useState,
 } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import {
 	Select,
@@ -47,11 +49,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { downloadBlob } from '@/lib/download';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
+import { PNG_EXPORT_ERROR_MESSAGE, toSvgBlob } from '@/lib/svg-export';
 import {
-	exportSvgToPng,
 	MONO_THEME_VARIABLES,
+	mermaidSvgToPng,
 	renderMermaidSvg,
 	SAMPLE_MERMAID_CODES,
+	serializeMermaidSvg,
 } from '@/lib/tools/mermaid';
 import { mermaidMcpTool, mermaidRenderMcpTool } from '@/lib/tools/mermaid.mcp';
 import {
@@ -180,6 +184,8 @@ export function MermaidPreviewPage() {
 	);
 	const [svgHtml, setSvgHtml] = useState<string>('');
 	const [renderError, setRenderError] = useState<string | null>(null);
+	// PNGにできなかった図。今の図と同じ間だけエラーを出し、図が変われば消える
+	const [pngFailedSvg, setPngFailedSvg] = useState<string | null>(null);
 	const [zoom, setZoom] = useState<number>(1);
 	const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 	const [isPanning, setIsPanning] = useState<boolean>(false);
@@ -291,26 +297,35 @@ export function MermaidPreviewPage() {
 		canTrackAutoRun,
 	]);
 
+	// プレビューの背景色は選択中の Mermaid テーマに合わせる。
+	// モノクロテーマはサイトのライト/ダークモードに追従し、それ以外の色付きテーマ
+	// （標準・フォレスト）は淡色配色のため、ページがダークモードでもコントラスト崩れを
+	// 防ぐために常に明るいキャンバスに固定する。「ダーク」テーマ選択時は常に暗いキャンバスにする。
+	const isDarkDiagramTheme =
+		settings.theme === 'dark' || (settings.theme === 'mono' && isSiteDark);
+
 	// SVGエクスポート
 	const handleDownloadSvg = useCallback(() => {
-		if (!svgHtml) return;
-		const blob = new Blob([svgHtml], { type: 'image/svg+xml;charset=utf-8' });
-		downloadBlob(blob, 'mermaid-diagram.svg');
-	}, [svgHtml]);
+		const svgEl = previewContainerRef.current?.querySelector('svg');
+		if (!svgEl) return;
+		downloadBlob(toSvgBlob(serializeMermaidSvg(svgEl)), 'mermaid-diagram.svg');
+	}, []);
 
 	// PNGエクスポート
 	const handleDownloadPng = useCallback(async () => {
-		if (!previewContainerRef.current) return;
-		const svgEl = previewContainerRef.current.querySelector('svg');
+		const svgEl = previewContainerRef.current?.querySelector('svg');
 		if (!svgEl) return;
 
+		setPngFailedSvg(null);
 		try {
-			const blob = await exportSvgToPng(svgEl, 2);
-			downloadBlob(blob, 'mermaid-diagram.png');
+			// プレビューの背景（bg-neutral-900 / bg-white）と同じ色で塗る
+			const background = isDarkDiagramTheme ? '#171717' : '#ffffff';
+			const png = await mermaidSvgToPng(svgEl, background);
+			downloadBlob(png, 'mermaid-diagram.png');
 		} catch {
-			alert('PNG画像の書き出しに失敗しました。');
+			setPngFailedSvg(svgHtml);
 		}
-	}, []);
+	}, [svgHtml, isDarkDiagramTheme]);
 
 	// サンプル読み込み
 	const handleSelectSample = (sampleKey: string) => {
@@ -499,13 +514,6 @@ export function MermaidPreviewPage() {
 		};
 	}, []);
 
-	// プレビューの背景色は選択中の Mermaid テーマに合わせる。
-	// モノクロテーマはサイトのライト/ダークモードに追従し、それ以外の色付きテーマ
-	// （標準・フォレスト）は淡色配色のため、ページがダークモードでもコントラスト崩れを
-	// 防ぐために常に明るいキャンバスに固定する。「ダーク」テーマ選択時は常に暗いキャンバスにする。
-	const isDarkDiagramTheme =
-		settings.theme === 'dark' || (settings.theme === 'mono' && isSiteDark);
-
 	return (
 		<div
 			className="flex flex-col gap-4"
@@ -645,6 +653,12 @@ export function MermaidPreviewPage() {
 					</Button>
 				</div>
 			</div>
+
+			{pngFailedSvg === svgHtml && (
+				<ErrorMessage icon={<AlertCircle className="size-4 shrink-0" />}>
+					{PNG_EXPORT_ERROR_MESSAGE}
+				</ErrorMessage>
+			)}
 
 			{/* 自動修復の通知バナー */}
 			{settings.autoRepair && repairResult.isModified && (

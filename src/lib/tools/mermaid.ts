@@ -1,4 +1,5 @@
 import { exceedsMaxCharacters } from '../string-length.ts';
+import { svgToPngBlob } from '../svg-export.ts';
 /**
  * Mermaidレンダリング・エクスポート共通ロジック
  * 完全クライアントサイド・securityLevel: 'strict' で動作
@@ -378,56 +379,33 @@ export async function renderMermaidSvg(
 }
 
 /**
- * SVG要素をPNG Blobに変換する（オフスクリーンCanvasを使用）
+ * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
+ * renderMermaidSvg の戻り値はHTMLの表記（<br> など）を含み、そのまま保存するとXMLとして壊れる。
  */
-export async function exportSvgToPng(
+export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
+	return new XMLSerializer().serializeToString(svgElement);
+}
+
+/**
+ * プレビュー中の図をPNGにする。
+ * 大きさは図そのもの（viewBox）から決め、プレビューの拡大率や表示・非表示に左右されないようにする。
+ */
+export function mermaidSvgToPng(
 	svgElement: SVGSVGElement,
-	scale = 2,
+	background: string,
 ): Promise<Blob> {
-	const svgString = new XMLSerializer().serializeToString(svgElement);
-	const svgBlob = new Blob([svgString], {
-		type: 'image/svg+xml;charset=utf-8',
+	// viewBox を持たない図（info）は、SVGの既定の大きさ 300×150 で表示される
+	const viewBox = svgElement.viewBox.baseVal;
+	const width = viewBox?.width || 300;
+	const height = viewBox?.height || 150;
+	// Mermaidの出力は width="100%" で高さの指定がなく、そのままでは画像としての大きさが決まらない
+	const sized = svgElement.cloneNode(true) as SVGSVGElement;
+	sized.setAttribute('width', String(width));
+	sized.setAttribute('height', String(height));
+	return svgToPngBlob(serializeMermaidSvg(sized), {
+		width,
+		height,
+		scale: 2,
+		background,
 	});
-	const url = URL.createObjectURL(svgBlob);
-
-	try {
-		const img = new Image();
-		img.crossOrigin = 'anonymous';
-
-		await new Promise<void>((resolve, reject) => {
-			img.onload = () => resolve();
-			img.onerror = () => reject(new Error('SVG画像の読み込みに失敗しました'));
-			img.src = url;
-		});
-
-		const rect = svgElement.getBoundingClientRect();
-		const width = (rect.width || 800) * scale;
-		const height = (rect.height || 600) * scale;
-
-		const canvas = document.createElement('canvas');
-		canvas.width = width;
-		canvas.height = height;
-
-		const ctx = canvas.getContext('2d');
-		if (!ctx) {
-			throw new Error('Canvas 2Dコンテキストの初期化に失敗しました');
-		}
-
-		// 背景を白で塗りつぶし
-		ctx.fillStyle = '#ffffff';
-		ctx.fillRect(0, 0, width, height);
-		ctx.drawImage(img, 0, 0, width, height);
-
-		return await new Promise<Blob>((resolve, reject) => {
-			canvas.toBlob((blob) => {
-				if (blob) {
-					resolve(blob);
-				} else {
-					reject(new Error('PNG変換に失敗しました'));
-				}
-			}, 'image/png');
-		});
-	} finally {
-		URL.revokeObjectURL(url);
-	}
 }

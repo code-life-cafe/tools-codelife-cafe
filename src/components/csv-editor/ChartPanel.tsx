@@ -1,5 +1,6 @@
-import { Download, PieChart } from 'lucide-react';
+import { AlertCircle, Download, PieChart } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -11,6 +12,11 @@ import {
 	SelectValue,
 } from '@/components/ui/select';
 import { downloadBlob } from '@/lib/download';
+import {
+	PNG_EXPORT_ERROR_MESSAGE,
+	svgToPngBlob,
+	toSvgBlob,
+} from '@/lib/svg-export';
 import {
 	type Aggregation,
 	buildChartSvg,
@@ -36,6 +42,8 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 	const [yCol, setYCol] = useState<string>(columns[1]?.id ?? '');
 	const [aggregation, setAggregation] = useState<Aggregation>('sum');
 	const [isDark, setIsDark] = useState<boolean>(false);
+	// PNGにできなかったグラフ。今のグラフと同じ間だけエラーを出し、グラフが変われば消える
+	const [pngFailedSvg, setPngFailedSvg] = useState<string | null>(null);
 
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [dimensions, setDimensions] = useState({ width: 600, height: 400 });
@@ -102,38 +110,22 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 
 	const handleDownloadSvg = () => {
 		if (!svgString) return;
-		const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-		downloadBlob(blob, `chart-${chartType}.svg`);
+		downloadBlob(toSvgBlob(svgString), `chart-${chartType}.svg`);
 	};
 
-	const handleDownloadPng = () => {
+	const handleDownloadPng = async () => {
 		if (!svgString) return;
-		const img = new Image();
-		const svgBlob = new Blob([svgString], {
-			type: 'image/svg+xml;charset=utf-8',
-		});
-		const url = URL.createObjectURL(svgBlob);
-
-		img.onload = () => {
-			const canvas = document.createElement('canvas');
-			canvas.width = dimensions.width * 2; // 2x高解像度
-			canvas.height = dimensions.height * 2;
-			const ctx = canvas.getContext('2d');
-			if (ctx) {
-				ctx.scale(2, 2);
-				if (isDark) {
-					ctx.fillStyle = '#0f172a';
-					ctx.fillRect(0, 0, dimensions.width, dimensions.height);
-				}
-				ctx.drawImage(img, 0, 0);
-				canvas.toBlob((pngBlob) => {
-					if (!pngBlob) return;
-					downloadBlob(pngBlob, `chart-${chartType}.png`);
-				}, 'image/png');
-			}
-			URL.revokeObjectURL(url);
-		};
-		img.src = url;
+		setPngFailedSvg(null);
+		try {
+			const png = await svgToPngBlob(svgString, {
+				...dimensions,
+				scale: 2, // 2x高解像度
+				background: isDark ? '#0f172a' : undefined,
+			});
+			downloadBlob(png, `chart-${chartType}.png`);
+		} catch {
+			setPngFailedSvg(svgString);
+		}
 	};
 
 	return (
@@ -303,6 +295,12 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 						</Button>
 					</div>
 				</div>
+
+				{pngFailedSvg === svgString && (
+					<ErrorMessage icon={<AlertCircle className="h-4 w-4 shrink-0" />}>
+						{PNG_EXPORT_ERROR_MESSAGE}
+					</ErrorMessage>
+				)}
 
 				{err ? (
 					<div className="p-8 border rounded-xl bg-card text-center text-red-500 text-sm">
