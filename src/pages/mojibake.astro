@@ -2,13 +2,66 @@
 import { getEntry } from 'astro:content';
 import ToolLayout from '../components/tool/ToolLayout.astro';
 import Mojibake from '../components/tools/Mojibake.tsx';
+import { MOJIBAKE_SYMPTOMS } from '../lib/tools/mojibake-symptoms';
 
 const toolEntry = await getEntry('tools', 'mojibake');
 if (!toolEntry) {
   throw new Error('Tool entry not found: mojibake');
 }
+
+const verdictClasses = {
+  restorable: 'border-safety/50 text-foreground',
+  unrestorable: 'border-border text-muted-foreground',
+  'not-mojibake': 'border-border text-muted-foreground',
+} as const;
+// スマホ幅では行ごとの縦並びにするので、セルの中に見出しを出す（md以上では列見出しが見えるので隠す）。
+// 読み上げでは列見出し（スマホ幅でも sr-only で残る）が使われるので、二重に読まれないよう aria-hidden にする。
+const cellLabelClass = 'mb-0.5 block text-xs font-semibold text-muted-foreground md:hidden';
 ---
 
 <ToolLayout tool={toolEntry}>
   <Mojibake client:load />
+  <section slot="reference" aria-labelledby="symptoms-heading" class="mb-10 space-y-3">
+    <h2 id="symptoms-heading" class="text-xl font-bold text-foreground">文字化けの見た目・原因・元に戻せるかの早見表</h2>
+    <p class="leading-relaxed">表示されている文字の並びから、原因と、元に戻せるかを確認できます。「戻せる」の例は、上の「文字化けを元に戻す」にそのまま貼り付けて試せます。</p>
+    <div class="rounded-xl border border-border/60">
+      <!-- スマホ幅では display を block に変えて縦に並べる。表としての読み上げが崩れないよう、role を明示する -->
+      <table role="table" class="w-full border-collapse text-sm max-md:block" data-testid="mojibake-symptoms-table">
+        <caption class="sr-only">文字化けの見た目ごとの原因と、元に戻せるか</caption>
+        <thead role="rowgroup" class="max-md:sr-only">
+          <tr role="row" class="border-b bg-muted/40">
+            <th role="columnheader" scope="col" class="w-[34%] px-3 py-2 text-left">見た目</th>
+            <th role="columnheader" scope="col" class="w-[28%] px-3 py-2 text-left">原因</th>
+            <th role="columnheader" scope="col" class="px-3 py-2 text-left">元に戻せるか・対処</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup" class="max-md:block">
+          {MOJIBAKE_SYMPTOMS.map((row) => (
+            <tr role="row" class="border-b border-border/60 align-top last:border-b-0 max-md:block max-md:space-y-2 max-md:p-3" data-symptom={row.id} data-kind={row.kind}>
+              <th role="rowheader" scope="row" class="text-left font-normal max-md:block md:px-3 md:py-3">
+                {row.examples.map((example) => (
+                  <code class="mb-1 block break-all font-mono-tool font-semibold text-foreground" data-example>{example}</code>
+                ))}
+                <span class="block text-muted-foreground">{row.look}</span>
+                {row.original && <span class="mt-1 block text-xs text-muted-foreground">例の元の文章: {row.original}</span>}
+              </th>
+              <td role="cell" class="leading-relaxed max-md:block md:px-3 md:py-3">
+                <span class={cellLabelClass} aria-hidden="true">原因</span>
+                {row.cause}
+              </td>
+              <td role="cell" class="leading-relaxed max-md:block md:px-3 md:py-3">
+                <span class={cellLabelClass} aria-hidden="true">元に戻せるか・対処</span>
+                <span class:list={['mb-1 inline-block rounded-full border px-2 py-0.5 text-xs font-medium', verdictClasses[row.kind]]} data-verdict>{row.verdict}</span>
+                <span class="block">
+                  {row.action}
+                  {row.link && <a href={row.link.href} class="text-primary underline">{row.link.label}</a>}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-sm leading-relaxed text-muted-foreground">同じ原因でも、文字や長さによっては一部が「�」や「・」に置き換わり、その箇所は元に戻せません。「文字化けを作る」で、手元の文章がどう文字化けするかと、元に戻せるかを確かめられます。</p>
+  </section>
 </ToolLayout>

@@ -33,7 +33,7 @@
 | [文字数カウント](https://tools.codelife.cafe/char-count/) | 文字数・バイト数（UTF-8/Shift-JIS）・行数をリアルタイムカウント |
 | [テキスト差分](https://tools.codelife.cafe/text-diff/) | 2つのテキストの差分を並列・インライン表示 |
 | [ユニコード変換](https://tools.codelife.cafe/unicode-converter/) | テキストとユニコードエスケープシーケンス（\\uXXXX）を相互変換 |
-| [文字化け解読・復元](https://tools.codelife.cafe/mojibake/) | 貼り付けた文字化けテキストを、文字コードの取り違え（UTF-8/Shift_JIS/EUC-JP/Windows-1252/JIS）を総当たりして元の文に復元 |
+| [文字化け変換・解読](https://tools.codelife.cafe/mojibake/) | 貼り付けた文字化けテキストを、文字コードの取り違え（UTF-8/Shift_JIS/EUC-JP/Windows-1252/JIS）を総当たりして元の文章に復元。文章をわざと文字化けさせる変換と、見た目・原因・復元可否の早見表つき（データは外部送信なし） |
 | [Markdownプレビュー](https://tools.codelife.cafe/markdown/) | GFM対応のリアルタイムプレビュー。HTMLコピー・ダウンロード対応（データは外部送信なし） |
 | [JWTデコーダー](https://tools.codelife.cafe/jwt-decoder/) | JWTのヘッダー・ペイロードをブラウザ内でデコード。署名検証なしで内容確認 |
 | [ワードクラウド生成](https://tools.codelife.cafe/wordcloud/) | 日本語テキストを形態素解析しワードクラウド・頻度表（CSV）化（データは外部送信なし） |

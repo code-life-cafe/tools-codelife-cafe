@@ -122,6 +122,8 @@ updated: 2026-06-28
 
 Reactコンポーネントを配置する際は、ハイドレーションを行うために **`client:load`** ディレクティブを付与します。関連ツールは `src/content/tools/[name].md` の `related`（優先）と `src/lib/tools/catalog.ts` の `getRelatedTools()`（同カテゴリ補完）、および `ToolLayout.astro` で自動表示するため、各ページに手書きの「関連ツール」リンクを追加しないでください。
 
+早見表など、ツール固有の静的な参考資料をページに載せる場合は、`ToolLayout` の `reference` スロット（`<section slot="reference">`）で渡します。関連ツールの直後に表示されます（例: `src/pages/mojibake.astro`）。表のデータは `src/lib/tools/` に置き、載せた例が実際にそのとおり動くことをテストで確かめます。
+
 ```astro
 ---
 // 例: src/pages/char-count.astro

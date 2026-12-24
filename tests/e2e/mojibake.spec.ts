@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
+import type { Locator, Page } from '@playwright/test';
+import { MOJIBAKE_SYMPTOMS } from '../../src/lib/tools/mojibake-symptoms.ts';
 import { expect, test } from './fixtures/base';
 
 // 「こんにちは、世界」を UTF-8 で保存し、Shift_JIS として読んだときの表示。
 const SJIS_MOJIBAKE = '縺薙ｓ縺ｫ縺｡縺ｯ縲∽ｸ也阜';
 
-test.describe('文字化け解読', () => {
+test.describe('文字化け変換: 文字化けを元に戻す', () => {
 	test.beforeEach(async ({ createToolPage }) => {
 		await createToolPage('mojibake').goto();
 	});
@@ -14,9 +16,9 @@ test.describe('文字化け解読', () => {
 		createToolPage,
 	}) => {
 		const toolPage = createToolPage('mojibake');
-		await toolPage.expectTitle('文字化け解読・復元ツール');
+		await toolPage.expectTitle('文字化け変換・解読ツール');
 		await toolPage.expectSafetyBadge();
-		await expect(page.locator('h1')).toContainText('文字化け解読・復元');
+		await expect(page.locator('h1')).toContainText('文字化け変換・解読');
 		await expect(
 			page.getByText('テキストを貼り付けると、ここに候補が表示されます。'),
 		).toBeVisible();
@@ -302,6 +304,622 @@ test.describe('文字化け解読', () => {
 					() => document.documentElement.scrollWidth <= window.innerWidth,
 				),
 			).toBe(true);
+		}
+	});
+});
+
+// 「文字化けを作る」の結果の並び（保存した文字コード@読み違えた文字コード）と、説明の文言。
+const GARBLE_PATTERNS: readonly (readonly [string, string])[] = [
+	['utf-8@shift_jis', 'UTF-8 の文章を Shift_JIS として読み込んだ文字化け'],
+	[
+		'utf-8@windows-1252',
+		'UTF-8 の文章を Windows-1252（ISO-8859-1） として読み込んだ文字化け',
+	],
+	[
+		'shift_jis@windows-1252',
+		'Shift_JIS の文章を Windows-1252（ISO-8859-1） として読み込んだ文字化け',
+	],
+	[
+		'euc-jp@windows-1252',
+		'EUC-JP の文章を Windows-1252（ISO-8859-1） として読み込んだ文字化け',
+	],
+	['euc-jp@shift_jis', 'EUC-JP の文章を Shift_JIS として読み込んだ文字化け'],
+	['shift_jis@utf-8', 'Shift_JIS の文章を UTF-8 として読み込んだ文字化け'],
+	['euc-jp@utf-8', 'EUC-JP の文章を UTF-8 として読み込んだ文字化け'],
+];
+
+function garblePanel(page: Page): Locator {
+	return page.getByRole('tabpanel', { name: '文字化けを作る' });
+}
+
+function garbleCard(page: Page, id: string): Locator {
+	return page.locator(`li[data-pattern="${id}"]`);
+}
+
+async function openGarble(page: Page): Promise<Locator> {
+	await page.getByRole('tab', { name: '文字化けを作る' }).click();
+	const input = page.getByLabel('元の文章');
+	await expect(input).toBeVisible();
+	return input;
+}
+
+test.describe('文字化け変換: 文字化けを作る（#965）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('タブ: 初期は「元に戻す」で、切り替えてもそれぞれの入力は消えない', async ({
+		page,
+	}) => {
+		const restoreTab = page.getByRole('tab', { name: '文字化けを元に戻す' });
+		const garbleTab = page.getByRole('tab', { name: '文字化けを作る' });
+		const restoreInput = page.getByLabel('文字化けしたテキスト');
+		const garbleInput = page.getByLabel('元の文章');
+		await expect(restoreTab).toHaveAttribute('aria-selected', 'true');
+		await expect(garbleTab).toHaveAttribute('aria-selected', 'false');
+		await expect(restoreInput).toBeVisible();
+		await expect(garbleInput).toBeHidden();
+		await restoreInput.fill(SJIS_MOJIBAKE);
+
+		await garbleTab.click();
+		await expect(garbleTab).toHaveAttribute('aria-selected', 'true');
+		await expect(restoreInput).toBeHidden();
+		await expect(
+			page.getByText('文章を入力すると、ここに文字化けした表示が出ます。'),
+		).toBeVisible();
+		await expect(
+			garblePanel(page).getByRole('button', { name: 'クリア' }),
+		).toBeDisabled();
+		await garbleInput.fill('こんにちは');
+		await expect(page.locator('li[data-pattern]')).toHaveCount(7);
+
+		await restoreTab.click();
+		await expect(restoreInput).toHaveValue(SJIS_MOJIBAKE);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'こんにちは、世界',
+		);
+		await garbleTab.click();
+		await expect(garbleInput).toHaveValue('こんにちは');
+		await expect(page.locator('li[data-pattern]')).toHaveCount(7);
+	});
+
+	test('7通りの取り違えの表示が、ブラウザ自身の TextDecoder の結果と一致する', async ({
+		page,
+	}) => {
+		// 固定のバイト列を、ブラウザ自身の TextDecoder で読み違えた結果を期待値にする。
+		const expected = await page.evaluate(() => {
+			const utf8 = new TextEncoder().encode('請求書を送付します');
+			const sjis = Uint8Array.from([
+				0x90, 0xbf, 0x8b, 0x81, 0x8f, 0x91, 0x82, 0xf0, 0x91, 0x97, 0x95, 0x74,
+				0x82, 0xb5, 0x82, 0xdc, 0x82, 0xb7,
+			]);
+			const euc = Uint8Array.from([
+				0xc0, 0xc1, 0xb5, 0xe1, 0xbd, 0xf1, 0xa4, 0xf2, 0xc1, 0xf7, 0xc9, 0xd5,
+				0xa4, 0xb7, 0xa4, 0xde, 0xa4, 0xb9,
+			]);
+			const read = (label: string, bytes: Uint8Array) =>
+				new TextDecoder(label).decode(bytes);
+			return {
+				sjisSource: read('shift_jis', sjis),
+				eucSource: read('euc-jp', euc),
+				texts: {
+					'utf-8@shift_jis': read('shift_jis', utf8),
+					'utf-8@windows-1252': read('windows-1252', utf8),
+					'shift_jis@windows-1252': read('windows-1252', sjis),
+					'euc-jp@windows-1252': read('windows-1252', euc),
+					'euc-jp@shift_jis': read('shift_jis', euc),
+					'shift_jis@utf-8': read('utf-8', sjis),
+					'euc-jp@utf-8': read('utf-8', euc),
+				} as Record<string, string>,
+			};
+		});
+		expect(expected.sjisSource).toBe('請求書を送付します');
+		expect(expected.eucSource).toBe('請求書を送付します');
+
+		const input = await openGarble(page);
+		await input.fill('請求書を送付します');
+		const cards = page.locator('li[data-pattern]');
+		await expect(cards).toHaveCount(7);
+		expect(
+			await cards.evaluateAll((items) =>
+				items.map((item) => item.getAttribute('data-pattern')),
+			),
+		).toEqual(GARBLE_PATTERNS.map(([id]) => id));
+		for (const [id, description] of GARBLE_PATTERNS) {
+			const card = garbleCard(page, id);
+			await expect(card.getByRole('textbox')).toHaveValue(expected.texts[id]);
+			await expect(card.getByRole('heading')).toContainText(description);
+			// 元の文章とは違う表示になっている。
+			expect(expected.texts[id]).not.toBe('請求書を送付します');
+		}
+		await expect(page.getByText('7通りの文字化けを作りました。')).toBeVisible();
+	});
+
+	test('元に戻せる表示の「元に戻してみる」を押すと、元の文章が候補に出る', async ({
+		page,
+	}) => {
+		const source = 'こんにちは、世界';
+		const restoreInput = page.getByLabel('文字化けしたテキスト');
+		const input = await openGarble(page);
+		await input.fill(source);
+		const restorable = GARBLE_PATTERNS.slice(0, 5).map(([id]) => id);
+		for (const id of restorable) {
+			const card = garbleCard(page, id);
+			await expect(card).toHaveAttribute('data-restore', 'full');
+			await expect(card.getByRole('heading')).toContainText('元に戻せます');
+		}
+		// UTF-8 として読んだ表示は「�」になり、元に戻せない。ボタンも出さない。
+		for (const id of ['shift_jis@utf-8', 'euc-jp@utf-8']) {
+			const card = garbleCard(page, id);
+			await expect(card).toHaveAttribute('data-restore', 'none');
+			await expect(card.getByRole('heading')).toContainText('元に戻せません');
+			await expect(card).toContainText(
+				'読めなかったデータが「�」に置き換わっているため、この表示からは元に戻せません。',
+			);
+			await expect(card.getByRole('textbox')).toHaveValue(/\ufffd/);
+			await expect(
+				card.getByRole('button', { name: /元に戻してみる/ }),
+			).toHaveCount(0);
+		}
+
+		for (const id of restorable) {
+			await page.getByRole('tab', { name: '文字化けを作る' }).click();
+			const card = garbleCard(page, id);
+			const garbled = await card.getByRole('textbox').inputValue();
+			expect(garbled).not.toBe(source);
+			await card.getByRole('button', { name: /元に戻してみる/ }).click();
+			await expect(
+				page.getByRole('tab', { name: '文字化けを元に戻す' }),
+			).toHaveAttribute('aria-selected', 'true');
+			// 切り替え先の入力欄へフォーカスが移り、作った文字化けがそのまま入る。
+			await expect(restoreInput).toBeFocused();
+			await expect(restoreInput).toHaveValue(garbled);
+			// 候補のなかに、元の文章が完全一致で含まれる。
+			await expect
+				.poll(() =>
+					page
+						.getByLabel(/^候補\d$/)
+						.evaluateAll((outputs) =>
+							outputs.map((output) => (output as HTMLTextAreaElement).value),
+						),
+				)
+				.toContain(source);
+		}
+	});
+
+	test('一部が欠ける表示は、欠ける箇所の数と理由を示し、元に戻すと同じ数の「�」が残る', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		await input.fill('文字化けのテストです。');
+		const card = garbleCard(page, 'utf-8@shift_jis');
+		await expect(card).toHaveAttribute('data-restore', 'partial');
+		const heading = (await card.getByRole('heading').textContent()) ?? '';
+		const lost = Number(/一部が欠けます（(\d+)か所）/.exec(heading)?.[1]);
+		expect(lost).toBeGreaterThan(0);
+		await expect(card).toContainText(
+			'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
+		);
+		await expect(card).toContainText(
+			'Windows のアプリでは、「�」の箇所が「・」と表示されます。',
+		);
+
+		await card.getByRole('button', { name: /元に戻してみる/ }).click();
+		const output = page.getByLabel('候補1', { exact: true });
+		// 欠けた箇所は推測で埋めず、「�」のまま示す。読めた部分は元の文章のとおり。
+		await expect(output).toHaveValue(/化け/);
+		const restored = await output.inputValue();
+		expect(restored.match(/\ufffd+/g)?.length).toBe(lost);
+		expect(
+			new RegExp(
+				`^${restored
+					.split(/\ufffd+/)
+					.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+					.join('.+')}$`,
+				'u',
+			).test('文字化けのテストです。'),
+		).toBe(true);
+		await expect(
+			page.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText(`${lost}か所は復元できません`);
+	});
+
+	test('保存する文字コードにない文字は「?」になり、見えない文字の数と一緒に知らせる', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		// 😀 と 〜（U+301C）は、Shift_JIS にも EUC-JP にもない。
+		await input.fill('😀メモ〜');
+		for (const [id, label] of [
+			['shift_jis@windows-1252', 'Shift_JIS'],
+			['euc-jp@windows-1252', 'EUC-JP'],
+		]) {
+			const card = garbleCard(page, id);
+			await expect(card).toContainText(
+				`${label} にない文字が2文字あり、「?」に置き換えました。この文字は元に戻せません。`,
+			);
+			const value = await card.getByRole('textbox').inputValue();
+			expect(value.startsWith('?')).toBe(true);
+			expect(value.endsWith('?')).toBe(true);
+			expect(value.split('?').length - 1).toBe(2);
+			await expect(card).not.toHaveAttribute('data-restore', 'full');
+		}
+		// UTF-8 はどの文字も表せるので、置き換えはない。
+		await expect(garbleCard(page, 'utf-8@windows-1252')).not.toContainText(
+			'にない文字',
+		);
+
+		// 「こ」「に」「ち」「は」「、」の UTF-8 にある 0x81 は、Windows-1252 では見えない制御文字になる。
+		await input.fill('こんにちは、世界');
+		const latin = garbleCard(page, 'utf-8@windows-1252');
+		await expect(latin).toContainText(
+			'目に見えない文字や、画面に表示できない文字が5個含まれています。手で打ち直さず、コピーボタンでコピーしてください。',
+		);
+		const value = await latin.getByRole('textbox').inputValue();
+		expect(value.split('\u0081').length - 1).toBe(5);
+	});
+
+	test('コピーボタンで、見えない文字を含めてコピーできる', async ({
+		page,
+		context,
+	}, testInfo) => {
+		test.skip(
+			testInfo.project.name !== 'chromium',
+			'クリップボードの読み取りはデスクトップChromiumだけで確認する',
+		);
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		const input = await openGarble(page);
+		await input.fill('こんにちは、世界');
+		const card = garbleCard(page, 'utf-8@windows-1252');
+		const value = await card.getByRole('textbox').inputValue();
+		expect(value).toContain('\u0081');
+		await card.getByRole('button', { name: /^コピー/ }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe(value);
+	});
+
+	test('空・英数字だけ・上限超えでは結果を出さず、理由を表示する', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		const cards = page.locator('li[data-pattern]');
+		await expect(
+			page.getByText('文章を入力すると、ここに文字化けした表示が出ます。'),
+		).toBeVisible();
+		await expect(cards).toHaveCount(0);
+
+		await input.fill('Hello, World! 123');
+		await expect(
+			garblePanel(page).locator('[data-reason="ascii-only"]'),
+		).toHaveText(
+			'英数字と記号だけの文章は、どの文字コードでも同じデータになるため、文字化けしません。ひらがな・カタカナ・漢字などを含む文章を入力してください。',
+		);
+		await expect(page.getByText('文字化けは作れませんでした。')).toBeVisible();
+		await expect(cards).toHaveCount(0);
+
+		// 上限を1文字でも超えたら変換しない。入力は切り詰めない。
+		await input.fill('あ'.repeat(5001));
+		const alert = garblePanel(page)
+			.getByRole('alert')
+			.filter({ hasText: '入力が長すぎます' });
+		await expect(alert).toContainText('5,000文字以内');
+		await expect(input).toHaveAttribute('aria-invalid', 'true');
+		await expect(cards).toHaveCount(0);
+		expect((await input.inputValue()).length).toBe(5001);
+
+		// ちょうど上限の長さは変換できる。
+		await input.fill('あ'.repeat(5000));
+		await expect(cards).toHaveCount(7);
+		await expect(alert).toHaveCount(0);
+		await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+	});
+
+	test('サンプル入力・クリアをキーボードで操作できる', async ({ page }) => {
+		const input = await openGarble(page);
+		const panel = garblePanel(page);
+		await panel.getByRole('button', { name: 'サンプルを入力' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(input).toHaveValue('こんにちは、世界');
+		await expect(page.locator('li[data-pattern]')).toHaveCount(7);
+		await panel.getByRole('button', { name: 'クリア' }).focus();
+		await page.keyboard.press('Enter');
+		await expect(input).toHaveValue('');
+		await expect(page.locator('li[data-pattern]')).toHaveCount(0);
+	});
+
+	test('文字化けを作っても外部へのリクエストが発生せず、保存もしない', async ({
+		page,
+	}) => {
+		const external: string[] = [];
+		const origin = new URL(page.url()).origin;
+		// 利用回数の計測（/api/event）は送られるが、入力と結果を含まないことを確かめる。
+		const eventBodies: string[] = [];
+		await page.route('**/api/event', async (route) => {
+			eventBodies.push(route.request().postData() ?? '');
+			await route.fulfill({ status: 204 });
+		});
+		page.on('request', (request) => {
+			const url = request.url();
+			if (!url.startsWith(origin) && !url.startsWith('data:')) {
+				external.push(url);
+			}
+		});
+		const input = await openGarble(page);
+		await input.fill('こんにちは、世界');
+		await expect(
+			garbleCard(page, 'utf-8@shift_jis').getByRole('textbox'),
+		).toHaveValue(SJIS_MOJIBAKE);
+		expect(external).toEqual([]);
+		const stored = await page.evaluate(() => {
+			const values: string[] = [];
+			for (const storage of [localStorage, sessionStorage]) {
+				for (let i = 0; i < storage.length; i++) {
+					values.push(storage.getItem(storage.key(i) ?? '') ?? '');
+				}
+			}
+			return values.join('\n');
+		});
+		expect(stored).not.toContain('縺薙');
+		expect(stored).not.toContain('こんにちは');
+		expect(page.url()).not.toContain('%');
+		expect(new URL(page.url()).search).toBe('');
+		expect(new URL(page.url()).hash).toBe('');
+		await expect
+			.poll(() => eventBodies.some((body) => body.includes('"mojibake"')))
+			.toBe(true);
+		for (const body of eventBodies) {
+			expect(body).not.toContain('縺');
+			expect(body).not.toContain('こんにちは');
+			expect(body).not.toContain('世界');
+			expect(body).not.toContain('\\u3053');
+			expect(body).not.toContain('\\u7e3a');
+			expect(body).not.toContain(encodeURIComponent('こ'));
+			expect(body).not.toContain(encodeURIComponent('縺'));
+		}
+	});
+
+	for (const colorScheme of ['light', 'dark'] as const) {
+		test(`文字化けを作った状態と、作れない理由を表示した状態で A/AA 違反がない（${colorScheme}）`, async ({
+			page,
+		}) => {
+			await page.emulateMedia({ colorScheme });
+			const input = await openGarble(page);
+			// 「元に戻せます」「一部が欠けます」「元に戻せません」と注意書きがそろう文章と、英数字だけの入力。
+			for (const [text, ready] of [
+				['文字化けのテストです。', garbleCard(page, 'utf-8@shift_jis')],
+				[
+					'Hello, World! 123',
+					garblePanel(page).locator('[data-reason="ascii-only"]'),
+				],
+			] as const) {
+				await input.fill(text);
+				await expect(ready).toBeVisible();
+				await page.evaluate(() =>
+					Promise.all(
+						document
+							.getAnimations()
+							.filter((a) => a.effect?.getTiming().iterations !== Infinity)
+							.map((a) => a.finished.catch(() => undefined)),
+					),
+				);
+				const { violations } = await new AxeBuilder({ page })
+					.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+					.analyze();
+				expect(
+					violations.map((v) => ({
+						id: v.id,
+						targets: v.nodes.map((n) => n.target.join(' ')),
+					})),
+				).toEqual([]);
+			}
+		});
+	}
+
+	test('PC・スマホで、作成の結果と早見表がページを横にはみ出させない', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		await input.fill('文字化けのテストです。'.repeat(40));
+		for (const width of [375, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect(
+				garbleCard(page, 'utf-8@shift_jis').getByRole('textbox'),
+			).toBeVisible();
+			expect(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth <= window.innerWidth,
+				),
+			).toBe(true);
+		}
+
+		// 早見表は、どちらの幅でも表として読み上げられ、ページも表の枠も横にはみ出さない。
+		// スマホ幅では行ごとの縦並びになり、「元に戻せるか」まで横スクロールなしで読める。
+		const table = page.getByRole('table', {
+			name: '文字化けの見た目ごとの原因と、元に戻せるか',
+		});
+		for (const width of [375, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect(table.getByRole('columnheader')).toHaveCount(3);
+			await expect(table.getByRole('rowheader')).toHaveCount(12);
+			await expect(table.getByRole('row')).toHaveCount(13);
+			await expect(table.getByRole('cell')).toHaveCount(24);
+			const verdicts = table.locator('[data-verdict]');
+			await expect(verdicts).toHaveCount(12);
+			for (const verdict of await verdicts.all()) {
+				await verdict.scrollIntoViewIfNeeded();
+				await expect(verdict).toBeVisible();
+				const box = await verdict.boundingBox();
+				expect(box).not.toBeNull();
+				expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+				expect((box?.x ?? 0) + (box?.width ?? width)).toBeLessThanOrEqual(
+					width,
+				);
+			}
+			expect(
+				await table.evaluate((el) => {
+					const frame = el.parentElement;
+					return frame !== null && frame.scrollWidth <= frame.clientWidth;
+				}),
+			).toBe(true);
+			expect(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth <= window.innerWidth,
+				),
+			).toBe(true);
+		}
+	});
+});
+
+// 早見表の「戻せない」「文字化けではない」の行を貼ったときに表示される理由。
+const SYMPTOM_REASONS: Record<string, string> = {
+	'legacy-as-utf8': 'has-replacement',
+	'question-marks': 'has-question-marks',
+	'replacement-garbled': 'replacement-garbled',
+	tofu: 'no-pattern',
+	'url-encoded': 'ascii-only',
+	'unicode-escape': 'ascii-only',
+};
+
+test.describe('文字化け変換: 見た目・原因・元に戻せるかの早見表（#965）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('早見表は静的なHTMLに含まれ、全行と案内先のリンクを表示する', async ({
+		page,
+	}) => {
+		// JavaScript を実行する前の HTML に、表の全行と例が入っている。
+		const html = await (await page.request.get('/mojibake/')).text();
+		expect(html).toContain('data-testid="mojibake-symptoms-table"');
+		for (const row of MOJIBAKE_SYMPTOMS) {
+			expect(html).toContain(`data-symptom="${row.id}"`);
+			for (const example of row.examples) {
+				expect(html).toContain(`>${example}</code>`);
+			}
+		}
+
+		await expect(
+			page.getByRole('heading', {
+				level: 2,
+				name: '文字化けの見た目・原因・元に戻せるかの早見表',
+			}),
+		).toBeVisible();
+		const table = page.getByTestId('mojibake-symptoms-table');
+		const rows = table.locator('tbody tr');
+		await expect(rows).toHaveCount(12);
+		expect(
+			await rows.evaluateAll((items) =>
+				items.map((item) => item.getAttribute('data-symptom')),
+			),
+		).toEqual([
+			'utf8-as-sjis',
+			'utf8-as-latin',
+			'sjis-as-latin',
+			'eucjp-as-latin',
+			'eucjp-as-sjis',
+			'jis-escape-lost',
+			'legacy-as-utf8',
+			'question-marks',
+			'replacement-garbled',
+			'tofu',
+			'url-encoded',
+			'unicode-escape',
+		]);
+		for (const row of MOJIBAKE_SYMPTOMS) {
+			const tr = table.locator(`tr[data-symptom="${row.id}"]`);
+			await expect(tr.locator('[data-example]')).toHaveText([...row.examples]);
+			await expect(tr).toContainText(row.cause);
+			await expect(tr.locator('[data-verdict]')).toHaveText(row.verdict);
+		}
+		for (const [id, href, name] of [
+			['legacy-as-utf8', '/csv-fixer/', 'CSV文字化け修復'],
+			['url-encoded', '/url-encoder/', 'URLエンコード/デコード'],
+			['unicode-escape', '/unicode-converter/', 'ユニコード変換'],
+		]) {
+			await expect(
+				table.locator(`tr[data-symptom="${id}"]`).getByRole('link', { name }),
+			).toHaveAttribute('href', href);
+		}
+	});
+
+	test('「戻せる」の例をそのまま貼ると、表に書いた元の文章が最上位の候補になる', async ({
+		page,
+	}) => {
+		const table = page.getByTestId('mojibake-symptoms-table');
+		const input = page.getByLabel('文字化けしたテキスト');
+		const restorable = MOJIBAKE_SYMPTOMS.filter(
+			(row) => row.kind === 'restorable',
+		);
+		expect(restorable.map((row) => row.id)).toEqual([
+			'utf8-as-sjis',
+			'utf8-as-latin',
+			'sjis-as-latin',
+			'eucjp-as-latin',
+			'eucjp-as-sjis',
+			'jis-escape-lost',
+		]);
+		for (const row of restorable) {
+			// ページに表示されている例の文字列を、そのまま入力する。
+			const tr = table.locator(`tr[data-symptom="${row.id}"]`);
+			const example = (await tr.locator('[data-example]').textContent()) ?? '';
+			expect(example).not.toBe('');
+			await expect(tr).toContainText(`例の元の文章: ${row.original}`);
+			await input.fill(example);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+				row.original ?? '',
+			);
+			await expect(
+				page.getByRole('listitem').filter({ hasText: '候補1' }),
+			).toContainText('欠けなし');
+		}
+	});
+
+	test('「戻せない」「文字化けではない」の例を貼ると、候補は出ず、理由が表示される', async ({
+		page,
+	}) => {
+		const table = page.getByTestId('mojibake-symptoms-table');
+		const input = page.getByLabel('文字化けしたテキスト');
+		const panel = page.getByRole('tabpanel', { name: '文字化けを元に戻す' });
+		const others = MOJIBAKE_SYMPTOMS.filter((row) => row.kind !== 'restorable');
+		expect(others.map((row) => row.id)).toEqual(Object.keys(SYMPTOM_REASONS));
+		for (const row of others) {
+			const examples = await table
+				.locator(`tr[data-symptom="${row.id}"] [data-example]`)
+				.allTextContents();
+			expect(examples).toEqual([...row.examples]);
+			for (const example of examples) {
+				await input.fill(example);
+				await expect(
+					page.getByText('復元の候補は見つかりませんでした。'),
+				).toBeVisible();
+				await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+				const reasons = panel.locator('[data-reason]');
+				await expect(reasons).toHaveCount(1);
+				await expect(reasons).toHaveAttribute(
+					'data-reason',
+					SYMPTOM_REASONS[row.id],
+				);
+				await expect(reasons).not.toBeEmpty();
+				await input.fill('');
+				await expect(reasons).toHaveCount(0);
+			}
+		}
+	});
+
+	test('「鐃緒申」「ï¿½」のような跡は、候補を出さずに元に戻せない理由を表示する', async ({
+		page,
+	}) => {
+		const input = page.getByLabel('文字化けしたテキスト');
+		for (const text of ['鐃緒申鐃緒申', 'ï¿½ï¿½', 'ｿｽｿｽ', '・ｿｽ・ｿｽ']) {
+			await input.fill(text);
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toContainText(
+				'その部分の元のデータは残っていないため、復元できません。',
+			);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+			await input.fill('');
 		}
 	});
 });
