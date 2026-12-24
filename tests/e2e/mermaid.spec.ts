@@ -276,6 +276,27 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(svg).not.toContainText('東京-->大阪');
 	});
 
+	test('図の設定の色が不正になっても、直せばそのまま描ける（#989）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const code = (color: string) => `---
+config:
+  theme: base
+  themeVariables:
+    primaryColor: "${color}"
+---
+flowchart TD
+  A[開始] --> B[終了]`;
+		const frame = previewFrame(page);
+		await enterCode(page, code('#ff'));
+		await expect(frame.getByText('Mermaid構文エラー')).toBeVisible();
+		await enterCode(page, code('#ffcc00'));
+		await expect(frame.getByText('終了')).toBeVisible();
+		await expect(frame.getByText('Mermaid構文エラー')).toBeHidden();
+	});
+
 	test('SVG保存・PNG保存ボタンが有効であること', async ({
 		page,
 		createToolPage,

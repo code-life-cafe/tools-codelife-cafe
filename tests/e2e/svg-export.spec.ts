@@ -267,6 +267,60 @@ for (const [theme, colorScheme] of [
 	});
 }
 
+test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンクと矢印は残る（#979）', async ({
+	page,
+	context,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	await page.getByRole('switch', { name: '日本語・AI修復' }).uncheck();
+	const url = (name: string) => `https://${name}.example.invalid/x.png`;
+	const labels = [
+		`<img src='${url('img-src')}' srcset='${url('img-srcset')} 2x'>`,
+		`<video poster='${url('video-poster')}'></video>`,
+		`<table background='${url('table')}'><tr><td>表</td></tr></table>`,
+		`<svg width='9' height='9'><image href='${url('svg-image')}' width='9' height='9'/></svg>`,
+		`<span style='background:url(${url('style')})'>装飾</span>`,
+		`<span style='background:\\75rl(${url('style-escape')})'>装飾</span>`,
+		`<span style='background:image-set(#quot;${url('style-string')}#quot; 1x)'>装飾</span>`,
+	];
+	await drawMermaid(
+		page,
+		`---
+config:
+  themeCSS: '.edgeLabel { background: url("${url('theme-css')}") }'
+---
+flowchart TD
+${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\n')}
+ click END href "https://link.example.invalid/"`,
+		'完了',
+	);
+	const svg = await save(page, 'SVG保存');
+
+	const viewer = await context.newPage();
+	const requests: string[] = [];
+	viewer.on('request', (request) => requests.push(request.url()));
+	await viewer.route('**/*', (route) =>
+		route.request().url().endsWith('/saved.svg')
+			? route.fulfill({ contentType: 'image/svg+xml', body: svg })
+			: route.abort(),
+	);
+	await viewer.goto('/saved.svg', { waitUntil: 'networkidle' });
+	expect(requests.filter((request) => !request.endsWith('/saved.svg'))).toEqual(
+		[],
+	);
+	const link = viewer.locator('a').filter({ hasText: '完了' });
+	expect(
+		await link.evaluate((el) => (el as unknown as SVGAElement).href.baseVal),
+	).toBe('https://link.example.invalid/');
+	const arrow = await viewer
+		.locator('path[marker-end]')
+		.first()
+		.getAttribute('marker-end');
+	const markerId = arrow?.match(/^url\(#(.+)\)$/)?.[1];
+	await expect(viewer.locator(`marker[id="${markerId}"]`)).toHaveCount(1);
+});
+
 test('Mermaid: 改行入りのラベルでも、保存したSVGをファイルとして開ける', async ({
 	page,
 	createToolPage,

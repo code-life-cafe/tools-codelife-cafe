@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
 	assertMermaidDiagramNoExternalImages,
 	assertMermaidNoExternalImages,
+	removeExternalCssUrls,
 	renderMermaidSvg,
 	SAMPLE_MERMAID_CODES,
 } from '../../src/lib/tools/mermaid.ts';
@@ -396,5 +397,35 @@ test('コメントのない大量の空行も線形走査で処理する', async
 		const elapsed = performance.now() - start;
 		t.diagnostic(`100000文字の空行: ${elapsed.toFixed(2)}ms`);
 		assert.ok(elapsed < 1000, `検査に${elapsed.toFixed(2)}msかかった`);
+	}
+});
+
+test('CSSの外部のファイルへの参照だけを取り除く（#979）', () => {
+	for (const [css, expected] of [
+		['fill:url(https://example.com/a.svg#p) red', 'fill:none red'],
+		['background:URL( "//example.com/a.png" ) red', 'background:none red'],
+		["background:url('a.png'),url(#g)", 'background:none,url(#g)'],
+		['background:url(a.png),url(b.png)', 'background:none,none'],
+		// エスケープで書いた url(。エスケープした引用符は、文字列の始まりにならない
+		['background:\\75 rl(https://example.com/a.png)', 'background:none'],
+		['background:u\\72l(\\22 #a) red', 'background:none red'],
+		// 閉じないまま終わっても、ブラウザは読み込む
+		['background:url(https://example.com/a.png', 'background:none'],
+		['background:url("https://example.com/a.png', 'background:none'],
+		['background:\\75\r\nrl( https://example.com/a.png )', 'background:none'],
+		// 文字列だけで参照できる書き方
+		['background:image-set("a.png" 1x) red', 'background:none red'],
+		['background:-webkit-image-set(url(a.png) 1x)', 'background:none'],
+	]) {
+		assert.equal(removeExternalCssUrls(css), expected);
+	}
+	for (const css of [
+		'fill:url(#grad)',
+		"marker-end:url( '#arrow' )",
+		'background:url("data:image/png;base64,AAAA")',
+		"content:'\\201C url'",
+		'',
+	]) {
+		assert.equal(removeExternalCssUrls(css), css);
 	}
 });
