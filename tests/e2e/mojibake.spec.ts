@@ -195,6 +195,9 @@ test.describe('文字化け変換: 文字化けを元に戻す', () => {
 		await page.keyboard.press('Enter');
 		await expect(page.getByLabel('文字化けしたテキスト')).toHaveValue('');
 		await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+		// クリアするとボタンが無効になる。フォーカスがページの先頭へ落ちず、入力欄へ移ること。
+		await expect(clear).toBeDisabled();
+		await expect(page.getByLabel('文字化けしたテキスト')).toBeFocused();
 	});
 
 	test('候補ごとのコピーボタンで復元結果をコピーできる', async ({
@@ -670,10 +673,14 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await page.keyboard.press('Enter');
 		await expect(input).toHaveValue('こんにちは、世界');
 		await expect(page.locator('li[data-pattern]')).toHaveCount(7);
-		await panel.getByRole('button', { name: 'クリア' }).focus();
+		const clear = panel.getByRole('button', { name: 'クリア' });
+		await clear.focus();
 		await page.keyboard.press('Enter');
 		await expect(input).toHaveValue('');
 		await expect(page.locator('li[data-pattern]')).toHaveCount(0);
+		// クリアするとボタンが無効になる。フォーカスがページの先頭へ落ちず、入力欄へ移ること。
+		await expect(clear).toBeDisabled();
+		await expect(input).toBeFocused();
 	});
 
 	test('文字化けを作っても外部へのリクエストが発生せず、保存もしない', async ({
