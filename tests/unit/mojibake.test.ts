@@ -1470,6 +1470,19 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		}
 	});
 
+	test('欠けのある候補が、跡の並びだけを区切りのそろった文字として読んでいるときは、跡として知らせる', () => {
+		// 「ｿｽｿｽ」は、Shift_JIS の文章を EUC-JP として開いた表示とみなすと「質漆質漆」、
+		// 逆向きにみなすと「申申」と読める。どちらも前後の文字とつながらず、どんな文章の横でも成り立つので、
+		// 「文字として読み直せた」とは扱わない。文字化けしていない「PDF結合」の前に跡が付いた入力。
+		const result = analyzeMojibake('ｿｽｿｽPDF結合');
+		const candidate = result.candidates.find(
+			(item) => item.id === 'shift_jis@euc-jp',
+		);
+		assert.equal(candidate?.text, '質漆質漆PDFｷ\ufffd');
+		assert.ok(result.candidates.every((item) => item.lostCount > 0));
+		assert.deepEqual(result.reasons, ['replacement-garbled']);
+	});
+
 	test('跡がそのまま残る候補があるうちは、欠けのない候補があっても跡として知らせる', () => {
 		// ISO-2022-JP の部分だけを戻した候補には、跡がそのまま残る。
 		const kept = analyzeMojibake('件名: $B$3$s$K$A$O(B 鐃緒申様');

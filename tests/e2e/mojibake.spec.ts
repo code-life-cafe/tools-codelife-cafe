@@ -1062,4 +1062,19 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 			page.locator('[data-reason="replacement-garbled"]'),
 		).toHaveCount(0);
 	});
+
+	test('文字化けしていない文章に「ｿｽｿｽ」が付いた入力では、候補が出ても、跡の説明を表示する', async ({
+		page,
+	}) => {
+		// 「ｿｽｿｽ」は EUC-JP として読むと「申申」になるので、欠けのある候補が出る。
+		// 前後の文字とつながった読み方ではないため、「選び直してください」ではなく跡の説明を出す。
+		await page.getByLabel('文字化けしたテキスト').fill('可能です。ｿｽｿｽ');
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			/申申$/,
+		);
+		await expect(
+			page.locator('[data-reason="replacement-garbled"]'),
+		).toContainText('その部分の元のデータは残っていないため、復元できません。');
+		await expect(page.locator('[data-reason="partial-loss"]')).toHaveCount(0);
+	});
 });
