@@ -466,6 +466,30 @@ flowchart TD
 		await expect(svg).toContainText('コメント付きタイトル');
 	});
 
+	test('スマホ幅で自動修復の知らせが出ても、画面が横にはみ出さない（#991）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		await textarea.fill('flowchart TD\n  A[開始] → B[終了]');
+		const apply = page.getByRole('button', {
+			name: '修復コードをエディタに反映',
+		});
+		await expect(apply).toBeVisible();
+		for (const width of [390, 360, 320]) {
+			await page.setViewportSize({ width, height: 800 });
+			const overflow = await page.evaluate(
+				() =>
+					document.documentElement.scrollWidth -
+					document.documentElement.clientWidth,
+			);
+			expect(overflow, `幅${width}px`).toBeLessThanOrEqual(0);
+		}
+		await apply.click();
+		await expect(textarea).toHaveValue('flowchart TD\n  A[開始] --> B[終了]');
+	});
+
 	test('横に長い図は枠の幅いっぱい、枠に収まる図は等倍で表示される（#976）', async ({
 		page,
 		createToolPage,
