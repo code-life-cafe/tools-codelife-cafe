@@ -888,7 +888,11 @@ export function MermaidPreviewPage() {
 						onMouseLeave={handlePreviewMouseUp}
 						className={cn(
 							'relative flex flex-1 items-center justify-center overflow-hidden rounded-md border p-4 select-none',
-							isFullscreen ? 'h-full min-h-0' : 'h-[65dvh] min-h-[420px]',
+							// 2列のときは、最初のサンプル図（高さ574px）が等倍で収まる高さにする。
+							// 図が出たときや、図と構文エラーが入れ替わるたびに、枠と下の内容が動くのを防ぐ
+							isFullscreen
+								? 'h-full min-h-0'
+								: 'h-[65dvh] min-h-[420px] md:min-h-[608px]',
 							isDarkDiagramTheme ? 'bg-neutral-900' : 'bg-white',
 							svgHtml && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
 						)}
@@ -928,6 +932,11 @@ export function MermaidPreviewPage() {
 									transformOrigin: 'center center',
 								}}
 								className={cn(
+									// Mermaid の SVG は width="100%"（等倍が上限）。ここに幅がないと
+									// 100% の基準が決まらず、枠の大きさに関係なく 300px に縮む
+									'flex w-full items-center justify-center',
+									// 全画面は枠の高さが固定なので、上下が切れないよう高さにも収める
+									isFullscreen && 'h-full [&>svg]:max-h-full',
 									!isPanning && 'transition-transform duration-100',
 								)}
 								// biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid.render で securityLevel: strict により生成されたSVGのみを描画

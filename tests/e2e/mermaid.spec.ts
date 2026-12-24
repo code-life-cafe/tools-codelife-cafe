@@ -1,4 +1,53 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base.ts';
+
+/** コードを入力し、描かれた図を返す（スマホ幅ではタブを行き来する） */
+async function drawDiagram(page: Page, code: string, label: string) {
+	const editorTab = page.getByRole('tab', { name: 'コード入力' });
+	const isTabbed = await editorTab.isVisible();
+	if (isTabbed) await editorTab.click();
+	await page.locator('textarea').fill(code);
+	if (isTabbed) await page.getByRole('tab', { name: 'プレビュー' }).click();
+	const svg = page
+		.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+		.locator('svg')
+		.first();
+	await expect(svg).toContainText(label, { timeout: 10000 });
+	return svg;
+}
+
+/** 図の等倍の大きさ（viewBox）・表示の大きさ・枠の内側の大きさ */
+function measureDiagram(page: Page) {
+	return page
+		.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+		.evaluate((frame) => {
+			const svg = frame.querySelector('svg');
+			if (!svg) throw new Error('図がありません');
+			const { width, height } = svg.viewBox.baseVal;
+			const shown = svg.getBoundingClientRect();
+			const style = getComputedStyle(frame);
+			return {
+				natural: { width, height },
+				shown: { width: shown.width, height: shown.height },
+				inner: {
+					width:
+						frame.clientWidth -
+						Number.parseFloat(style.paddingLeft) -
+						Number.parseFloat(style.paddingRight),
+					height:
+						frame.clientHeight -
+						Number.parseFloat(style.paddingTop) -
+						Number.parseFloat(style.paddingBottom),
+				},
+			};
+		});
+}
+
+/** 12個の工程を1列につないだ図。向き（LR / TD）で横長にも縦長にもなる */
+function twelveSteps(direction: 'LR' | 'TD', name: string) {
+	const steps = Array.from({ length: 12 }, (_, i) => `N${i}[${name}${i + 1}]`);
+	return `flowchart ${direction}\n${steps.join(' --> ')}`;
+}
 
 test('自動修復OFFでも画像URLへの取得を描画前に拒否する', async ({
 	page,
@@ -354,5 +403,146 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
 		await expect(svg).toContainText('コメント付きタイトル');
+	});
+
+	test('横に長い図は枠の幅いっぱい、枠に収まる図は等倍で表示される（#976）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+
+		await drawDiagram(page, twelveSteps('LR', '横の工程'), '横の工程12');
+		const wide = await measureDiagram(page);
+		expect(wide.natural.width).toBeGreaterThan(wide.inner.width);
+		expect(wide.shown.width).toBeCloseTo(wide.inner.width, 0);
+
+		// PC幅では枠より狭く、300pxより広い図。スマホ幅では枠いっぱいになる
+		await drawDiagram(
+			page,
+			'flowchart LR\nA[申請] --> B[確認] --> C[完了]',
+			'完了',
+		);
+		const middle = await measureDiagram(page);
+		expect(middle.natural.width).toBeGreaterThan(300);
+		expect(middle.shown.width).toBeCloseTo(
+			Math.min(middle.natural.width, middle.inner.width),
+			0,
+		);
+
+		await drawDiagram(page, 'flowchart TD\nA[受付] --> B[終了]', '終了');
+		const small = await measureDiagram(page);
+		expect(small.natural.width).toBeLessThan(small.inner.width);
+		expect(small.shown.width).toBeCloseTo(small.natural.width, 0);
+		expect(small.shown.height).toBeCloseTo(small.natural.height, 0);
+	});
+
+	test('全画面では、横に長い図は幅いっぱい、縦に長い図は上下が切れずに表示される（#976）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const openFullscreen = page.getByRole('button', {
+			name: 'プレビューを全画面表示',
+		});
+		const dialog = page.getByRole('dialog', {
+			name: 'Mermaidダイアグラムの全画面プレビュー',
+		});
+
+		await drawDiagram(page, twelveSteps('LR', '横の工程'), '横の工程12');
+		await openFullscreen.click();
+		await expect(dialog).toBeVisible();
+		const wide = await measureDiagram(page);
+		expect(wide.natural.width).toBeGreaterThan(wide.inner.width);
+		expect(wide.shown.width).toBeCloseTo(wide.inner.width, 0);
+		await page.getByRole('button', { name: '全画面を終了' }).click();
+		await expect(dialog).toHaveCount(0);
+
+		await drawDiagram(page, twelveSteps('TD', '縦の工程'), '縦の工程12');
+		await openFullscreen.click();
+		await expect(dialog).toBeVisible();
+		const tall = await measureDiagram(page);
+		expect(tall.natural.height).toBeGreaterThan(tall.inner.height);
+		expect(tall.shown.height).toBeCloseTo(tall.inner.height, 0);
+	});
+
+	test('拡大・ドラッグで図の大きさと位置が変わり、リセットで元に戻る（#976）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const svg = await drawDiagram(
+			page,
+			twelveSteps('LR', '横の工程'),
+			'横の工程12',
+		);
+		const frame = page.getByRole('img', {
+			name: /Mermaidダイアグラムのプレビュー/,
+		});
+		/** 図の幅と、枠の中央から見た図の中央の位置（ページのスクロールに左右されない） */
+		const view = async () => {
+			const outer = await frame.boundingBox();
+			const inner = await svg.boundingBox();
+			if (!outer || !inner) throw new Error('図が表示されていません');
+			return {
+				width: inner.width,
+				x: inner.x + inner.width / 2 - (outer.x + outer.width / 2),
+				y: inner.y + inner.height / 2 - (outer.y + outer.height / 2),
+			};
+		};
+		const initial = await view();
+		expect(initial.x).toBeCloseTo(0, 0);
+		expect(initial.y).toBeCloseTo(0, 0);
+
+		await page.getByRole('button', { name: '拡大', exact: true }).click();
+		await expect
+			.poll(async () => (await view()).width)
+			.toBeCloseTo(initial.width * 1.2, 0);
+		expect((await view()).x).toBeCloseTo(0, 0);
+
+		await svg.hover();
+		const grabbed = await svg.boundingBox();
+		if (!grabbed) throw new Error('図が表示されていません');
+		const startX = grabbed.x + grabbed.width / 2;
+		const startY = grabbed.y + grabbed.height / 2;
+		await page.mouse.move(startX, startY);
+		await page.mouse.down();
+		await page.mouse.move(startX + 40, startY + 30);
+		await page.mouse.up();
+		await expect.poll(async () => (await view()).x).toBeCloseTo(40, 0);
+		expect((await view()).y).toBeCloseTo(30, 0);
+
+		await page.getByRole('button', { name: '倍率・位置をリセット' }).click();
+		await expect.poll(async () => (await view()).x).toBeCloseTo(0, 0);
+		await expect
+			.poll(async () => (await view()).width)
+			.toBeCloseTo(initial.width, 0);
+	});
+
+	test('PC幅では、図・構文エラー・空の入力が入れ替わっても枠の高さが変わらない（#976）', async ({
+		page,
+		createToolPage,
+		isMobile,
+	}) => {
+		test.skip(isMobile, 'スマホ幅は図とコードを並べず、枠の高さも変えていない');
+		await createToolPage('mermaid').goto();
+		const input = page.locator('textarea');
+		const frame = page.getByRole('img', {
+			name: /Mermaidダイアグラムのプレビュー/,
+		});
+		const height = async () => (await frame.boundingBox())?.height ?? 0;
+
+		// 最初のサンプル図が出た状態を基準にする
+		await expect(frame.locator('svg').first()).toContainText('本登録完了');
+		const drawn = await height();
+		expect(drawn).toBeGreaterThan(0);
+
+		// 空の入力は、ページを開いて図が出るまでの間と同じ表示
+		await input.fill('');
+		await expect(frame).toContainText('コードを入力するとプレビュー');
+		expect(await height()).toBeCloseTo(drawn, 0);
+
+		await input.fill('flowchart TD\nA -->');
+		await expect(frame).toContainText('Mermaid構文エラー');
+		expect(await height()).toBeCloseTo(drawn, 0);
 	});
 });
