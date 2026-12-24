@@ -459,11 +459,14 @@ function isTableEncoding(
 }
 
 /**
- * 候補が、入力にある跡と同じ並びを、文字として読み直せているか。
- * 候補に跡が残っていれば false。欠けのない候補は true。欠けのある候補は、欠けが跡の箇所にあるかを、
+ * 候補が、入力にある跡と同じ並びを、前後とつながった文字の一部として読み直せているか。
+ * 候補に跡が残っていれば false。欠けのない候補は true。欠けのある候補は、
  * 候補と同じ読み方（shownAs のバイト列を actual として読む）でバイトの並びをたどって調べる。
- * 跡と同じ並びのバイトから「�」が出なければ、その並びは前後とつながった文字の一部
- * （EUC-JP の「種申」= BC EF BF BD を Windows-1252 として読んだ「¼ï¿½」など）で、欠けは別の箇所にある。
+ * 跡と同じ並びのバイトから「�」が出ず、しかも前か後ろの文字とつながって読めていれば true
+ * （EUC-JP の「種申」= BC EF BF BD を Windows-1252 として読んだ「¼ï¿½」は、「ï」が前の「¼」とつながる）。
+ * このとき、欠けは別の箇所にある。
+ * 跡の並びだけで文字の区切りがそろう読み方（「ｿｽｿｽ」を EUC-JP の「申申」と読む、など）は false。
+ * どんな文章の横でも成り立つので、文章の一部として読めた根拠にならない。
  */
 function readsTraceAsText(
 	input: string,
@@ -485,18 +488,25 @@ function readsTraceAsText(
 	const read = (bytes: number[]) =>
 		decoder.decode(Uint8Array.from(bytes), { stream: true });
 	let position = 0;
-	// 跡の最後のバイトが、次の文字の1バイト目として読みかけのままか（結果は、続きを読むと決まる）。
+	// 直前のバイトが、文字の途中で読みかけのままか（次のバイトとつながって1文字になる。結果は、続きを読むと決まる）。
 	let pending = false;
 	for (const match of input.matchAll(GARBLED_REPLACEMENT_PATTERN)) {
-		const before = read(
-			encodeWith(input.slice(position, match.index), shownAs),
-		);
-		if (pending && before.startsWith('\ufffd')) return false;
+		const before = encodeWith(input.slice(position, match.index), shownAs);
+		if (before.length > 0) {
+			// 最後の1バイトを分けて読み、跡の直前が文字の途中かを調べる。
+			const head = read(before.slice(0, -1));
+			const tail = read(before.slice(-1));
+			if (pending && `${head}${tail}`.startsWith('\ufffd')) return false;
+			pending = tail === '';
+		}
+		const startsInside = pending;
 		const bytes = encodeWith(match[0], shownAs);
 		const body = read(bytes.slice(0, -1));
 		const last = read(bytes.slice(-1));
 		if (body.includes('\ufffd') || last.includes('\ufffd')) return false;
 		pending = last === '';
+		// 前の文字の続きから始まらず、後ろの文字へも続かないなら、跡の並びだけで区切りがそろっている。
+		if (!startsInside && !pending) return false;
 		position = match.index + match[0].length;
 	}
 	const after = decoder.decode(
@@ -646,8 +656,8 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		// 「µï¿½」になり、「�」の跡と同じ「ï¿½」を含む。欠けのない候補がどれも、その並びを別の文字として
 		// 読み直せていれば（候補に跡が残っていなければ）、跡ではないので知らせない。
 		// 跡がそのまま残る候補（ISO-2022-JP の部分だけを戻した候補など）があるうちは、欠けがなくても知らせる。
-		// 欠けのある候補しかないときは、どの候補も、その並びを文字として読めていれば知らせない
-		// （欠けは別の箇所にある。末尾の文字を選び損ねた貼り付けなど）。候補がなければ、跡として知らせる。
+		// 欠けのある候補しかないときは、どの候補も、その並びを前後とつながった文字の一部として読めていれば
+		// 知らせない（欠けは別の箇所にある。末尾の文字を選び損ねた貼り付けなど）。候補がなければ、跡として知らせる。
 		const deciding = complete ? completeCandidates : top;
 		const traceResolved =
 			deciding.length > 0 &&
