@@ -384,12 +384,62 @@ export async function renderMermaidSvg(
 	return rendering;
 }
 
+// 開くだけでファイルを読み込む属性。srcset は複数の参照を並べて書けるので、別に扱う
+const RESOURCE_ATTRIBUTES = new Set(['background', 'href', 'poster', 'src']);
+// 同じファイルの中の参照（#…）と、埋め込みのデータ（data:）は、開いても通信しない
+const LOCAL_REFERENCE = /^\s*(?:#|data:)/i;
+const EXTERNAL_CSS_URL =
+	/url\((?!\s*(?:["']\s*)?(?:#|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?/gi;
+// image-set() は url() を使わず、文字列だけでも画像を読み込む。使う図はまずないので、中を見ずに外す
+const CSS_IMAGE_SET = /(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+
+/** CSS の中の、外部のファイルへの参照を none に替える。参照がなければ、元の文字列のまま返す */
+export function removeExternalCssUrls(css: string): string {
+	// \75rl(…) のようなエスケープも、ブラウザは url(…) と読む。
+	// エスケープで書いた引用符やかっこは区切りにならないので、_ に替えておく
+	const plain = css.replace(
+		/\\(?:([\da-f]{1,6})(?:\r\n|\s)?|([^\n]))/gi,
+		(_match, hex: string | undefined, char: string) => {
+			const letter = hex ? String.fromCharCode(Number.parseInt(hex, 16)) : char;
+			return /[\w#:/.-]/.test(letter) ? letter : '_';
+		},
+	);
+	const cleaned = plain
+		.replace(EXTERNAL_CSS_URL, 'none')
+		.replace(CSS_IMAGE_SET, 'none');
+	return cleaned === plain ? css : cleaned;
+}
+
+function removeExternalReferences(element: Element): void {
+	if (element.localName === 'style') {
+		element.textContent = removeExternalCssUrls(element.textContent ?? '');
+	}
+	for (const attribute of [...element.attributes]) {
+		const { localName, value } = attribute;
+		// リンクは、押すまで通信しない
+		if (localName === 'href' && element.localName === 'a') continue;
+		if (
+			localName === 'srcset' ||
+			(RESOURCE_ATTRIBUTES.has(localName) && !LOCAL_REFERENCE.test(value))
+		) {
+			element.removeAttributeNode(attribute);
+		} else {
+			attribute.value = removeExternalCssUrls(value);
+		}
+	}
+}
+
 /**
  * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
  * renderMermaidSvg の戻り値はHTMLの表記（<br> など）を含み、そのまま保存するとXMLとして壊れる。
+ * 画面ではCSPが外部の画像などを止めるが、保存したファイルにはCSPが付かないので、参照を取り除く。
  */
 export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
-	return new XMLSerializer().serializeToString(svgElement);
+	const saved = svgElement.cloneNode(true) as SVGSVGElement;
+	for (const element of [saved, ...saved.querySelectorAll('*')]) {
+		removeExternalReferences(element);
+	}
+	return new XMLSerializer().serializeToString(saved);
 }
 
 /**
@@ -400,7 +450,7 @@ export function mermaidSvgToPng(
 	svgElement: SVGSVGElement,
 	background: string,
 ): Promise<Blob> {
-	// viewBox を持たない図（info）は、SVGの既定の大きさ 300×150 で表示される
+	// viewBox を持たない図（info）は、SVGの既定の大きさ 300×150 で保存する
 	const viewBox = svgElement.viewBox.baseVal;
 	const width = viewBox?.width || 300;
 	const height = viewBox?.height || 150;
