@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { getSearchQueryMetadata, track } from '@/lib/analytics';
 import { toolCatalog } from '@/lib/tools/catalog';
 import { searchTools } from '@/lib/tools/search';
@@ -42,7 +42,8 @@ export default function SearchModal({ initialOpen = false }: Props) {
 	}, [query, filteredTools.length]);
 
 	// Search trigger & Keyboard shortcuts
-	useEffect(() => {
+	// useEffect では表示から登録までに描画が挟まり、その間の Ctrl/⌘+K・Esc を取りこぼすため、表示と同時に登録する（#966）
+	useLayoutEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
 				e.preventDefault();
