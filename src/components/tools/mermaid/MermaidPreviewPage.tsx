@@ -28,6 +28,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { BusyButton } from '@/components/common/BusyButton';
 import CopyButton from '@/components/common/CopyButton';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
@@ -253,6 +254,7 @@ export function MermaidPreviewPage() {
 		if (!effectiveCode.trim()) {
 			setSvgHtml('');
 			setRenderError(null);
+			setIsRendering(false);
 			return;
 		}
 
@@ -632,7 +634,8 @@ export function MermaidPreviewPage() {
 					</div>
 				</div>
 
-				{/* 共有・エクスポートボタン群 */}
+				{/* 共有・エクスポートボタン群
+				    描き直しが終わるまで、プレビューは変更前の図のまま。その間は保存させない */}
 				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
 					<Button
 						variant="outline"
@@ -652,26 +655,28 @@ export function MermaidPreviewPage() {
 							</>
 						)}
 					</Button>
-					<Button
+					<BusyButton
 						variant="outline"
 						size="sm"
 						onClick={handleDownloadSvg}
+						busy={isRendering}
 						disabled={!svgHtml || !!renderError}
 						className="h-8 gap-1 text-xs"
 					>
 						<Download className="size-3.5" />
 						SVG保存
-					</Button>
-					<Button
+					</BusyButton>
+					<BusyButton
 						variant="outline"
 						size="sm"
 						onClick={handleDownloadPng}
+						busy={isRendering}
 						disabled={!svgHtml || !!renderError}
 						className="h-8 gap-1 text-xs"
 					>
 						<Download className="size-3.5" />
 						PNG保存
-					</Button>
+					</BusyButton>
 					<Button
 						variant="outline"
 						size="sm"
