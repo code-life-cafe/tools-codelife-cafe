@@ -287,6 +287,8 @@ test('Mermaid: 保存したSVGを開いても、外部のファイルを読み�
 		`<span style='background:image-set(#quot;${url('style-string')}#quot; 1x)'>装飾</span>`,
 		// 保存するときに消える、見えない制御文字をはさんだ書き方
 		`<span style='background:u\u0001rl(${url('style-control')})'>装飾</span>`,
+		// 中身が画面には出ず、ファイルにだけ書き出される書き方
+		`表示<template xmlns='http://www.w3.org/2000/svg'><svg><image href='${url('template')}' width='9' height='9'/></svg></template>`,
 	];
 	await drawMermaid(
 		page,
