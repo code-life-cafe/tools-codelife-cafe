@@ -416,6 +416,18 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 		// 文字列だけで参照できる書き方
 		['background:image-set("a.png" 1x) red', 'background:none red'],
 		['background:-webkit-image-set(url(a.png) 1x)', 'background:none'],
+		// 参照のほかは、エスケープも元のまま残す
+		[
+			'content:"\\"注\\"\\A 上";background:url(a.png)',
+			'content:"\\"注\\"\\A 上";background:none',
+		],
+		// U+10023 と U+FFFFFF（範囲外）を、# と読み違えない
+		['background:url(\\10023 a.png)', 'background:none'],
+		['background:url(\\ffffff a.png)', 'background:none'],
+		// 途中に空白やかっこがある url( は、そのままならブラウザも読まない。
+		// 中の image-set( だけを外すと読める形に戻るので、まるごと外す
+		['background:url(a.pngimage-set(x', 'background:none'],
+		['fill:url(https !important;stroke:red', 'fill:none'],
 	]) {
 		assert.equal(removeExternalCssUrls(css), expected);
 	}

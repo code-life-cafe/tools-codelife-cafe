@@ -466,6 +466,19 @@ flowchart TD
 		await expect(svg).toContainText('コメント付きタイトル');
 	});
 
+	test('描く途中で失敗しても、Mermaidのエラー図がページに残らず、直せばそのまま描ける（#997）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const gantt = (start: string) =>
+			`gantt\n dateFormat YYYY-MM-DD\n section 工程\n 設計 :a, ${start}, 5d`;
+		await enterCode(page, gantt('2026-99-99'));
+		await expect(previewFrame(page)).toContainText('2026-99-99');
+		await expect(page.getByText('Syntax error in text')).toHaveCount(0);
+		await drawDiagram(page, gantt('2026-01-05'), '設計');
+	});
+
 	test('スマホ幅で自動修復の知らせが出ても、画面が横にはみ出さない（#991）', async ({
 		page,
 		createToolPage,
@@ -486,6 +499,15 @@ flowchart TD
 			);
 			expect(overflow, `幅${width}px`).toBeLessThanOrEqual(0);
 		}
+		// 640px以上では、ボタンは文の横に並んだまま（折り返すと、内訳を開いたときにボタンが別の行へ動く）
+		await page.setViewportSize({ width: 768, height: 800 });
+		const messageBottom = await page
+			.getByText(/自動修復しました/)
+			.evaluate((el) => el.getBoundingClientRect().bottom);
+		const buttonTop = await apply.evaluate(
+			(el) => el.getBoundingClientRect().top,
+		);
+		expect(buttonTop).toBeLessThan(messageBottom);
 		await apply.click();
 		await expect(textarea).toHaveValue('flowchart TD\n  A[開始] --> B[終了]');
 	});
