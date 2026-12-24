@@ -391,26 +391,33 @@ export async function renderMermaidSvg(
 const RESOURCE_ATTRIBUTES = new Set(['background', 'href', 'poster', 'src']);
 // 同じファイルの中の参照（#…）と、埋め込みのデータ（data:）は、開いても通信しない
 const LOCAL_REFERENCE = /^\s*(?:#|data:)/i;
-const EXTERNAL_CSS_URL =
-	/url\((?!\s*(?:["']\s*)?(?:#|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?/gi;
-// image-set() は url() を使わず、文字列だけでも画像を読み込む。使う図はまずないので、中を見ずに外す
-const CSS_IMAGE_SET = /(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+// url(…) と、文字列だけでも画像を読み込む image-set(…)。image-set() を使う図はまずないので、中を見ずに外す
+const EXTERNAL_CSS_REFERENCE =
+	/url\((?!\s*(?:["']\s*)?(?:#|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+// エスケープ1つ、またはふつうの1文字
+const CSS_CHARACTER =
+	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))|[\s\S]/gi;
 
-/** CSS の中の、外部のファイルへの参照を none に替える。参照がなければ、元の文字列のまま返す */
+/** CSS の中の、外部のファイルへの参照を none に替える。ほかの部分は変えない */
 export function removeExternalCssUrls(css: string): string {
+	if (!css.includes('(')) return css;
 	// \75rl(…) のようなエスケープも、ブラウザは url(…) と読む。
-	// エスケープで書いた引用符やかっこは区切りにならないので、_ に替えておく
-	const plain = css.replace(
-		/\\(?:([\da-f]{1,6})(?:\r\n|\s)?|([^\n]))/gi,
-		(_match, hex: string | undefined, char: string) => {
-			const letter = hex ? String.fromCharCode(Number.parseInt(hex, 16)) : char;
-			return /[\w#:/.-]/.test(letter) ? letter : '_';
-		},
-	);
-	const cleaned = plain
-		.replace(EXTERNAL_CSS_URL, 'none')
-		.replace(CSS_IMAGE_SET, 'none');
-	return cleaned === plain ? css : cleaned;
+	// エスケープを1文字に直した写しで参照を探し、元の文字列の同じ場所だけを替える
+	const parts: string[] = [];
+	let plain = '';
+	for (const [part, hex, char] of css.matchAll(CSS_CHARACTER)) {
+		parts.push(part);
+		const escaped = hex
+			? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff))
+			: char;
+		// エスケープで書いた引用符やかっこは区切りにならないので、_ に替えておく
+		plain += escaped ? (/[\w#:/.-]/.test(escaped) ? escaped : '_') : part;
+	}
+	for (const match of plain.matchAll(EXTERNAL_CSS_REFERENCE)) {
+		parts.fill('', match.index, match.index + match[0].length);
+		parts[match.index] = 'none';
+	}
+	return parts.join('');
 }
 
 function removeExternalReferences(element: Element): void {
