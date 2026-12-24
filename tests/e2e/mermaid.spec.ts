@@ -467,17 +467,26 @@ flowchart TD
 		await expect(svg).toContainText('コメント付きタイトル');
 	});
 
-	test('描く途中で失敗しても、Mermaidのエラー図がページに残らず、直せばそのまま描ける（#997）', async ({
+	test('描く途中で失敗しても、Mermaidのエラー図や作業用の要素がページに残らず、直せばそのまま描ける（#997）', async ({
 		page,
 		createToolPage,
 	}) => {
 		await createToolPage('mermaid').goto();
 		const gantt = (start: string) =>
 			`gantt\n dateFormat YYYY-MM-DD\n section 工程\n 設計 :a, ${start}, 5d`;
-		await enterCode(page, gantt('2026-99-99'));
-		await expect(previewFrame(page)).toContainText('2026-99-99');
-		await expect(page.getByText('Syntax error in text')).toHaveCount(0);
 		await drawDiagram(page, gantt('2026-01-05'), '設計');
+		const pageParts = page.locator('body > *');
+		const count = await pageParts.count();
+		for (const [code, message] of [
+			[gantt('2026-99-99'), '2026-99-99'],
+			// CSSに使えないクラス名（数字で始まる）は、図を描き始める前に失敗する
+			['flowchart TD\n A --> B\n classDef 1st fill:#f00', '1st'],
+		]) {
+			await enterCode(page, code);
+			await expect(previewFrame(page)).toContainText(message);
+			await expect(pageParts).toHaveCount(count);
+		}
+		await drawDiagram(page, gantt('2026-01-06'), '設計');
 	});
 
 	test('スマホ幅で自動修復の知らせが出ても、画面が横にはみ出さない（#991）', async ({

@@ -267,7 +267,7 @@ for (const [theme, colorScheme] of [
 	});
 }
 
-test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンクと矢印は残る（#979）', async ({
+test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンク・矢印・埋め込みの画像は残る（#979）', async ({
 	page,
 	context,
 	createToolPage,
@@ -275,7 +275,9 @@ test('Mermaid: 保存したSVGを開いても、外部のファイルを読み�
 	await createToolPage('mermaid').goto();
 	await page.getByRole('switch', { name: '日本語・AI修復' }).uncheck();
 	const url = (name: string) => `https://${name}.example.invalid/x.png`;
+	const embedded = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="g"/><rect fill="url(#g)"/></svg>')}`;
 	const labels = [
+		`<img src='${embedded}'>`,
 		`<img src='${url('img-src')}' srcset='${url('img-srcset')} 2x'>`,
 		`<video poster='${url('video-poster')}'></video>`,
 		`<table background='${url('table')}'><tr><td>表</td></tr></table>`,
@@ -306,9 +308,10 @@ ${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\
 			: route.abort(),
 	);
 	await viewer.goto('/saved.svg', { waitUntil: 'networkidle' });
-	expect(requests.filter((request) => !request.endsWith('/saved.svg'))).toEqual(
-		[],
-	);
+	expect(
+		requests.filter((request) => !/\/saved\.svg$|^data:/.test(request)),
+	).toEqual([]);
+	await expect(viewer.locator('img[src]')).toHaveAttribute('src', embedded);
 	const link = viewer.locator('a').filter({ hasText: '完了' });
 	expect(
 		await link.evaluate((el) => (el as unknown as SVGAElement).href.baseVal),

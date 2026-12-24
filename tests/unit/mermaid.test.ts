@@ -435,6 +435,8 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 		'fill:url(#grad)',
 		"marker-end:url( '#arrow' )",
 		'background:url("data:image/png;base64,AAAA")',
+		// 埋め込んだSVG画像の中の参照
+		'background:url("data:image/svg+xml,%3Csvg%3E%3Crect fill=%22url(%23g)%22/%3E%3C/svg%3E")',
 		"content:'\\201C url'",
 		'',
 	]) {
