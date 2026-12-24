@@ -357,8 +357,6 @@ export async function renderMermaidSvg(
 		mermaid.initialize({
 			startOnLoad: false,
 			securityLevel: 'strict',
-			// 描く途中で失敗したとき、Mermaid のエラー図をページの下に残さない。エラーの文は枠に出す
-			suppressErrorRendering: true,
 			// Mermaid v12 は既定を ELK レイアウト・neo 外観に変えた。
 			// 既存の図の見た目と初回描画の転送量（ELK chunk）を保つため、v11 と同じ既定を明示する。
 			// 図ごとの frontmatter / init で layout・look を指定した場合はそちらが優先される。
@@ -384,8 +382,14 @@ export async function renderMermaidSvg(
 		await assertMermaidDiagramNoExternalImages(code, diagram);
 
 		const renderId = `mermaid-render-${containerId}-${Date.now()}`;
-		const { svg } = await mermaid.render(renderId, code);
-		return { svg };
+		try {
+			const { svg } = await mermaid.render(renderId, code);
+			return { svg };
+		} catch (error) {
+			// 失敗すると、Mermaid は作業用の要素とエラー図を、ページの下に残す。エラーの文は枠に出すので取り除く
+			document.getElementById(`d${renderId}`)?.remove();
+			throw error;
+		}
 	});
 	// 拒否された図が後続の正常な描画を止めないよう、待機列だけを回復する。
 	mermaidRenderQueue = rendering.catch(() => undefined);
