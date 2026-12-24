@@ -214,6 +214,8 @@ export function MermaidPreviewPage() {
 	});
 
 	const isSiteDark = useSiteDarkMode();
+	// 構文エラーの間は、前の図が隠れて残っている
+	const isDiagramVisible = !!svgHtml && !renderError;
 
 	// URLクエリパラメータから設定共有URLが開かれたかを検知して追跡
 	useEffect(() => {
@@ -355,7 +357,7 @@ export function MermaidPreviewPage() {
 	// マウスドラッグによるプレビューの移動（MermaidLiveEditor同様のパン操作）
 	const handlePreviewMouseDown = useCallback(
 		(e: React.MouseEvent<HTMLDivElement>) => {
-			if (!svgHtml || e.button !== 0) return;
+			if (!isDiagramVisible || e.button !== 0) return;
 			e.preventDefault();
 			setIsPanning(true);
 			panStartRef.current = {
@@ -365,7 +367,7 @@ export function MermaidPreviewPage() {
 				panY: pan.y,
 			};
 		},
-		[svgHtml, pan],
+		[isDiagramVisible, pan],
 	);
 
 	const handlePreviewMouseMove = useCallback(
@@ -391,7 +393,7 @@ export function MermaidPreviewPage() {
 		if (!container) return;
 
 		const handleWheel = (e: WheelEvent) => {
-			if (!svgHtml) return;
+			if (!isDiagramVisible) return;
 			e.preventDefault();
 			const factor =
 				e.deltaY < 0 ? 1 + WHEEL_ZOOM_FACTOR : 1 - WHEEL_ZOOM_FACTOR;
@@ -401,7 +403,7 @@ export function MermaidPreviewPage() {
 
 		container.addEventListener('wheel', handleWheel, { passive: false });
 		return () => container.removeEventListener('wheel', handleWheel);
-	}, [svgHtml]);
+	}, [isDiagramVisible]);
 
 	// 全画面や画面幅の切り替えで図の大きさが変わっても、枠の中央に見えている場所を保つ
 	useEffect(() => {
@@ -660,7 +662,7 @@ export function MermaidPreviewPage() {
 						size="sm"
 						onClick={handleDownloadSvg}
 						busy={isRendering}
-						disabled={!svgHtml || !!renderError}
+						disabled={!isDiagramVisible}
 						className="h-8 gap-1 text-xs"
 					>
 						<Download className="size-3.5" />
@@ -671,7 +673,7 @@ export function MermaidPreviewPage() {
 						size="sm"
 						onClick={handleDownloadPng}
 						busy={isRendering}
-						disabled={!svgHtml || !!renderError}
+						disabled={!isDiagramVisible}
 						className="h-8 gap-1 text-xs"
 					>
 						<Download className="size-3.5" />
@@ -937,7 +939,8 @@ export function MermaidPreviewPage() {
 								? 'h-full min-h-0'
 								: 'h-[65dvh] min-h-[clamp(420px,135vw-136px,608px)]',
 							isDarkDiagramTheme ? 'bg-neutral-900' : 'bg-white',
-							svgHtml && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
+							isDiagramVisible &&
+								(isPanning ? 'cursor-grabbing' : 'cursor-grab'),
 						)}
 					>
 						{renderError && (
