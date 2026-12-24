@@ -477,7 +477,12 @@ export function MermaidPreviewPage() {
 				container.querySelectorAll<HTMLElement>(
 					'a[href], button:not([disabled]), input:not([disabled]), [tabindex]',
 				),
-			).filter((el) => el.tabIndex !== -1);
+			).filter(
+				(el) =>
+					el.tabIndex !== -1 &&
+					// 構文エラーの間、見えないまま残した図のリンクにはフォーカスできない
+					getComputedStyle(el).visibility === 'visible',
+			);
 			if (focusable.length === 0) return;
 
 			const first = focusable[0];
@@ -485,7 +490,12 @@ export function MermaidPreviewPage() {
 			const active = document.activeElement;
 
 			if (e.shiftKey) {
-				if (active === first || !container.contains(active)) {
+				if (
+					active === first ||
+					// 全画面を開いた直後
+					active === container ||
+					!container.contains(active)
+				) {
 					e.preventDefault();
 					last.focus();
 				}
@@ -912,7 +922,9 @@ export function MermaidPreviewPage() {
 						onMouseUp={handlePreviewMouseUp}
 						onMouseLeave={handlePreviewMouseUp}
 						className={cn(
-							'relative flex flex-1 items-center justify-center overflow-hidden rounded-md border p-4 select-none',
+							'relative flex flex-1 items-center justify-center rounded-md border p-4 select-none',
+							// hidden の枠の中では、エラーの sticky が画面のスクロールに付いてこない
+							renderError ? 'overflow-clip' : 'overflow-hidden',
 							// 最初のサンプル図（426×574）が、どの画面幅でも枠を伸ばさずに収まる高さ。
 							// 狭い画面では（100vw − 左右の余白126px）× 574/426 ＋ 上下の余白34px になる。
 							// 図と構文エラーなどが入れ替わっても、枠と下の内容が動かないようにする
@@ -924,33 +936,41 @@ export function MermaidPreviewPage() {
 						)}
 					>
 						{renderError && (
-							// 縦に長い図の後でも画面に入るよう、枠の上のほうに出す
-							<div className="absolute inset-x-4 top-0 mx-auto flex h-full max-h-[420px] max-w-md flex-col items-center justify-center gap-2 p-4 text-center">
-								<AlertTriangle className="size-8 text-destructive shrink-0" />
-								<p className="text-xs font-semibold text-destructive">
-									Mermaid構文エラー
-								</p>
-								<p
+							<div className="absolute inset-0 px-4">
+								<div
 									className={cn(
-										'font-mono text-[11px] whitespace-pre-wrap break-all p-2 rounded max-h-40 overflow-auto',
-										isDarkDiagramTheme
-											? 'bg-neutral-800 text-neutral-300'
-											: 'bg-neutral-100 text-neutral-600',
+										'mx-auto flex h-full max-h-[420px] max-w-md flex-col items-center justify-center gap-2 p-4 text-center',
+										// 縦に長い図の後でも、長いコードの下のほうを直しているときも画面に入るよう、
+										// 枠の上のほうに出し、スクロールするとヘッダーのすぐ下に付いてくる
+										!isFullscreen && 'sticky top-16',
 									)}
 								>
-									{renderError}
-								</p>
-								{!settings.autoRepair && (
-									<Button
-										variant="outline"
-										size="sm"
-										className="mt-1 text-xs"
-										onClick={() => updateSettings({ autoRepair: true })}
+									<AlertTriangle className="size-8 text-destructive shrink-0" />
+									<p className="text-xs font-semibold text-destructive">
+										Mermaid構文エラー
+									</p>
+									<p
+										className={cn(
+											'font-mono text-[11px] whitespace-pre-wrap break-all p-2 rounded max-h-40 overflow-auto',
+											isDarkDiagramTheme
+												? 'bg-neutral-800 text-neutral-300'
+												: 'bg-neutral-100 text-neutral-600',
+										)}
 									>
-										<Wand2 className="size-3 mr-1" />
-										自動修復を有効にする
-									</Button>
-								)}
+										{renderError}
+									</p>
+									{!settings.autoRepair && (
+										<Button
+											variant="outline"
+											size="sm"
+											className="mt-1 text-xs"
+											onClick={() => updateSettings({ autoRepair: true })}
+										>
+											<Wand2 className="size-3 mr-1" />
+											自動修復を有効にする
+										</Button>
+									)}
+								</div>
 							</div>
 						)}
 						{svgHtml ? (
