@@ -401,6 +401,31 @@ export function MermaidPreviewPage() {
 		return () => container.removeEventListener('wheel', handleWheel);
 	}, [svgHtml]);
 
+	// 全画面や画面幅の切り替えで図の大きさが変わっても、枠の中央に見えている場所を保つ
+	useEffect(() => {
+		if (!svgHtml || renderError) return;
+		const svg = previewContainerRef.current?.querySelector('svg');
+		const viewBox = svg?.viewBox.baseVal;
+		if (!svg || !viewBox?.width) return;
+
+		let scale = 0;
+		const observer = new ResizeObserver(([{ contentRect }]) => {
+			const next = Math.min(
+				contentRect.width / viewBox.width,
+				contentRect.height / viewBox.height,
+			);
+			// スマホ幅の隠れているタブでは 0 になる
+			if (next === 0) return;
+			if (scale !== 0) {
+				const ratio = next / scale;
+				setPan(({ x, y }) => ({ x: x * ratio, y: y * ratio }));
+			}
+			scale = next;
+		});
+		observer.observe(svg);
+		return () => observer.disconnect();
+	}, [svgHtml, renderError]);
+
 	// 全画面表示のトグル（ブラウザのFullscreen APIはiframe埋め込み等の権限ポリシーに
 	// 依存し利用できない環境があるため使わず、CSSオーバーレイ＋stateで疑似全画面を実現する）
 	const toggleFullscreen = useCallback(() => {
@@ -888,11 +913,12 @@ export function MermaidPreviewPage() {
 						onMouseLeave={handlePreviewMouseUp}
 						className={cn(
 							'relative flex flex-1 items-center justify-center overflow-hidden rounded-md border p-4 select-none',
-							// 608px は最初のサンプル図（574px）が等倍で収まる高さ。
+							// 最初のサンプル図（426×574）が、どの画面幅でも枠を伸ばさずに収まる高さ。
+							// 狭い画面では（100vw − 左右の余白126px）× 574/426 ＋ 上下の余白34px になる。
 							// 図と構文エラーなどが入れ替わっても、枠と下の内容が動かないようにする
 							isFullscreen
 								? 'h-full min-h-0'
-								: 'h-[65dvh] min-h-[420px] md:min-h-[608px]',
+								: 'h-[65dvh] min-h-[clamp(420px,135vw-136px,608px)]',
 							isDarkDiagramTheme ? 'bg-neutral-900' : 'bg-white',
 							svgHtml && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
 						)}
