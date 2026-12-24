@@ -448,6 +448,63 @@ function hasGarbledReplacement(text: string): boolean {
 	return text.search(GARBLED_REPLACEMENT_PATTERN) !== -1;
 }
 
+function isTableEncoding(
+	encoding: MojibakeEncoding,
+): encoding is TableEncoding {
+	return (
+		encoding === 'shift_jis' ||
+		encoding === 'euc-jp' ||
+		encoding === 'windows-1252'
+	);
+}
+
+/**
+ * 候補が、入力にある跡と同じ並びを、文字として読み直せているか。
+ * 候補に跡が残っていれば false。欠けのない候補は true。欠けのある候補は、欠けが跡の箇所にあるかを、
+ * 候補と同じ読み方（shownAs のバイト列を actual として読む）でバイトの並びをたどって調べる。
+ * 跡と同じ並びのバイトから「�」が出なければ、その並びは前後とつながった文字の一部
+ * （EUC-JP の「種申」= BC EF BF BD を Windows-1252 として読んだ「¼ï¿½」など）で、欠けは別の箇所にある。
+ */
+function readsTraceAsText(
+	input: string,
+	candidate: MojibakeCandidate,
+): boolean {
+	if (hasGarbledReplacement(candidate.text)) return false;
+	if (candidate.lostCount === 0) return true;
+	const { actual, shownAs } = candidate;
+	// UTF-8 として読む候補では、跡の並びは「�」そのもの（EF BF BD）に戻るので、文字にはならない。
+	// 入力に「�」があるときは、reinterpret が区切りごとに読み方を選ぶため、バイトの並びをたどらない。
+	if (
+		(actual !== 'shift_jis' && actual !== 'euc-jp') ||
+		!isTableEncoding(shownAs) ||
+		input.includes('\ufffd')
+	) {
+		return false;
+	}
+	const decoder = new TextDecoder(actual);
+	const read = (bytes: number[]) =>
+		decoder.decode(Uint8Array.from(bytes), { stream: true });
+	let position = 0;
+	// 跡の最後のバイトが、次の文字の1バイト目として読みかけのままか（結果は、続きを読むと決まる）。
+	let pending = false;
+	for (const match of input.matchAll(GARBLED_REPLACEMENT_PATTERN)) {
+		const before = read(
+			encodeWith(input.slice(position, match.index), shownAs),
+		);
+		if (pending && before.startsWith('\ufffd')) return false;
+		const bytes = encodeWith(match[0], shownAs);
+		const body = read(bytes.slice(0, -1));
+		const last = read(bytes.slice(-1));
+		if (body.includes('\ufffd') || last.includes('\ufffd')) return false;
+		pending = last === '';
+		position = match.index + match[0].length;
+	}
+	const after = decoder.decode(
+		Uint8Array.from(encodeWith(input.slice(position), shownAs)),
+	);
+	return !(pending && after.startsWith('\ufffd'));
+}
+
 function countScored(text: string): number {
 	let count = 0;
 	for (const char of text) {
@@ -584,17 +641,18 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		(candidate) => candidate.lostCount === 0,
 	);
 	const complete = completeCandidates.length > 0;
-	// 跡と同じ並びが、文字化けの一部のこともある。EUC-JP の「居申」（B5 EF BF BD）を Windows-1252 として読むと
-	// 「µï¿½」になり、「�」の跡と同じ「ï¿½」を含む。欠けのない候補がどれも、その並びを別の文字として
-	// 読み直せていれば（候補に跡が残っていなければ）、跡ではないので知らせない。
-	// 跡がそのまま残る候補（ISO-2022-JP の部分だけを戻した候補など）があるうちは、欠けがなくても知らせる。
-	const traceResolved =
-		complete &&
-		completeCandidates.every(
-			(candidate) => !hasGarbledReplacement(candidate.text),
-		);
-	if (garbledReplacement && !traceResolved) {
-		reasons.push('replacement-garbled');
+	if (garbledReplacement) {
+		// 跡と同じ並びが、文字化けの一部のこともある。EUC-JP の「居申」（B5 EF BF BD）を Windows-1252 として読むと
+		// 「µï¿½」になり、「�」の跡と同じ「ï¿½」を含む。欠けのない候補がどれも、その並びを別の文字として
+		// 読み直せていれば（候補に跡が残っていなければ）、跡ではないので知らせない。
+		// 跡がそのまま残る候補（ISO-2022-JP の部分だけを戻した候補など）があるうちは、欠けがなくても知らせる。
+		// 欠けのある候補しかないときは、どの候補も、その並びを文字として読めていれば知らせない
+		// （欠けは別の箇所にある。末尾の文字を選び損ねた貼り付けなど）。候補がなければ、跡として知らせる。
+		const deciding = complete ? completeCandidates : top;
+		const traceResolved =
+			deciding.length > 0 &&
+			deciding.every((candidate) => readsTraceAsText(input, candidate));
+		if (!traceResolved) reasons.push('replacement-garbled');
 	}
 	if (!complete) {
 		if (rest.includes('�')) reasons.push('has-replacement');
