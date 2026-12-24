@@ -1326,6 +1326,44 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		);
 	});
 
+	test('跡と同じ並びが文字化けの一部で、欠けなく読み直せるときは、跡と判定しない', () => {
+		// EUC-JP の「入居申込」（C6FE B5EF BFBD B9FE）を Windows-1252 として読むと、
+		// 「居」の2バイト目と「申」が EF BF BD と並び、「�」の跡と同じ「ï¿½」になる。
+		const mojibake = readAs(
+			'windows-1252',
+			[0xc6, 0xfe, 0xb5, 0xef, 0xbf, 0xbd, 0xb9, 0xfe],
+		);
+		assert.equal(mojibake, 'Æþµï¿½¹þ');
+		assert.equal(
+			readAs('euc-jp', [0xc6, 0xfe, 0xb5, 0xef, 0xbf, 0xbd, 0xb9, 0xfe]),
+			'入居申込',
+		);
+		const result = analyzeMojibake(mojibake);
+		assert.equal(result.candidates.length, 1);
+		assert.equal(result.candidates[0].text, '入居申込');
+		assert.equal(result.candidates[0].id, 'euc-jp@windows-1252');
+		assert.equal(result.candidates[0].lostCount, 0);
+		// 欠けなく戻せているので、「復元できません」の理由を出さない。
+		assert.deepEqual(result.reasons, []);
+		// 「作る」で作った表示でも同じ（2バイト目が EF の漢字のあとに「申」が続く語）。
+		for (const source of [
+			'入居申込書を提出する',
+			'本件申請',
+			'機器申請の手続き',
+			'通常申込',
+			'雑誌申込',
+			'内緒申告',
+		]) {
+			const item = garbled(source, 'euc-jp@windows-1252');
+			assert.ok(item.text.includes('ï¿½'), source);
+			assert.equal(item.restore, 'full', source);
+			const restored = analyzeMojibake(item.text);
+			assert.equal(restored.candidates[0].text, source);
+			assert.equal(restored.candidates[0].lostCount, 0, source);
+			assert.deepEqual(restored.reasons, [], source);
+		}
+	});
+
 	test('跡ではない並びを、跡と判定しない', () => {
 		// 「ｿｽ」1回だけは、EUC-JP の「申」（BF BD）を Shift_JIS として読んだ表示でもある。
 		assert.equal(readAs('euc-jp', [0xbf, 0xbd]), '申');

@@ -501,6 +501,29 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		}
 	});
 
+	test('「�」の跡と同じ並びを含む表示でも、欠けなく戻せるなら、元に戻せない理由を出さない', async ({
+		page,
+	}) => {
+		// EUC-JP の「居申」（B5EF BFBD）は、Windows-1252 として読むと「�」の跡と同じ「ï¿½」になる。
+		const input = await openGarble(page);
+		await input.fill('入居申込');
+		const card = garbleCard(page, 'euc-jp@windows-1252');
+		await expect(card).toHaveAttribute('data-restore', 'full');
+		await expect(card.getByRole('textbox')).toHaveValue('Æþµï¿½¹þ');
+		await card.getByRole('button', { name: /元に戻してみる/ }).click();
+		const restorePanel = page.getByRole('tabpanel', {
+			name: '文字化けを元に戻す',
+		});
+		await expect(restorePanel.getByLabel('候補1', { exact: true })).toHaveValue(
+			'入居申込',
+		);
+		await expect(
+			restorePanel.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('欠けなし');
+		// 「復元できません」の理由（どの種類も）を出さない。
+		await expect(restorePanel.locator('[data-reason]')).toHaveCount(0);
+	});
+
 	test('一部が欠ける表示は、欠ける箇所の数と理由を示し、元に戻すと同じ数の「�」が残る', async ({
 		page,
 	}) => {
