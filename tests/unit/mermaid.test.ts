@@ -421,6 +421,9 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 			'content:"\\"注\\"\\A 上";background:url(a.png)',
 			'content:"\\"注\\"\\A 上";background:none',
 		],
+		// 保存するときに消える制御文字が途中にあっても、消えた後の形で探す
+		['background:u\u0001rl(https://example.com/a.png)', 'background:none'],
+		['background:\\7\uffff5rl(https://example.com/a.png)', 'background:none'],
 		// U+10023 と U+FFFFFF（範囲外）を、# と読み違えない
 		['background:url(\\10023 a.png)', 'background:none'],
 		['background:url(\\ffffff a.png)', 'background:none'],

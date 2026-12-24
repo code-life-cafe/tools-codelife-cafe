@@ -285,6 +285,8 @@ test('Mermaid: 保存したSVGを開いても、外部のファイルを読み�
 		`<span style='background:url(${url('style')})'>装飾</span>`,
 		`<span style='background:\\75rl(${url('style-escape')})'>装飾</span>`,
 		`<span style='background:image-set(#quot;${url('style-string')}#quot; 1x)'>装飾</span>`,
+		// 保存するときに消える、見えない制御文字をはさんだ書き方
+		`<span style='background:u\u0001rl(${url('style-control')})'>装飾</span>`,
 	];
 	await drawMermaid(
 		page,
