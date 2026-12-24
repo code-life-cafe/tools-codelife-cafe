@@ -21,6 +21,15 @@ test.describe('郵便番号→住所変換', () => {
 		).toBeVisible();
 	});
 
+	test('出典に収録データの年月が表示される（#963）', async ({ page }) => {
+		const response = await page.request.get('/data/zipcode/metadata.json');
+		const { dataVersion } = await response.json();
+		expect(dataVersion).toMatch(/^\d{4}-\d{2}$/);
+		await expect(
+			page.getByText(`出典: 日本郵便 郵便番号データ（${dataVersion}時点）`),
+		).toBeVisible();
+	});
+
 	test('単発検索: ハイフン有無・全角で同じ住所が表示される', async ({
 		page,
 	}) => {

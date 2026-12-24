@@ -1,23 +1,18 @@
 ---
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { getEntry } from 'astro:content';
 import ToolLayout from '../components/tool/ToolLayout.astro';
 import { ZipcodePage } from '../components/zipcode/ZipcodePage';
 
-let dataVersion = '';
-try {
-  const metaUrl = new URL(
-    '../../public/data/zipcode/metadata.json',
-    import.meta.url,
-  );
-  const meta = JSON.parse(await readFile(metaUrl, 'utf8'));
-  dataVersion = typeof meta.dataVersion === 'string' ? meta.dataVersion : '';
-} catch {
-  dataVersion = '';
-}
-const sourceLabel = dataVersion
-  ? `出典: 日本郵便 郵便番号データ（${dataVersion}時点）`
-  : '出典: 日本郵便 郵便番号データ';
+// ビルド後は import.meta.url が dist 側を指すため、プロジェクトルートから読む
+const meta = JSON.parse(
+  await readFile(
+    join(process.cwd(), 'public/data/zipcode/metadata.json'),
+    'utf8',
+  ),
+);
+const sourceLabel = `出典: 日本郵便 郵便番号データ（${meta.dataVersion}時点）`;
 
 const toolEntry = await getEntry('tools', 'zipcode');
 if (!toolEntry) {

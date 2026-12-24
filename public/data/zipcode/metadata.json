@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-06-11T13:12:31.994Z",
-  "dataVersion": "2026-06",
+  "generatedAt": "2026-12-24T10:59:58.525Z",
+  "dataVersion": "2026-12",
   "sourceUrl": "https://www.post.japanpost.jp/service/search/zipcode/download/",
   "sourceLabel": "日本郵便 郵便番号データ",
-  "recordCount": 124145,
+  "recordCount": 124190,
   "chunkCount": 100
 }

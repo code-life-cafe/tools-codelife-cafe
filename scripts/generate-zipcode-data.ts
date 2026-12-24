@@ -5,7 +5,7 @@
 //   実行: node scripts/generate-zipcode-data.ts
 //
 // 入力CSVの準備（リポジトリにはコミットしないキャッシュ）:
-//   1. https://www.post.japanpost.jp/zipcode/dl/utf/zip/utf_ken_all.zip を取得
+//   1. https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip を取得
 //   2. 展開して scripts/.cache/utf_ken_all.csv に配置
 //      - Windows(PowerShell): Expand-Archive utf_ken_all.zip -DestinationPath scripts/.cache
 //      - macOS/Linux:        unzip utf_ken_all.zip -d scripts/.cache
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
 	if (!existsSync(INPUT_CSV)) {
 		console.error(
 			`[generate-zipcode-data] 入力CSVが見つかりません: ${INPUT_CSV}\n` +
-				'  https://www.post.japanpost.jp/zipcode/dl/utf/zip/utf_ken_all.zip を取得・展開して\n' +
+				'  https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip を取得・展開して\n' +
 				'  scripts/.cache/utf_ken_all.csv に配置してください（詳細はスクリプト冒頭のコメント参照）。',
 		);
 		process.exitCode = 1;
