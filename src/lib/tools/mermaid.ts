@@ -457,6 +457,8 @@ function removeExternalReferences(element: Element): void {
  */
 export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
 	const saved = svgElement.cloneNode(true) as SVGSVGElement;
+	// template の中身は、画面に出ず querySelectorAll でも見つからないのに、ファイルには書き出される
+	for (const template of saved.querySelectorAll('template')) template.remove();
 	for (const element of [saved, ...saved.querySelectorAll('*')]) {
 		removeExternalReferences(element);
 	}
