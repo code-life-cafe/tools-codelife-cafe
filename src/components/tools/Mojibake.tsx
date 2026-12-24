@@ -61,6 +61,7 @@ export default function Mojibake() {
 		[deferredGarbleInput],
 	);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const garbleInputRef = useRef<HTMLTextAreaElement>(null);
 	const focusInputAfterSwitch = useRef(false);
 
 	useEffect(() => {
@@ -166,7 +167,11 @@ export default function Mojibake() {
 								type="button"
 								variant="outline"
 								size="sm"
-								onClick={() => setInput('')}
+								onClick={() => {
+									setInput('');
+									// クリアするとボタンが無効になりフォーカスが失われるため、入力欄へ移す。
+									inputRef.current?.focus();
+								}}
 								disabled={!input}
 							>
 								<Trash2 className="mr-1 h-4 w-4" />
@@ -295,7 +300,11 @@ export default function Mojibake() {
 								type="button"
 								variant="outline"
 								size="sm"
-								onClick={() => setGarbleInput('')}
+								onClick={() => {
+									setGarbleInput('');
+									// クリアするとボタンが無効になりフォーカスが失われるため、入力欄へ移す。
+									garbleInputRef.current?.focus();
+								}}
 								disabled={!garbleInput}
 							>
 								<Trash2 className="mr-1 h-4 w-4" />
@@ -304,6 +313,7 @@ export default function Mojibake() {
 						</div>
 					</div>
 					<Textarea
+						ref={garbleInputRef}
 						id={garbleInputId}
 						value={garbleInput}
 						onChange={(e) => setGarbleInput(e.target.value)}
