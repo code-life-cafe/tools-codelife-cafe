@@ -137,6 +137,11 @@ export const MONO_THEME_VARIABLES = {
 	},
 } as const;
 
+// Mermaid 12.4.1 の「ダーク」は、ガントチャートの棒の外に出た進行中のタスク名にも、
+// 棒の中と同じ暗い文字色を使う。棒の外のほかのタスク名と同じ色にする。
+const DARK_THEME_CSS =
+	'.taskTextOutsideLeft[class*="active"], .taskTextOutsideRight[class*="active"] { fill: lightgrey !important; }';
+
 /** Mermaid 11.17.2 の src/preprocess.ts の cleanupText と同じ順序で正規化する。 */
 function normalizeMermaidText(code: string): string {
 	return code
@@ -353,6 +358,7 @@ export async function renderMermaidSvg(
 			look: 'classic',
 			theme,
 			themeVariables,
+			themeCSS: theme === 'dark' ? DARK_THEME_CSS : undefined,
 			...renderLimits,
 			fontFamily:
 				'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',

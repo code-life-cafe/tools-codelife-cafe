@@ -28,6 +28,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { BusyButton } from '@/components/common/BusyButton';
 import CopyButton from '@/components/common/CopyButton';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
@@ -213,6 +214,8 @@ export function MermaidPreviewPage() {
 	});
 
 	const isSiteDark = useSiteDarkMode();
+	// 構文エラーの間は、前の図が隠れて残っている
+	const isDiagramVisible = !!svgHtml && !renderError;
 
 	// URLクエリパラメータから設定共有URLが開かれたかを検知して追跡
 	useEffect(() => {
@@ -253,6 +256,7 @@ export function MermaidPreviewPage() {
 		if (!effectiveCode.trim()) {
 			setSvgHtml('');
 			setRenderError(null);
+			setIsRendering(false);
 			return;
 		}
 
@@ -353,7 +357,7 @@ export function MermaidPreviewPage() {
 	// マウスドラッグによるプレビューの移動（MermaidLiveEditor同様のパン操作）
 	const handlePreviewMouseDown = useCallback(
 		(e: React.MouseEvent<HTMLDivElement>) => {
-			if (!svgHtml || e.button !== 0) return;
+			if (!isDiagramVisible || e.button !== 0) return;
 			e.preventDefault();
 			setIsPanning(true);
 			panStartRef.current = {
@@ -363,7 +367,7 @@ export function MermaidPreviewPage() {
 				panY: pan.y,
 			};
 		},
-		[svgHtml, pan],
+		[isDiagramVisible, pan],
 	);
 
 	const handlePreviewMouseMove = useCallback(
@@ -389,7 +393,7 @@ export function MermaidPreviewPage() {
 		if (!container) return;
 
 		const handleWheel = (e: WheelEvent) => {
-			if (!svgHtml) return;
+			if (!isDiagramVisible) return;
 			e.preventDefault();
 			const factor =
 				e.deltaY < 0 ? 1 + WHEEL_ZOOM_FACTOR : 1 - WHEEL_ZOOM_FACTOR;
@@ -399,7 +403,7 @@ export function MermaidPreviewPage() {
 
 		container.addEventListener('wheel', handleWheel, { passive: false });
 		return () => container.removeEventListener('wheel', handleWheel);
-	}, [svgHtml]);
+	}, [isDiagramVisible]);
 
 	// 全画面や画面幅の切り替えで図の大きさが変わっても、枠の中央に見えている場所を保つ
 	useEffect(() => {
@@ -632,7 +636,8 @@ export function MermaidPreviewPage() {
 					</div>
 				</div>
 
-				{/* 共有・エクスポートボタン群 */}
+				{/* 共有・エクスポートボタン群
+				    描き直しが終わるまで、プレビューは変更前の図のまま。その間は保存させない */}
 				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
 					<Button
 						variant="outline"
@@ -652,26 +657,28 @@ export function MermaidPreviewPage() {
 							</>
 						)}
 					</Button>
-					<Button
+					<BusyButton
 						variant="outline"
 						size="sm"
 						onClick={handleDownloadSvg}
-						disabled={!svgHtml || !!renderError}
+						busy={isRendering}
+						disabled={!isDiagramVisible}
 						className="h-8 gap-1 text-xs"
 					>
 						<Download className="size-3.5" />
 						SVG保存
-					</Button>
-					<Button
+					</BusyButton>
+					<BusyButton
 						variant="outline"
 						size="sm"
 						onClick={handleDownloadPng}
-						disabled={!svgHtml || !!renderError}
+						busy={isRendering}
+						disabled={!isDiagramVisible}
 						className="h-8 gap-1 text-xs"
 					>
 						<Download className="size-3.5" />
 						PNG保存
-					</Button>
+					</BusyButton>
 					<Button
 						variant="outline"
 						size="sm"
@@ -932,7 +939,8 @@ export function MermaidPreviewPage() {
 								? 'h-full min-h-0'
 								: 'h-[65dvh] min-h-[clamp(420px,135vw-136px,608px)]',
 							isDarkDiagramTheme ? 'bg-neutral-900' : 'bg-white',
-							svgHtml && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
+							isDiagramVisible &&
+								(isPanning ? 'cursor-grabbing' : 'cursor-grab'),
 						)}
 					>
 						{renderError && (
