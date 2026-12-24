@@ -287,6 +287,9 @@ test.describe('CSV文字化け修復ツール', () => {
 	test('ドロップゾーンに入れ子の操作部品がなく、キーボード・クリック・ドロップで選べる（#747）', async ({
 		page,
 	}) => {
+		// 押す直前に waitForEvent すると待ち受けの有効化が間に合わないことがあるため、先に登録する（#966）
+		let opened = 0;
+		page.on('filechooser', () => opened++);
 		const zone = page.getByTestId('csv-drop-zone');
 		const selectButton = page.getByRole('button', {
 			name: 'ファイルを選択',
@@ -297,16 +300,14 @@ test.describe('CSV文字化け修復ツール', () => {
 		await expect(zone).not.toHaveAttribute('tabindex');
 		await expect(page.locator('[role="button"] button')).toHaveCount(0);
 
-		for (const key of ['Enter', ' ']) {
+		for (const [index, key] of ['Enter', ' '].entries()) {
 			await selectButton.focus();
-			const chooser = page.waitForEvent('filechooser');
 			await page.keyboard.press(key);
-			await chooser;
+			await expect.poll(() => opened).toBe(index + 1);
 		}
 
-		const clickChooser = page.waitForEvent('filechooser');
 		await zone.click({ position: { x: 10, y: 10 } });
-		await clickChooser;
+		await expect.poll(() => opened).toBe(3);
 
 		const dataTransfer = await page.evaluateHandle(() => {
 			const dt = new DataTransfer();

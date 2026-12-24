@@ -46,6 +46,33 @@ test.describe('ヘッダー部品の遅延読み込み', () => {
 		await expect(searchInput).toBeVisible();
 	});
 
+	test('検索モーダルが表示された瞬間の Ctrl+K でも閉じる（#966）', async ({
+		page,
+		isMobile,
+	}) => {
+		test.skip(isMobile, 'キーボードショートカットはPCのみ');
+		await page.goto('/about/');
+		// 検索欄がDOMに入った直後（次の描画より前）に、2回目の Ctrl+K を送る。
+		// 表示からキーの待ち受けまでに間があると、この入力が無視されて開いたままになる
+		await page.evaluate(() => {
+			new MutationObserver((_records, observer) => {
+				if (!document.querySelector('[role="dialog"] input')) return;
+				observer.disconnect();
+				document.body.dataset.secondPress = 'sent';
+				window.dispatchEvent(
+					new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }),
+				);
+			}).observe(document.body, { childList: true, subtree: true });
+		});
+
+		await page.keyboard.press('Control+k');
+		const body = page.locator('body');
+		await expect(body).toHaveAttribute('data-second-press', 'sent');
+		await expect(page.getByPlaceholder(/ツールを検索/)).toBeHidden();
+		// 開いた直後に閉じても、背景スクロールのロックは残らない
+		await expect(body).not.toHaveCSS('overflow', 'hidden');
+	});
+
 	test('検索ボタンにポインターが乗った時点で先読みする', async ({
 		page,
 		isMobile,
