@@ -238,3 +238,35 @@ test('データ未読込のXLSXエラーでは旧データの案内を表示し�
 	await expect(page.getByRole('alert')).toContainText('ファイルが破損');
 	await expect(page.getByRole('alert')).not.toContainText('表示中のデータ');
 });
+
+test('スマホ幅でも、グラフの見出しが1行で、保存ボタンが画面に収まる（#972）', async ({
+	page,
+	createToolPage,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await createToolPage('csv-editor').goto();
+	await page.getByRole('textbox').first().fill('カテゴリ,値\n売上,3\nその他,5');
+	await page.getByRole('button', { name: 'パースして編集へ' }).click();
+	await page.getByRole('tab', { name: /グラフ/ }).click();
+
+	const heading = page.getByText('グラフプレビュー', { exact: true });
+	await expect(heading).toBeVisible();
+	const lines = await heading.evaluate((el) => {
+		const range = document.createRange();
+		range.selectNodeContents(el);
+		return new Set(
+			Array.from(range.getClientRects(), (rect) => Math.round(rect.top)),
+		).size;
+	});
+	expect(lines).toBe(1);
+
+	for (const name of ['SVG ダウンロード', 'PNG ダウンロード']) {
+		const box = await page.getByRole('button', { name }).boundingBox();
+		if (!box) throw new Error(`${name} が表示されていません`);
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(390);
+	}
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth),
+	).toBeLessThanOrEqual(390);
+});
