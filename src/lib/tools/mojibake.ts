@@ -443,6 +443,11 @@ const MAX_RANK_GAP = 1.5;
 const GARBLED_REPLACEMENT_PATTERN =
 	/鐃緒申|鐃[\ufffd・]|ï¿½|(?:[\ufffd・]?ｿｽ){2,}/g;
 
+/** 「�」が別の文字コードで読まれた跡と同じ並びを含むか。 */
+function hasGarbledReplacement(text: string): boolean {
+	return text.search(GARBLED_REPLACEMENT_PATTERN) !== -1;
+}
+
 function countScored(text: string): number {
 	let count = 0;
 	for (const char of text) {
@@ -570,9 +575,22 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		.map((item) => item.candidate);
 
 	const reasons: MojibakeReason[] = [];
-	const complete = top.some((candidate) => candidate.lostCount === 0);
-	// 跡の部分は、欠けのない候補があっても元に戻らないので、常に知らせる。
-	if (garbledReplacement) reasons.push('replacement-garbled');
+	const completeCandidates = top.filter(
+		(candidate) => candidate.lostCount === 0,
+	);
+	const complete = completeCandidates.length > 0;
+	// 跡と同じ並びが、文字化けの一部のこともある。EUC-JP の「居申」（B5 EF BF BD）を Windows-1252 として読むと
+	// 「µï¿½」になり、「�」の跡と同じ「ï¿½」を含む。欠けのない候補がどれも、その並びを別の文字として
+	// 読み直せていれば（候補に跡が残っていなければ）、跡ではないので知らせない。
+	// 跡がそのまま残る候補（ISO-2022-JP の部分だけを戻した候補など）があるうちは、欠けがなくても知らせる。
+	const traceResolved =
+		complete &&
+		completeCandidates.every(
+			(candidate) => !hasGarbledReplacement(candidate.text),
+		);
+	if (garbledReplacement && !traceResolved) {
+		reasons.push('replacement-garbled');
+	}
 	if (!complete) {
 		if (rest.includes('�')) reasons.push('has-replacement');
 		if (/\?{3,}/.test(input)) reasons.push('has-question-marks');

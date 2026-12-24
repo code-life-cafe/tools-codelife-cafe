@@ -1364,6 +1364,42 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		}
 	});
 
+	test('跡がそのまま残る候補があるうちは、欠けのない候補があっても跡として知らせる', () => {
+		// ISO-2022-JP の部分だけを戻した候補には、跡がそのまま残る。
+		const kept = analyzeMojibake('件名: $B$3$s$K$A$O(B 鐃緒申様');
+		assert.deepEqual(
+			kept.candidates.map((item) => [item.id, item.text, item.lostCount]),
+			[['iso-2022-jp@utf-8', `件名: ${HELLO} 鐃緒申様`, 0]],
+		);
+		assert.deepEqual(kept.reasons, ['replacement-garbled']);
+		// 跡を別の文字として読んだ候補がほかにあっても、跡が残る候補があれば知らせる。
+		const mixed = analyzeMojibake('$B$3$s$K$A$O(B、ｿｽｿｽ');
+		assert.equal(mixed.candidates[0].text, `${HELLO}、ｿｽｿｽ`);
+		assert.equal(mixed.candidates[0].lostCount, 0);
+		assert.ok(
+			mixed.candidates.some(
+				(item) => item.lostCount === 0 && !item.text.includes('ｿｽｿｽ'),
+			),
+		);
+		assert.deepEqual(mixed.reasons, ['replacement-garbled']);
+	});
+
+	test('「作る」で「元に戻せます」とした表示を復元に渡すと、跡の理由が出ない', () => {
+		// 元の文章に「�」も跡もなければ、作った表示に跡があるはずがない。
+		let checked = 0;
+		for (const source of GARBLE_CORPUS) {
+			for (const item of garbleText(source).results) {
+				if (item.restore !== 'full') continue;
+				checked++;
+				assert.ok(
+					!analyzeMojibake(item.text).reasons.includes('replacement-garbled'),
+					`${source} / ${item.id}`,
+				);
+			}
+		}
+		assert.ok(checked >= 40, `${checked}`);
+	});
+
 	test('跡ではない並びを、跡と判定しない', () => {
 		// 「ｿｽ」1回だけは、EUC-JP の「申」（BF BD）を Shift_JIS として読んだ表示でもある。
 		assert.equal(readAs('euc-jp', [0xbf, 0xbd]), '申');
