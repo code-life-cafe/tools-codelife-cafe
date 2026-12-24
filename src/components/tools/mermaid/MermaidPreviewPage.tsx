@@ -705,7 +705,7 @@ export function MermaidPreviewPage() {
 			{/* 自動修復の通知バナー */}
 			{settings.autoRepair && repairResult.isModified && (
 				<div className="rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-					<div className="flex items-center justify-between">
+					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div className="flex items-center gap-2">
 							<Sparkles className="size-4 text-amber-600 shrink-0" />
 							<span className="font-semibold">
@@ -713,7 +713,7 @@ export function MermaidPreviewPage() {
 								{repairResult.changes.length}件）
 							</span>
 						</div>
-						<div className="flex items-center gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<Button
 								variant="ghost"
 								size="sm"
