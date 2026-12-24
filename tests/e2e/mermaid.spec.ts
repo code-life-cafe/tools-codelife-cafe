@@ -628,4 +628,64 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(firstStep).toBeVisible();
 		await expect(error).toBeHidden();
 	});
+
+	test('長いコードの末尾が書きかけで構文エラーになっても、エラーの全体が画面に見える（#982）', async ({
+		page,
+		createToolPage,
+		isMobile,
+	}) => {
+		test.skip(
+			isMobile,
+			'スマホ幅はタブを押すために上へ戻るので、枠の上端のエラーが見える',
+		);
+		await createToolPage('mermaid').goto();
+		const lines = Array.from({ length: 60 }, (_, i) => `N${i} --> N${i + 1}`);
+		await drawDiagram(page, ['flowchart TD', ...lines].join('\n'), 'N60');
+
+		const textarea = page.locator('textarea');
+		await textarea.press('ControlOrMeta+End');
+		await textarea.pressSequentially('\nX[');
+
+		const heading = previewFrame(page).getByText('Mermaid構文エラー');
+		await expect(heading).toBeVisible();
+		const header = await page.getByRole('banner').boundingBox();
+		if (!header) throw new Error('ヘッダーがありません');
+		for (const part of [heading, heading.locator('+ p')]) {
+			await expect(part).toBeInViewport({ ratio: 1 });
+			// 画面の上端に重なっているヘッダーにも隠れない
+			expect((await part.boundingBox())?.y).toBeGreaterThan(header.height);
+		}
+	});
+
+	test('構文エラーのまま全画面にしても、Tab の移動が全画面の中で一周する（#982）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		// エラーの間、リンクの入った図は見えないまま残る
+		const code =
+			'flowchart LR\nA["<a href=\'https://example.com\'>詳細</a>"] --> B[完了]';
+		const svg = await drawDiagram(page, code, '完了');
+		await expect(svg.locator('a')).toBeVisible();
+		await enterCode(page, `${code}\nX[`);
+		await expect(
+			previewFrame(page).getByText('Mermaid構文エラー'),
+		).toBeVisible();
+
+		await page.getByRole('button', { name: 'プレビューを全画面表示' }).click();
+		const dialog = page.getByRole('dialog', {
+			name: 'Mermaidダイアグラムの全画面プレビュー',
+		});
+		await expect(dialog).toBeFocused();
+		const first = dialog.getByRole('button', { name: '縮小' });
+		const last = dialog.getByRole('button', { name: '全画面を終了' });
+		for (const [key, focused] of [
+			['Shift+Tab', last],
+			['Tab', first],
+			['Shift+Tab', last],
+		] as const) {
+			await page.keyboard.press(key);
+			await expect(focused).toBeFocused();
+		}
+	});
 });
