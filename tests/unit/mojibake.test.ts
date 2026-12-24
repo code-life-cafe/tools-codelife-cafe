@@ -939,6 +939,60 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.ok(withHidden >= 10, `見えない文字を含む結果 ${withHidden}`);
 	});
 
+	test('ゼロ幅の文字・文字の方向を変える文字・制御文字も、見えない文字として数える（#1002）', () => {
+		// 「窶ｮ」の Shift_JIS（E2 80 AE）は、UTF-8 では U+202E（文字の方向を右から左に変える文字）になる。
+		const rlo = garbled('窶ｮ', 'shift_jis@utf-8');
+		assert.equal(rlo.text, '\u202e');
+		assert.equal(rlo.hiddenCount, 1);
+		// 「窶機」（E2 80 8B 40）は、U+200B（ゼロ幅スペース）と「@」になる。
+		const zeroWidth = garbled('窶機', 'shift_jis@utf-8');
+		assert.equal(zeroWidth.text, '\u200b@');
+		assert.equal(zeroWidth.hiddenCount, 1);
+		// 「竅｡」（E2 81 A1）は U+2061、「竅ｦ」（E2 81 A6）は U+2066。どちらも既定では表示されない文字。
+		assert.equal(garbled('竅｡', 'shift_jis@utf-8').text, '\u2061');
+		assert.equal(garbled('竅｡', 'shift_jis@utf-8').hiddenCount, 1);
+		const isolate = garbled('竅ｦ文', 'shift_jis@utf-8');
+		assert.equal(isolate.text, '\u2066\ufffd\ufffd');
+		assert.equal(isolate.hiddenCount, 1);
+		// 見えない文字だけの表示にも、注意書きが出る。
+		for (const item of [rlo, zeroWidth, isolate]) {
+			assert.ok(
+				garbleNotes(item).some(
+					(note) =>
+						note.includes('目に見えない文字') && note.includes('1個含まれて'),
+				),
+				`${item.id}: ${garbleNotes(item).join(' / ')}`,
+			);
+		}
+
+		// 入力にある制御文字（ESC・BEL など）は、どの組み合わせでもそのまま表示に残る。
+		const escaped = garbleText('\u001b日本語').results;
+		assert.equal(escaped.length, 7);
+		for (const item of escaped) {
+			assert.ok(item.text.startsWith('\u001b'), item.id);
+			assert.ok(item.hiddenCount >= 1, `${item.id}: ${item.hiddenCount}`);
+		}
+		// 「日本語」の UTF-8 を Shift_JIS・Windows-1252 として読んだ表示は、ほかに見えない文字がない。
+		assert.equal(garbled('\u001b日本語', 'utf-8@shift_jis').hiddenCount, 1);
+		assert.equal(garbled('\u001b日本語', 'utf-8@windows-1252').hiddenCount, 1);
+		assert.equal(garbled('\u0007あ\u000b', 'utf-8@shift_jis').hiddenCount, 2);
+
+		// 改行・復帰・タブは、見える形で表示されるので数えない。
+		const lines = '日本語\tです\r\n改行';
+		assert.equal(garbled(lines, 'utf-8@shift_jis').hiddenCount, 0);
+		assert.equal(garbled(lines, 'euc-jp@windows-1252').hiddenCount, 0);
+		// 制御文字 U+0081 が2つ（「で」「す」の2バイト目）。タブと改行は足されない。
+		assert.equal(garbled(lines, 'utf-8@windows-1252').hiddenCount, 2);
+
+		// 私用領域は、BMP の外（第15面）の文字も1文字として数える。
+		// 「鶲」（EUC-JP で F3 B0）と全角の空白（A1 A1）は、UTF-8 として読むと U+F0861 の1文字になる。
+		const kanji = readAs('euc-jp', [0xf3, 0xb0]);
+		assert.equal(kanji, '鶲');
+		const plane15 = garbled(`${kanji}\u3000`, 'euc-jp@utf-8');
+		assert.equal(plane15.text, '\u{f0861}');
+		assert.equal(plane15.hiddenCount, 1);
+	});
+
 	test('空・英数字だけ・長すぎる入力は、理由を返して結果を出さない', () => {
 		for (const input of ['', ' ', '\n\t 　', '\ufeff']) {
 			assert.deepEqual(
@@ -1089,6 +1143,35 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		const input = 'こんにちは、世界';
 		assert.deepEqual(garbleText(input), garbleText(input));
 		assert.equal(input, 'こんにちは、世界');
+	});
+
+	test('「?」に置き換えた文字があり、残りも別の文字の並びになる結果は「元に戻せません」（#1002）', () => {
+		// 絵文字は EUC-JP にないので「?」になる。残りを Shift_JIS として読んだ表示を復元に渡すと、
+		// 同じ組み合わせの候補は出るが、「?」のほかも元の文章と違う文字の並びになる。
+		const source = '文字化けのテストです。😀';
+		const item = garbled(source, 'euc-jp@shift_jis');
+		assert.equal(item.unsupportedCount, 1);
+		const same = analyzeMojibake(item.text).candidates.find(
+			(candidate) => candidate.id === 'euc-jp@shift_jis',
+		);
+		assert.ok(same, '同じ組み合わせの候補が出る');
+		// 保存したとおりに読めた場合の文章（絵文字だけが「?」）とは、欠けを除いても一致しない。
+		assert.ok(same.text.startsWith('文'), same.text);
+		assert.ok(!same.text.startsWith('文字化け'), same.text);
+		assert.ok(same.text.endsWith('?'), same.text);
+		assert.equal(item.restore, 'none');
+		assert.equal(garbleRestoreLabel(item), '元に戻せません');
+		assert.ok(
+			garbleNotes(item).some((note) => note.includes('特定できません')),
+			garbleNotes(item).join(' / '),
+		);
+		// 「?」になった文字だけが違う結果は「一部が欠けます」のまま。
+		for (const text of ['こんにちは😀', 'テスト😀です']) {
+			const replaced = garbled(text, 'euc-jp@shift_jis');
+			assert.equal(replaced.unsupportedCount, 1, text);
+			assert.equal(replaced.restore, 'partial', text);
+			assert.equal(replaced.lostCount, 0, text);
+		}
 	});
 
 	test('garbleRestoreLabel: 判定を短い文言にする', () => {
@@ -1573,5 +1656,191 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		// 既存の復元は変わらない。
 		assert.equal(top('縺薙ｓ縺ｫ縺｡縺ｯ').text, HELLO);
 		assert.deepEqual(analyzeMojibake('縺薙ｓ縺ｫ縺｡縺ｯ').reasons, []);
+	});
+
+	test('文字化けしていない文に跡がまじり、候補が出ない入力は、跡として知らせる', () => {
+		// 跡のほかに日本語の文があり、どの読み直しも候補にならない入力（PR #974 の独立レビュー F7）。
+		// 「判定に使う候補が1件もない」ときに跡として知らせる分岐を通る。
+		for (const input of [
+			'こんにちは鐃緒申',
+			'本日は晴天なり。鐃緒申鐃緒申',
+			'お問い合わせは鐃緒申まで',
+			'テストï¿½です',
+			'日本語の文ｿｽｿｽ',
+			'東京都鐃緒申区',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], input);
+			// 「文字化けのパターンが見つからない」ではなく、跡の説明だけを返す。
+			assert.deepEqual(result.reasons, ['replacement-garbled'], input);
+		}
+	});
+
+	test('跡のほかに「�」もある入力は、跡の理由と has-replacement の両方を返す', () => {
+		// 跡のほかが英数字・空白と「�」だけの入力（PR #974 の独立レビュー F6）。
+		for (const input of [
+			'ï¿½ \ufffd',
+			'鐃緒申\ufffd',
+			'ｿｽｿｽ \ufffd',
+			'ID: 鐃緒申 \ufffd (1)',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled', 'has-replacement'],
+				JSON.stringify(input),
+			);
+		}
+		// 跡のほかに日本語の文があり、候補が出ない入力でも同じ。
+		for (const input of ['こんにちは鐃緒申\ufffd', 'テスト\ufffdです鐃緒申']) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled', 'has-replacement'],
+				JSON.stringify(input),
+			);
+		}
+		// 欠けのある候補が出る入力でも、両方の理由が残る。
+		const mojibake = `${garbled(HELLO, 'utf-8@windows-1252').text} \ufffd ï¿½`;
+		const result = analyzeMojibake(mojibake);
+		assert.equal(result.candidates[0].id, 'utf-8@windows-1252');
+		assert.ok(result.candidates[0].lostCount >= 1);
+		for (const reason of ['replacement-garbled', 'has-replacement'] as const) {
+			assert.ok(result.reasons.includes(reason), result.reasons.join(','));
+		}
+	});
+
+	test('「�」を Shift_JIS として読んだ「�ｽ」「・ｽ」が続くだけの入力は、候補を出さず跡として知らせる（#1002）', () => {
+		// 「�」（EF BF BD）を Shift_JIS として読むと、EF BF がまとめて「�」になり、BD が半角の「ｽ」になる。
+		assert.equal(
+			readAs('shift_jis', [0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd]),
+			'\ufffdｽ\ufffdｽ',
+		);
+		for (const input of [
+			'\ufffdｽ\ufffdｽ',
+			'\ufffdｽ\ufffdｽ\ufffdｽ\ufffdｽ\ufffdｽ',
+			// Windows は、読めない2バイトを「・」に置き換えて表示する。
+			'・ｽ・ｽ',
+			'\ufffdｽ・ｽ',
+			// 前後に英数字や空白があっても同じ。
+			'ID: \ufffdｽ\ufffdｽ (1)',
+			'abc・ｽ・ｽ・ｽdef',
+			// ほかの形の跡とまじっていても同じ。
+			'鐃緒申\ufffdｽ\ufffdｽ',
+			'ï¿½ \ufffdｽ\ufffdｽ',
+			'ｿｽｿｽ\ufffdｽ\ufffdｽ',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled'],
+				JSON.stringify(input),
+			);
+		}
+		// 並びのほかにも「�」があれば、その説明も返す。
+		for (const input of [
+			'\ufffd \ufffdｽ\ufffdｽ',
+			'\ufffdｽ\ufffdｽ \ufffd\ufffd',
+			'・ｽ・ｽ\ufffd',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled', 'has-replacement'],
+				JSON.stringify(input),
+			);
+		}
+		// 跡のほかが英数字と JIS の並びだけなら、JIS の部分を戻した候補だけを出して、跡として知らせる。
+		for (const [input, restored] of [
+			['$B$3$s$K$A$O(B \ufffdｽ\ufffdｽ', `${HELLO} \ufffdｽ\ufffdｽ`],
+			['$B$3$s$K$A$O(B ・ｽ・ｽ', `${HELLO} ・ｽ・ｽ`],
+		] as const) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text]),
+				[['iso-2022-jp@utf-8', restored]],
+				JSON.stringify(input),
+			);
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled'],
+				JSON.stringify(input),
+			);
+		}
+	});
+
+	test('「�ｽ」が1回だけの入力や、ほかに読み直せる文字がある入力では、「�ｽ」の並びを跡とみなさない（#1002）', () => {
+		// 1回だけの「�ｽ」は、Shift_JIS の「漆」（8E BD）の前の文字が読めなかった表示（EUC-JP として開いたもの）でもある。
+		// 「黒漆」（8D 95 8E BD）の 8D・95 は EUC-JP として読めない。ブラウザは「�」に、Node（ICU）は制御文字にする。
+		assert.equal(readAs('shift_jis', [0x8d, 0x95, 0x8e, 0xbd]), '黒漆');
+		assert.equal(
+			readAs('euc-jp', [0x8d, 0x95, 0x8e, 0xbd]).replace(
+				/[\u0080-\u009f]/g,
+				'\ufffd',
+			),
+			'\ufffd\ufffdｽ',
+		);
+		for (const input of ['\ufffdｽ', '\ufffd\ufffdｽ', 'ｿｽ\ufffdｽ\ufffdｽ']) {
+			const result = analyzeMojibake(input);
+			assert.ok(
+				!result.reasons.includes('replacement-garbled'),
+				`${JSON.stringify(input)}: ${result.reasons.join(',')}`,
+			);
+			assert.ok(
+				result.candidates.some((item) => item.text.includes('漆')),
+				JSON.stringify(input),
+			);
+		}
+		// 「・ｽ」が1回だけの入力も、跡とみなさない。
+		assert.deepEqual(analyzeMojibake('A・ｽB').reasons, ['no-pattern']);
+
+		// 全角の「］」や半角の「ｽ」（EF BC BD・EF BD BD）を Shift_JIS として読んだ表示も「�ｽ」になる。
+		assert.equal(readAs('shift_jis', utf8('］ｽ')), '\ufffdｽ\ufffdｽ');
+		// ふつうの文字化けにまじっていれば、読める部分を戻して、変更前と同じ理由を返す。
+		const mojibake = readAs('shift_jis', utf8(`${HELLO}］］`));
+		assert.equal(mojibake, '縺薙ｓ縺ｫ縺｡縺ｯ\ufffdｽ\ufffdｽ');
+		const restored = analyzeMojibake(mojibake);
+		assert.deepEqual(
+			restored.candidates.map((item) => [item.id, item.text, item.lostCount]),
+			[['utf-8@shift_jis', `${HELLO}\ufffd`, 1]],
+		);
+		assert.deepEqual(restored.reasons, ['has-replacement']);
+		// 文字化けしていない文の横にあるときも、変更前と同じ（「�」の説明だけ）。
+		const plain = analyzeMojibake(`${HELLO}\ufffdｽ\ufffdｽ`);
+		assert.deepEqual(plain.candidates, []);
+		assert.deepEqual(plain.reasons, ['has-replacement']);
+	});
+
+	test('跡と「???」がまじる入力は、跡の理由と has-question-marks の両方を返す（#1002）', () => {
+		for (const [input, reasons] of [
+			['??? ï¿½', ['replacement-garbled', 'has-question-marks']],
+			['??? 鐃緒申', ['replacement-garbled', 'has-question-marks']],
+			['ｿｽｿｽ???', ['replacement-garbled', 'has-question-marks']],
+			['???? \ufffdｽ\ufffdｽ', ['replacement-garbled', 'has-question-marks']],
+			[
+				'??? \ufffd\ufffd\ufffd ï¿½',
+				['replacement-garbled', 'has-replacement', 'has-question-marks'],
+			],
+			// 「?」が2つまでなら、置き換えられた文字の跡とはみなさない。
+			['?? ï¿½', ['replacement-garbled']],
+		] as const) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(result.reasons, reasons, JSON.stringify(input));
+		}
+		// 跡のない入力の理由は変わらない。
+		assert.deepEqual(analyzeMojibake('???').reasons, ['has-question-marks']);
+		assert.deepEqual(analyzeMojibake('??? \ufffd').reasons, [
+			'has-replacement',
+			'has-question-marks',
+		]);
+		// 欠けのない候補が出る入力では、これまでどおり「???」の説明を出さない。
+		const jis = analyzeMojibake('$B$3$s$K$A$O(B ï¿½ ???');
+		assert.equal(jis.candidates.length, 1);
+		assert.deepEqual(jis.reasons, ['replacement-garbled']);
 	});
 });

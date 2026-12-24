@@ -38,6 +38,15 @@ const WEBMCP_TOOLS = [generateWebMcpDescriptor(mojibakeMcpTool)];
 const SAMPLE_TEXT = '縺薙ｓ縺ｫ縺｡縺ｯ縲∽ｸ也阜';
 /** 「文字化けを作る」のサンプル。 */
 const GARBLE_SAMPLE_TEXT = 'こんにちは、世界';
+/** 件数の文が同じまま、作った結果だけが変わったときに、読み上げに出す知らせ。 */
+const GARBLE_UPDATE_NOTICE = '文字化けした文章を更新しました。';
+/** 知らせを出すまでに、入力が止まるのを待つ時間。打つたびに読み上げないため。 */
+const GARBLE_UPDATE_NOTICE_DELAY_MS = 1000;
+/**
+ * 出した知らせを消すまでの時間。残したままだと、あとからこの場所を読んだときや、
+ * 別のタブから戻ったとき（パネルは隠れるだけで残る）に、いつのものか分からない知らせが読まれる。
+ */
+const GARBLE_UPDATE_NOTICE_CLEAR_MS = 7000;
 
 type Mode = 'restore' | 'garble';
 
@@ -125,6 +134,38 @@ export default function Mojibake() {
 	} else if (garbled.reason === 'ascii-only') {
 		garbleSummary = '文字化けは作れませんでした。';
 	}
+
+	// 作った結果の内容。件数の文（上の garbleSummary）は aria-live で読み上げられるが、件数が同じだと文が変わらない。
+	// 文が同じまま内容だけが変わったときは、読み上げ専用の短い知らせを出す。
+	const garbleSignature = useMemo(() => JSON.stringify(garbled), [garbled]);
+	const [garbleUpdateNotice, setGarbleUpdateNotice] = useState('');
+	const announcedGarble = useRef({
+		signature: garbleSignature,
+		summary: garbleSummary,
+	});
+	useEffect(() => {
+		const previous = announcedGarble.current;
+		if (previous.signature === garbleSignature) return;
+		announcedGarble.current = {
+			signature: garbleSignature,
+			summary: garbleSummary,
+		};
+		// 続けて同じ知らせを出すときも読み上げられるように、いったん空にする。
+		setGarbleUpdateNotice('');
+		// 件数の文が変わったときは、そちらが読み上げられるので、重ねて知らせない。
+		if (previous.summary !== garbleSummary) return;
+		const timer = window.setTimeout(() => {
+			setGarbleUpdateNotice(GARBLE_UPDATE_NOTICE);
+		}, GARBLE_UPDATE_NOTICE_DELAY_MS);
+		return () => window.clearTimeout(timer);
+	}, [garbleSignature, garbleSummary]);
+	useEffect(() => {
+		if (garbleUpdateNotice === '') return;
+		const timer = window.setTimeout(() => {
+			setGarbleUpdateNotice('');
+		}, GARBLE_UPDATE_NOTICE_CLEAR_MS);
+		return () => window.clearTimeout(timer);
+	}, [garbleUpdateNotice]);
 
 	return (
 		<div className="space-y-6">
@@ -345,9 +386,13 @@ export default function Mojibake() {
 					<h2 id={`${id}-garble-result`} className="text-base font-semibold">
 						文字化けした文章
 					</h2>
-					<p aria-live="polite" className="text-sm text-muted-foreground">
-						{garbleSummary}
-					</p>
+					<div>
+						<p aria-live="polite" className="text-sm text-muted-foreground">
+							{garbleSummary}
+						</p>
+						{/* 件数の文が同じまま結果が変わったときの知らせ。画面には表示しない。 */}
+						<output className="sr-only">{garbleUpdateNotice}</output>
+					</div>
 
 					{garbled.results.length > 0 && (
 						<ol className="space-y-4">

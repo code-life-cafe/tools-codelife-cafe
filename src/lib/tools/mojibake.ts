@@ -443,6 +443,16 @@ const MAX_RANK_GAP = 1.5;
 const GARBLED_REPLACEMENT_PATTERN =
 	/鐃緒申|鐃[\ufffd・]|ï¿½|(?:[\ufffd・]?ｿｽ){2,}/g;
 
+/**
+ * 「�」（EF BF BD）を Shift_JIS として読んだ表示のうち、EF BF がまとめて1つの記号になる読み方の並び。
+ * ブラウザ（WHATWG Encoding）は EF BF を「�」に、Windows は「・」に置き換え、BD は半角の「ｽ」になる。
+ * 同じ並びは、全角の「］」や半角の「ｽ」（UTF-8 で EF BC BD・EF BD BD）を Shift_JIS として読んだ表示でもあり、
+ * 1回だけなら、Shift_JIS の「漆」（8E BD）の前の文字が読めなかった表示（EUC-JP として開いたもの）でもある。
+ * そのため GARBLED_REPLACEMENT_PATTERN には入れず、2回以上続き、しかも入力のほかの部分に
+ * 読み直せる文字がないときだけ、跡として扱う（analyzeMojibake の traceOnly）。
+ */
+const SJIS_READ_REPLACEMENT_PATTERN = /(?:[\ufffd・]ｽ){2,}/g;
+
 /** 「�」が別の文字コードで読まれた跡と同じ並びを含むか。 */
 function hasGarbledReplacement(text: string): boolean {
 	return text.search(GARBLED_REPLACEMENT_PATTERN) !== -1;
@@ -539,10 +549,16 @@ export function analyzeMojibake(input: string): MojibakeResult {
 	// 「�」が別の文字コードで読まれた跡を除いた残り。跡があれば、その部分は元に戻らない。
 	const rest = input.replace(GARBLED_REPLACEMENT_PATTERN, '');
 	const garbledReplacement = rest.length !== input.length;
+	// 「�ｽ�ｽ」「・ｽ・ｽ」の並びも除いた残り。
+	const restWithoutRuns = rest.replace(SJIS_READ_REPLACEMENT_PATTERN, '');
 	// 跡のほかが ASCII だけなら、文字コードの読み直しは跡を別の文字にするだけ（「ï¿½」を EUC-JP として
-	// 読んだ「鐃緒申」など）なので試さない。ASCII だけでできた JIS の並び（$B...(B）は、下で戻す。
+	// 読んだ「鐃緒申」、「�ｽ�ｽ」を EUC-JP の表示とみなした「�漆�漆」など）なので試さない。
+	// ASCII だけでできた JIS の並び（$B...(B）は、下で戻す。
 	const traceOnly =
-		garbledReplacement && !hasNonAscii(rest.replace(/\ufffd/g, ''));
+		restWithoutRuns.length !== input.length &&
+		!hasNonAscii(restWithoutRuns.replace(/\ufffd/g, ''));
+	// 跡のほかに残る文字。「�ｽ�ｽ」の並びを跡として扱うのは、ほかに読み直せる文字がないときだけ。
+	const outsideTraces = traceOnly ? restWithoutRuns : rest;
 	const attempts: Attempt[] = [];
 
 	if (hasNonAscii(input) && !traceOnly) {
@@ -639,19 +655,15 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		.slice(0, MAX_MOJIBAKE_CANDIDATES)
 		.map((item) => item.candidate);
 
-	if (traceOnly && top.length === 0) {
-		// 跡のほかに読み直せる文字がない。
-		const reasons: MojibakeReason[] = ['replacement-garbled'];
-		if (rest.includes('\ufffd')) reasons.push('has-replacement');
-		return { candidates: [], reasons, inputScore };
-	}
-
 	const reasons: MojibakeReason[] = [];
 	const completeCandidates = top.filter(
 		(candidate) => candidate.lostCount === 0,
 	);
 	const complete = completeCandidates.length > 0;
-	if (garbledReplacement) {
+	if (traceOnly) {
+		// 跡のほかに読み直せる文字がない。候補が出るとしても JIS の並びを戻したものだけで、跡はそのまま残る。
+		reasons.push('replacement-garbled');
+	} else if (garbledReplacement) {
 		// 跡と同じ並びが、文字化けの一部のこともある。EUC-JP の「居申」（B5 EF BF BD）を Windows-1252 として読むと
 		// 「µï¿½」になり、「�」の跡と同じ「ï¿½」を含む。欠けのない候補がどれも、その並びを別の文字として
 		// 読み直せていれば（候補に跡が残っていなければ）、跡ではないので知らせない。
@@ -665,7 +677,7 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		if (!traceResolved) reasons.push('replacement-garbled');
 	}
 	if (!complete) {
-		if (rest.includes('�')) reasons.push('has-replacement');
+		if (outsideTraces.includes('�')) reasons.push('has-replacement');
 		if (/\?{3,}/.test(input)) reasons.push('has-question-marks');
 		if ((input.match(LATIN_MOJIBAKE_PATTERN)?.length ?? 0) >= 2) {
 			reasons.push('latin-incomplete');
@@ -764,7 +776,7 @@ export type GarbledText = {
 	unsupportedCount: number;
 	/**
 	 * 表示に含まれる、目に見えない文字や画面に表示できない文字の数
-	 * （U+0080〜U+009F の制御文字、U+00A0、U+00AD、私用領域 U+E000〜U+F8FF）。
+	 * （改行・タブ以外の制御文字、ゼロ幅の文字、文字の方向を変える文字、U+00A0、U+00AD、私用領域など）。
 	 * 手で打ち直すと抜けて、元に戻せなくなる。
 	 */
 	hiddenCount: number;
@@ -855,19 +867,19 @@ function matchesExceptLost(candidate: string, expected: string): boolean {
 	return position + 1 <= expected.length - last.length;
 }
 
+/**
+ * 目に見えない文字や、画面に表示できない文字（1文字ずつ）。
+ * - 制御文字（U+0000〜U+001F、U+007F〜U+009F）。改行・復帰・タブは、見える形で表示されるので除く
+ * - 既定では表示されない文字（ゼロ幅の文字、文字の方向を変える文字、U+00AD、異体字セレクタなど）
+ * - 行・段落の区切り（U+2028・U+2029）と、注釈の区切り（U+FFF9〜U+FFFB）
+ * - 改行しない空白（U+00A0）
+ * - 私用領域（U+E000〜U+F8FF と、第15・16面）
+ */
+const HIDDEN_CHAR_PATTERN =
+	/(?![\t\n\r])[\p{Cc}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u00a0\ufff9-\ufffb]/gu;
+
 function countHidden(text: string): number {
-	let count = 0;
-	for (let i = 0; i < text.length; i++) {
-		const code = text.charCodeAt(i);
-		if (
-			(code >= 0x80 && code <= 0xa0) ||
-			code === 0xad ||
-			(code >= 0xe000 && code <= 0xf8ff)
-		) {
-			count++;
-		}
-	}
-	return count;
+	return text.match(HIDDEN_CHAR_PATTERN)?.length ?? 0;
 }
 
 /**
