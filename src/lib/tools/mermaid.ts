@@ -396,9 +396,10 @@ export async function renderMermaidSvg(
 const RESOURCE_ATTRIBUTES = new Set(['background', 'href', 'poster', 'src']);
 // 同じファイルの中の参照（#…）と、埋め込みのデータ（data:）は、開いても通信しない
 const LOCAL_REFERENCE = /^\s*(?:#|data:)/i;
-// url(…) と、文字列だけでも画像を読み込む image-set(…)。image-set() を使う図はまずないので、中を見ずに外す
+// url(…) と、文字列だけでも画像を読み込む image-set(…)。image-set() を使う図はまずないので、中を見ずに外す。
+// url(%23…) は、埋め込んだSVG画像の中の参照なので残す（% で始まる参照は、外部のサーバーを指せない）
 const EXTERNAL_CSS_REFERENCE =
-	/url\((?!\s*(?:["']\s*)?(?:#|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+	/url\((?!\s*(?:["']\s*)?(?:[#%]|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
 // エスケープ1つ、またはふつうの1文字
 const CSS_CHARACTER =
 	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))|[\s\S]/gi;
@@ -433,13 +434,12 @@ function removeExternalReferences(element: Element): void {
 		const { localName, value } = attribute;
 		// リンクは、押すまで通信しない
 		if (localName === 'href' && element.localName === 'a') continue;
-		if (
-			localName === 'srcset' ||
-			(RESOURCE_ATTRIBUTES.has(localName) && !LOCAL_REFERENCE.test(value))
-		) {
+		if (localName === 'srcset') {
 			element.removeAttributeNode(attribute);
-		} else {
+		} else if (!RESOURCE_ATTRIBUTES.has(localName)) {
 			attribute.value = removeExternalCssUrls(value);
+		} else if (!LOCAL_REFERENCE.test(value)) {
+			element.removeAttributeNode(attribute);
 		}
 	}
 }
