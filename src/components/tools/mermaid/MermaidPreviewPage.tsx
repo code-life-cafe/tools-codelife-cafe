@@ -403,7 +403,7 @@ export function MermaidPreviewPage() {
 
 	// 全画面や画面幅の切り替えで図の大きさが変わっても、枠の中央に見えている場所を保つ
 	useEffect(() => {
-		if (!svgHtml || renderError) return;
+		if (!svgHtml) return;
 		const svg = previewContainerRef.current?.querySelector('svg');
 		const viewBox = svg?.viewBox.baseVal;
 		if (!svg || !viewBox?.width) return;
@@ -424,7 +424,7 @@ export function MermaidPreviewPage() {
 		});
 		observer.observe(svg);
 		return () => observer.disconnect();
-	}, [svgHtml, renderError]);
+	}, [svgHtml]);
 
 	// 全画面表示のトグル（ブラウザのFullscreen APIはiframe埋め込み等の権限ポリシーに
 	// 依存し利用できない環境があるため使わず、CSSオーバーレイ＋stateで疑似全画面を実現する）
@@ -923,8 +923,9 @@ export function MermaidPreviewPage() {
 							svgHtml && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
 						)}
 					>
-						{renderError ? (
-							<div className="flex max-w-md flex-col items-center gap-2 text-center p-4">
+						{renderError && (
+							// 縦に長い図の後でも画面に入るよう、枠の上のほうに出す
+							<div className="absolute inset-x-4 top-0 mx-auto flex h-full max-h-[420px] max-w-md flex-col items-center justify-center gap-2 p-4 text-center">
 								<AlertTriangle className="size-8 text-destructive shrink-0" />
 								<p className="text-xs font-semibold text-destructive">
 									Mermaid構文エラー
@@ -951,7 +952,8 @@ export function MermaidPreviewPage() {
 									</Button>
 								)}
 							</div>
-						) : svgHtml ? (
+						)}
+						{svgHtml ? (
 							<div
 								style={{
 									transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
@@ -962,11 +964,13 @@ export function MermaidPreviewPage() {
 									'flex w-full items-center justify-center',
 									isFullscreen && 'h-full [&>svg]:max-h-full',
 									!isPanning && 'transition-transform duration-100',
+									// 書きかけで構文エラーになるたびに枠の高さが変わらないよう、前の図の場所を残す
+									renderError && 'invisible',
 								)}
 								// biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid.render で securityLevel: strict により生成されたSVGのみを描画
 								dangerouslySetInnerHTML={{ __html: svgHtml }}
 							/>
-						) : (
+						) : renderError ? null : (
 							<div
 								className={cn(
 									'text-center text-xs',
