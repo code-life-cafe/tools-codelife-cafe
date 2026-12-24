@@ -1574,4 +1574,58 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		assert.equal(top('縺薙ｓ縺ｫ縺｡縺ｯ').text, HELLO);
 		assert.deepEqual(analyzeMojibake('縺薙ｓ縺ｫ縺｡縺ｯ').reasons, []);
 	});
+
+	test('文字化けしていない文に跡がまじり、候補が出ない入力は、跡として知らせる', () => {
+		// 跡のほかに日本語の文があり、どの読み直しも候補にならない入力（PR #974 の独立レビュー F7）。
+		// 「判定に使う候補が1件もない」ときに跡として知らせる分岐を通る。
+		for (const input of [
+			'こんにちは鐃緒申',
+			'本日は晴天なり。鐃緒申鐃緒申',
+			'お問い合わせは鐃緒申まで',
+			'テストï¿½です',
+			'日本語の文ｿｽｿｽ',
+			'東京都鐃緒申区',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], input);
+			// 「文字化けのパターンが見つからない」ではなく、跡の説明だけを返す。
+			assert.deepEqual(result.reasons, ['replacement-garbled'], input);
+		}
+	});
+
+	test('跡のほかに「�」もある入力は、跡の理由と has-replacement の両方を返す', () => {
+		// 跡のほかが英数字・空白と「�」だけの入力（PR #974 の独立レビュー F6）。
+		for (const input of [
+			'ï¿½ \ufffd',
+			'鐃緒申\ufffd',
+			'ｿｽｿｽ \ufffd',
+			'ID: 鐃緒申 \ufffd (1)',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled', 'has-replacement'],
+				JSON.stringify(input),
+			);
+		}
+		// 跡のほかに日本語の文があり、候補が出ない入力でも同じ。
+		for (const input of ['こんにちは鐃緒申\ufffd', 'テスト\ufffdです鐃緒申']) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled', 'has-replacement'],
+				JSON.stringify(input),
+			);
+		}
+		// 欠けのある候補が出る入力でも、両方の理由が残る。
+		const mojibake = `${garbled(HELLO, 'utf-8@windows-1252').text} \ufffd ï¿½`;
+		const result = analyzeMojibake(mojibake);
+		assert.equal(result.candidates[0].id, 'utf-8@windows-1252');
+		assert.ok(result.candidates[0].lostCount >= 1);
+		for (const reason of ['replacement-garbled', 'has-replacement'] as const) {
+			assert.ok(result.reasons.includes(reason), result.reasons.join(','));
+		}
+	});
 });

@@ -1077,4 +1077,27 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 		).toContainText('その部分の元のデータは残っていないため、復元できません。');
 		await expect(page.locator('[data-reason="partial-loss"]')).toHaveCount(0);
 	});
+
+	test('文字化けしていない文章に跡がまじり、候補が出ない入力でも、跡の説明だけを表示する', async ({
+		page,
+	}) => {
+		// 候補が1件も出ないときも、「文字化けのパターンが見つかりません」ではなく、跡の説明を出す
+		// （PR #974 の独立レビュー F7。unit は Node、ここはブラウザの TextDecoder で確かめる）。
+		const input = page.getByLabel('文字化けしたテキスト');
+		for (const text of [
+			'こんにちは鐃緒申',
+			'テストï¿½です',
+			'日本語の文ｿｽｿｽ',
+		]) {
+			await input.fill(text);
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toContainText(
+				'その部分の元のデータは残っていないため、復元できません。',
+			);
+			await expect(page.locator('[data-reason]')).toHaveCount(1);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+			await input.fill('');
+		}
+	});
 });
