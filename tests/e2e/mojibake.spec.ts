@@ -344,6 +344,11 @@ function garbleStatus(page: Page): Locator {
 	return garblePanel(page).locator('[aria-live="polite"]');
 }
 
+/** 件数の文が変わらないまま結果が変わったことを、読み上げに知らせる領域（画面には表示しない）。 */
+function garbleUpdateNotice(page: Page): Locator {
+	return garblePanel(page).getByRole('status');
+}
+
 async function openGarble(page: Page): Promise<Locator> {
 	await page.getByRole('tab', { name: '文字化けを作る' }).click();
 	const input = page.getByLabel('元の文章');
@@ -617,6 +622,122 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect
 			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 			.toBe(value);
+	});
+
+	test('ゼロ幅の文字・文字の方向を変える文字・制御文字を含む表示にも、見えない文字の注意書きを出す（#1002）', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		const note = (count: number) =>
+			`目に見えない文字や、画面に表示できない文字が${count}個含まれています。手で打ち直さず、コピーボタンでコピーしてください。`;
+		// 「窶ｮ」の Shift_JIS（E2 80 AE）は、UTF-8 では U+202E（文字の方向を右から左に変える文字）だけになる。
+		await input.fill('窶ｮ');
+		const rlo = garbleCard(page, 'shift_jis@utf-8');
+		await expect(rlo.getByRole('textbox')).toHaveValue('\u202e');
+		await expect(rlo).toContainText(note(1));
+		// 「窶機」（E2 80 8B 40）は、U+200B（ゼロ幅スペース）と「@」になる。
+		await input.fill('窶機');
+		const zeroWidth = garbleCard(page, 'shift_jis@utf-8');
+		await expect(zeroWidth.getByRole('textbox')).toHaveValue('\u200b@');
+		await expect(zeroWidth).toContainText(note(1));
+		// 入力にある制御文字（ESC）は、そのまま表示に残る。
+		await input.fill('\u001b日本語');
+		const escaped = garbleCard(page, 'utf-8@shift_jis');
+		await expect
+			.poll(async () =>
+				(await escaped.getByRole('textbox').inputValue()).startsWith('\u001b'),
+			)
+			.toBe(true);
+		await expect(escaped).toContainText(note(1));
+		// 改行とタブは数えない。
+		await input.fill('日本語\tです\n改行');
+		await expect(garbleCard(page, 'utf-8@shift_jis')).not.toContainText(
+			'目に見えない文字',
+		);
+	});
+
+	test('件数が同じまま結果が変わったときも、更新を読み上げで知らせる（#1002）', async ({
+		page,
+	}) => {
+		// 知らせは、入力が止まってから出す。待ち時間は、時計を進めて確かめる。
+		await page.clock.install();
+		const input = await openGarble(page);
+		const cards = page.locator('li[data-pattern]');
+		const status = garbleStatus(page);
+		const notice = garbleUpdateNotice(page);
+		const latin = garbleCard(page, 'utf-8@windows-1252').getByRole('textbox');
+		const summary = (count: number) =>
+			`${count}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。`;
+		const UPDATED = '文字化けした文章を更新しました。';
+		await expect(notice).toHaveCount(1);
+		await expect(notice).toHaveText('');
+
+		// はじめて結果が出たときは、件数の文が変わる。そちらが読み上げられるので、重ねて知らせない。
+		await input.fill('こんにちは、世界');
+		await expect(cards).toHaveCount(7);
+		await expect(status).toHaveText(summary(7));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 件数は同じ7通りのまま、内容（「元に戻せます」の数も）が変わる。件数の文は変わらない。
+		await input.fill('日本語');
+		await expect(latin).toHaveValue('æ—¥æœ¬èªž');
+		await expect(cards).toHaveCount(7);
+		await expect(status).toHaveText(summary(7));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText(UPDATED);
+
+		// 続けて変えたときは、同じ知らせでも、いったん空にしてから入れ直す（内容が変わるので読み上げ直される）。
+		await notice.evaluate((element) => {
+			const history: string[] = [];
+			(window as unknown as { noticeHistory: string[] }).noticeHistory =
+				history;
+			new MutationObserver(() => {
+				history.push(element.textContent ?? '');
+			}).observe(element, {
+				childList: true,
+				characterData: true,
+				subtree: true,
+			});
+		});
+		await input.fill('日本');
+		await expect(latin).toHaveValue('æ—¥æœ¬');
+		await expect(status).toHaveText(summary(7));
+		await page.clock.runFor(3000);
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						(window as unknown as { noticeHistory: string[] }).noticeHistory,
+				),
+			)
+			.toEqual(['', UPDATED]);
+
+		// 出した知らせは、しばらくすると消す。残したままだと、あとからこの場所を読んだ人や、
+		// 別のタブから戻った人に、いつのものか分からない知らせが読まれる。
+		await page.clock.runFor(10_000);
+		await expect(notice).toHaveText('');
+
+		// 消えたあとに結果が変われば、また知らせる。
+		await input.fill('日本語');
+		await expect(latin).toHaveValue('æ—¥æœ¬èªž');
+		await expect(status).toHaveText(summary(7));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText(UPDATED);
+
+		// 件数が変わったときは、件数の文で知らせて、短い知らせは消す。
+		await input.fill('😀');
+		await expect(cards).toHaveCount(2);
+		await expect(status).toHaveText(summary(2));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 結果がないまま入力だけが変わったときは、知らせない。
+		await input.fill('abc');
+		await expect(status).toHaveText('文字化けは作れませんでした。');
+		await input.fill('abcd');
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
 	});
 
 	test('空・英数字だけ・上限超えでは結果を出さず、理由を表示する', async ({
@@ -1076,5 +1197,92 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 			page.locator('[data-reason="replacement-garbled"]'),
 		).toContainText('その部分の元のデータは残っていないため、復元できません。');
 		await expect(page.locator('[data-reason="partial-loss"]')).toHaveCount(0);
+	});
+
+	test('文字化けしていない文章に跡がまじり、候補が出ない入力でも、跡の説明だけを表示する', async ({
+		page,
+	}) => {
+		// 候補が1件も出ないときも、「文字化けのパターンが見つかりません」ではなく、跡の説明を出す
+		// （PR #974 の独立レビュー F7。unit は Node、ここはブラウザの TextDecoder で確かめる）。
+		const input = page.getByLabel('文字化けしたテキスト');
+		for (const text of [
+			'こんにちは鐃緒申',
+			'テストï¿½です',
+			'日本語の文ｿｽｿｽ',
+		]) {
+			await input.fill(text);
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toContainText(
+				'その部分の元のデータは残っていないため、復元できません。',
+			);
+			await expect(page.locator('[data-reason]')).toHaveCount(1);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+			await input.fill('');
+		}
+	});
+
+	test('「�」を Shift_JIS として読んだ「�ｽ�ｽ」「・ｽ・ｽ」は、誤った候補を出さずに、元に戻せない理由を表示する（#1002）', async ({
+		page,
+	}) => {
+		// ブラウザ自身の TextDecoder で、「�」2つの UTF-8（EF BF BD ×2）を Shift_JIS として読んだ表示。
+		const shown = await page.evaluate(() =>
+			new TextDecoder('shift_jis').decode(
+				new TextEncoder().encode('\ufffd\ufffd'),
+			),
+		);
+		expect(shown).toBe('\ufffdｽ\ufffdｽ');
+		const input = page.getByLabel('文字化けしたテキスト');
+		// 「・ｽ・ｽ」は、Windows の表示（読めない2バイトを「・」にする）。
+		for (const text of [shown, '・ｽ・ｽ', `ID: ${shown} (1)`]) {
+			await input.fill(text);
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toContainText(
+				'その部分の元のデータは残っていないため、復元できません。',
+			);
+			await expect(page.locator('[data-reason]')).toHaveCount(1);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+			await expect(
+				page.getByText('復元の候補は見つかりませんでした。'),
+			).toBeVisible();
+			await input.fill('');
+		}
+		// ふつうの文字化けにまじった「�ｽ�ｽ」は、読める部分を戻す（全角の「］」を Shift_JIS として読んだ表示でもある）。
+		const mojibake = await page.evaluate(() =>
+			new TextDecoder('shift_jis').decode(
+				new TextEncoder().encode('こんにちは］］'),
+			),
+		);
+		expect(mojibake).toContain(shown);
+		await input.fill(mojibake);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'こんにちは\ufffd',
+		);
+		await expect(
+			page.locator('[data-reason="replacement-garbled"]'),
+		).toHaveCount(0);
+	});
+
+	test('跡と「???」がまじる入力では、両方の理由を表示する（#1002）', async ({
+		page,
+	}) => {
+		const input = page.getByLabel('文字化けしたテキスト');
+		for (const text of ['??? ï¿½', '??? 鐃緒申']) {
+			await input.fill(text);
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toContainText(
+				'その部分の元のデータは残っていないため、復元できません。',
+			);
+			await expect(
+				page.locator('[data-reason="has-question-marks"]'),
+			).toContainText(
+				'保存や送信の時点で元のデータが失われているため、復元できません。',
+			);
+			await expect(page.locator('[data-reason]')).toHaveCount(2);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+			await input.fill('');
+		}
 	});
 });
