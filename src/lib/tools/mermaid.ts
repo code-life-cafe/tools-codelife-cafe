@@ -1,5 +1,5 @@
 import { exceedsMaxCharacters } from '../string-length.ts';
-import { svgToPngBlob } from '../svg-export.ts';
+import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
 /**
  * Mermaidレンダリング・エクスポート共通ロジック
  * 完全クライアントサイド・securityLevel: 'strict' で動作
@@ -409,7 +409,9 @@ const CSS_CHARACTER =
 	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))|[\s\S]/gi;
 
 /** CSS の中の、外部のファイルへの参照を none に替える。ほかの部分は変えない */
-export function removeExternalCssUrls(css: string): string {
+export function removeExternalCssUrls(source: string): string {
+	// 保存するときに消える文字（toSvgBlob）が url( の途中にあると、消えた後で参照に戻る。先に消してから探す
+	const css = source.replace(INVALID_XML_CHARS, '');
 	if (!css.includes('(')) return css;
 	// \75rl(…) のようなエスケープも、ブラウザは url(…) と読む。
 	// エスケープを1文字に直した写しで参照を探し、元の文字列の同じ場所だけを替える
