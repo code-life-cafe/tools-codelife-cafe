@@ -18,6 +18,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeTown } from './lib/zipcode-town.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
@@ -65,20 +66,6 @@ function isBalanced(text: string): boolean {
 		else if (ch === '）' || ch === ')') depth--;
 	}
 	return depth === 0;
-}
-
-/**
- * 町域名を正規化する。
- * - 丸括弧内の補足（番地・ビル名・除外条件など）を除去
- * - 「以下に掲載がない場合」「○○の次に番地がくる場合」等の特殊表記 → 空文字
- * - 「○○一円」 → 空文字（市区町村全域を指す）
- */
-function normalizeTown(rawTown: string): string {
-	let town = rawTown.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
-	if (town.includes('以下に掲載がない場合')) return '';
-	if (town.includes('場合')) return '';
-	if (/一円$/.test(town)) return '';
-	return town.trim();
 }
 
 async function main(): Promise<void> {
