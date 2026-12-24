@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base.ts';
 
-/** コードを入力し、描かれた図を返す（スマホ幅ではタブを行き来する） */
 async function drawDiagram(page: Page, code: string, label: string) {
 	const editorTab = page.getByRole('tab', { name: 'コード入力' });
 	const isTabbed = await editorTab.isVisible();
@@ -16,7 +15,6 @@ async function drawDiagram(page: Page, code: string, label: string) {
 	return svg;
 }
 
-/** 図の等倍の大きさ（viewBox）・表示の大きさ・枠の内側の大きさ */
 function measureDiagram(page: Page) {
 	return page
 		.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
@@ -43,7 +41,6 @@ function measureDiagram(page: Page) {
 		});
 }
 
-/** 12個の工程を1列につないだ図。向き（LR / TD）で横長にも縦長にもなる */
 function twelveSteps(direction: 'LR' | 'TD', name: string) {
 	const steps = Array.from({ length: 12 }, (_, i) => `N${i}[${name}${i + 1}]`);
 	return `flowchart ${direction}\n${steps.join(' --> ')}`;
@@ -416,7 +413,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		expect(wide.natural.width).toBeGreaterThan(wide.inner.width);
 		expect(wide.shown.width).toBeCloseTo(wide.inner.width, 0);
 
-		// PC幅では枠より狭く、300pxより広い図。スマホ幅では枠いっぱいになる
+		// 300px は幅を決められない SVG の既定の幅。それより広く、PCの枠より狭い図
 		await drawDiagram(
 			page,
 			'flowchart LR\nA[申請] --> B[確認] --> C[完了]',
@@ -478,7 +475,6 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		const frame = page.getByRole('img', {
 			name: /Mermaidダイアグラムのプレビュー/,
 		});
-		/** 図の幅と、枠の中央から見た図の中央の位置（ページのスクロールに左右されない） */
 		const view = async () => {
 			const outer = await frame.boundingBox();
 			const inner = await svg.boundingBox();
@@ -531,12 +527,11 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		});
 		const height = async () => (await frame.boundingBox())?.height ?? 0;
 
-		// 最初のサンプル図が出た状態を基準にする
 		await expect(frame.locator('svg').first()).toContainText('本登録完了');
 		const drawn = await height();
 		expect(drawn).toBeGreaterThan(0);
 
-		// 空の入力は、ページを開いて図が出るまでの間と同じ表示
+		// 空の入力の表示は、ページを開いて図が出るまでの表示と同じ
 		await input.fill('');
 		await expect(frame).toContainText('コードを入力するとプレビュー');
 		expect(await height()).toBeCloseTo(drawn, 0);
