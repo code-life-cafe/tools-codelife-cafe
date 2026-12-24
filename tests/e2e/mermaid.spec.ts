@@ -673,6 +673,42 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		}
 	});
 
+	test('構文エラーの間は、ホイールでページがスクロールし、隠れている図の倍率と位置は変わらない（#985）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		const code = flowSteps('TD', '縦の工程', 4);
+		await drawDiagram(page, code, '縦の工程4');
+		const scrollTop = () => page.evaluate(() => window.scrollY);
+
+		// 図が見えている間は、ページは動かず、図の倍率が変わる
+		await frame.hover();
+		const top = await scrollTop();
+		await page.mouse.wheel(0, -100);
+		await expect
+			.poll(async () => (await measureDiagram(page)).scale)
+			.toBeCloseTo(1.1, 2);
+		expect(await scrollTop()).toBe(top);
+		const before = await measureDiagram(page);
+
+		await enterCode(page, `${code} -->`);
+		const error = frame.getByText('Mermaid構文エラー');
+		await error.hover();
+		const errorTop = await scrollTop();
+		await page.mouse.wheel(0, 100);
+		await expect.poll(scrollTop).toBeGreaterThan(errorTop);
+		await dragDiagram(page, 40, 30);
+
+		await enterCode(page, code);
+		await expect(error).toBeHidden();
+		const after = await measureDiagram(page);
+		expect(after.scale).toBeCloseTo(before.scale, 2);
+		expect(after.offset.x).toBeCloseTo(before.offset.x, 0);
+		expect(after.offset.y).toBeCloseTo(before.offset.y, 0);
+	});
+
 	test('構文エラーのまま全画面にしても、Tab の移動が全画面の中で一周する（#982）', async ({
 		page,
 		createToolPage,
