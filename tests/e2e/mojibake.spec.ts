@@ -713,6 +713,18 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 			)
 			.toEqual(['', UPDATED]);
 
+		// 出した知らせは、しばらくすると消す。残したままだと、あとからこの場所を読んだ人や、
+		// 別のタブから戻った人に、いつのものか分からない知らせが読まれる。
+		await page.clock.runFor(10_000);
+		await expect(notice).toHaveText('');
+
+		// 消えたあとに結果が変われば、また知らせる。
+		await input.fill('日本語');
+		await expect(latin).toHaveValue('æ—¥æœ¬èªž');
+		await expect(status).toHaveText(summary(7));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText(UPDATED);
+
 		// 件数が変わったときは、件数の文で知らせて、短い知らせは消す。
 		await input.fill('😀');
 		await expect(cards).toHaveCount(2);
