@@ -134,6 +134,9 @@ export const MONO_THEME_VARIABLES = {
 		noteBkgColor: '#404040',
 		noteBorderColor: '#a3a3a3',
 		noteTextColor: '#f5f5f5',
+		// 指定しないと、Mermaid が mainBkg を明るくした色（ER図の奇数行が #e5e5e5）を作り、文字が読めない
+		rowOdd: '#262626',
+		rowEven: '#333333',
 	},
 } as const;
 

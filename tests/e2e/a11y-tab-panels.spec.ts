@@ -21,6 +21,7 @@ const CASES: Case[] = [
 	{ path: '/cipher/caesar-hiragana/' },
 	{ path: '/cipher/morse/' },
 	{ path: '/dummy-data/' },
+	{ path: '/mojibake/' },
 	{ path: '/ogp/' },
 	{ path: '/qr-reader/' },
 	{ path: '/qr-encrypt/', before: 'QRを読み取って復号', tablistIndex: 1 },
