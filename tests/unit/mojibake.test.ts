@@ -1384,6 +1384,38 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		assert.deepEqual(mixed.reasons, ['replacement-garbled']);
 	});
 
+	test('跡のほかが英数字と JIS の並びだけでも、JIS の部分を戻した候補を出す', () => {
+		// #965 の前から、JIS の部分を戻した候補が出ていた入力。跡の理由を足しても、候補は消さない。
+		const esc = '\u001b';
+		for (const [input, restored] of [
+			['$B$3$s$K$A$O(B ï¿½', `${HELLO} ï¿½`],
+			['$B$3$s$K$A$O(B 鐃緒申', `${HELLO} 鐃緒申`],
+			['ï¿½ $B$3$s$K$A$O(B', `ï¿½ ${HELLO}`],
+			['Subject: $B$3$s$K$A$O(B 鐃緒申', `Subject: ${HELLO} 鐃緒申`],
+			// ESC が残っている場合も同じ。
+			[`${esc}$B$3$s$K$A$O${esc}(B ï¿½`, `${HELLO} ï¿½`],
+			// 跡を別の文字として読み直しただけの候補（「ï¿½ï¿½」→「鐃緒申」、「ｿｽｿｽ」→「申申」）は出さない。
+			['$B$3$s$K$A$O(B ï¿½ï¿½', `${HELLO} ï¿½ï¿½`],
+			['$B$3$s$K$A$O(B ｿｽｿｽ', `${HELLO} ｿｽｿｽ`],
+		] as const) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['iso-2022-jp@utf-8', restored, 0]],
+				JSON.stringify(input),
+			);
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled'],
+				JSON.stringify(input),
+			);
+		}
+		// 閉じの「(B」がない並びは JIS として読まないので、跡だけの入力と同じ扱いのまま。
+		const notJis = analyzeMojibake('$Bill ï¿½');
+		assert.deepEqual(notJis.candidates, []);
+		assert.deepEqual(notJis.reasons, ['replacement-garbled']);
+	});
+
 	test('「作る」で「元に戻せます」とした表示を復元に渡すと、跡の理由が出ない', () => {
 		// 元の文章に「�」も跡もなければ、作った表示に跡があるはずがない。
 		let checked = 0;

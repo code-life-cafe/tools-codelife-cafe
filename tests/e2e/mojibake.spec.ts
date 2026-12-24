@@ -1004,4 +1004,27 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 			await input.fill('');
 		}
 	});
+
+	test('跡と JIS の並びがまじる入力では、JIS の部分を戻した候補と、元に戻せない理由の両方を表示する', async ({
+		page,
+	}) => {
+		const input = page.getByLabel('文字化けしたテキスト');
+		for (const [text, restored] of [
+			['$B$3$s$K$A$O(B ï¿½', 'こんにちは ï¿½'],
+			['$B$3$s$K$A$O(B 鐃緒申', 'こんにちは 鐃緒申'],
+		]) {
+			await input.fill(text);
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+				restored,
+			);
+			// 跡を別の文字として読み直しただけの候補は出さない。
+			await expect(page.getByLabel('候補2', { exact: true })).toHaveCount(0);
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toContainText(
+				'その部分の元のデータは残っていないため、復元できません。',
+			);
+			await input.fill('');
+		}
+	});
 });
