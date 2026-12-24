@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base.ts';
+import { textContrast } from './helpers/contrast.ts';
 
 function previewFrame(page: Page) {
 	return page.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ });
@@ -738,6 +739,37 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		] as const) {
 			await page.keyboard.press(key);
 			await expect(focused).toBeFocused();
+		}
+	});
+
+	test('ダークの「モノクロ（自動）」で、ER図の奇数行・偶数行とも文字が読める（#972）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+		await createToolPage('mermaid').goto();
+		const svg = await drawDiagram(
+			page,
+			'erDiagram\n  USER {\n    int id\n    string name\n    string mail\n    int age\n  }',
+			'USER',
+		);
+
+		const rows = svg.locator('.row-rect-odd, .row-rect-even');
+		await expect(rows).toHaveCount(4);
+		for (const [index, name] of ['id', 'name', 'mail', 'age'].entries()) {
+			const fill = await rows
+				.nth(index)
+				.locator('path')
+				.first()
+				.getAttribute('fill');
+			expect(fill).toBeTruthy();
+			const text = svg
+				.locator('.attribute-name')
+				.getByText(name, { exact: true });
+			expect(
+				await textContrast(text, fill ?? undefined),
+				`${index + 1}行目`,
+			).toBeGreaterThanOrEqual(4.5);
 		}
 	});
 });

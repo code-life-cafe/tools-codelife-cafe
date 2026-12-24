@@ -272,9 +272,11 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 
 			{/* プレビュー & ダウンロード */}
 			<div className="space-y-3">
-				<div className="flex items-center justify-between">
-					<Label className="text-sm font-semibold">グラフプレビュー</Label>
-					<div className="flex gap-2">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<Label className="text-sm font-semibold whitespace-nowrap">
+						グラフプレビュー
+					</Label>
+					<div className="flex flex-wrap gap-2">
 						<Button
 							variant="outline"
 							size="sm"
