@@ -472,15 +472,13 @@ export function analyzeMojibake(input: string): MojibakeResult {
 	// 「�」が別の文字コードで読まれた跡を除いた残り。跡があれば、その部分は元に戻らない。
 	const rest = input.replace(GARBLED_REPLACEMENT_PATTERN, '');
 	const garbledReplacement = rest.length !== input.length;
-	if (garbledReplacement && !hasNonAscii(rest.replace(/\ufffd/g, ''))) {
-		// 跡のほかに読み直せる文字がない。「ï¿½」を EUC-JP として読んだ「鐃緒申」などを候補にしない。
-		const reasons: MojibakeReason[] = ['replacement-garbled'];
-		if (rest.includes('\ufffd')) reasons.push('has-replacement');
-		return { candidates: [], reasons, inputScore };
-	}
+	// 跡のほかが ASCII だけなら、文字コードの読み直しは跡を別の文字にするだけ（「ï¿½」を EUC-JP として
+	// 読んだ「鐃緒申」など）なので試さない。ASCII だけでできた JIS の並び（$B...(B）は、下で戻す。
+	const traceOnly =
+		garbledReplacement && !hasNonAscii(rest.replace(/\ufffd/g, ''));
 	const attempts: Attempt[] = [];
 
-	if (hasNonAscii(input)) {
+	if (hasNonAscii(input) && !traceOnly) {
 		for (const pair of PAIRS) {
 			// Windows は Shift_JIS として読めないバイトを「・」に置き換える（「繝・せ繝・」「縺ｧ縺・」など）。
 			// 本物の「・」（UTF-8 の 81 45 の並び。「チE」など）とは入力から区別できず、
@@ -573,6 +571,13 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		.filter((item) => item.cleanUtf8 || best - item.rank <= MAX_RANK_GAP)
 		.slice(0, MAX_MOJIBAKE_CANDIDATES)
 		.map((item) => item.candidate);
+
+	if (traceOnly && top.length === 0) {
+		// 跡のほかに読み直せる文字がない。
+		const reasons: MojibakeReason[] = ['replacement-garbled'];
+		if (rest.includes('\ufffd')) reasons.push('has-replacement');
+		return { candidates: [], reasons, inputScore };
+	}
 
 	const reasons: MojibakeReason[] = [];
 	const completeCandidates = top.filter(
