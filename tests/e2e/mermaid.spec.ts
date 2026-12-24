@@ -123,6 +123,22 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(indicator).toHaveCount(0, { timeout: 15_000 });
 	});
 
+	test('描き直しの途中で入力を消しても、「描画中...」が残らない（#978）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		await textarea.fill('flowchart TD\n  A[開始] --> B[終了]');
+		await textarea.fill('');
+		const previewTab = page.getByRole('tab', { name: 'プレビュー' });
+		if (await previewTab.isVisible()) await previewTab.click();
+		await expect(previewFrame(page)).toContainText(
+			'コードを入力するとプレビュー',
+		);
+		await expect(page.getByText('描画中...')).toHaveCount(0);
+	});
+
 	test('デフォルトコードでSVGダイアグラムが描画されること', async ({
 		page,
 		createToolPage,

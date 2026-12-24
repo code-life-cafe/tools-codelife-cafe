@@ -35,6 +35,24 @@ async function saveAndOpenSvg(page: Page, button: string) {
 const mermaidPreview = (page: Page) =>
 	page.locator('[aria-label^="Mermaidダイアグラムのプレビュー"]');
 
+async function selectMermaidTheme(page: Page, name: string) {
+	await page.getByRole('combobox', { name: 'テーマ' }).click();
+	await page.getByRole('option', { name, exact: true }).click();
+}
+
+/** 背景色が透けない2色の、WCAG のコントラスト比 */
+function contrast(a: Iterable<number>, b: Iterable<number>) {
+	const luminance = (color: Iterable<number>) => {
+		const [red, green, blue] = Array.from(color, (value) => {
+			const c = value / 255;
+			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+	};
+	const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+	return (light + 0.05) / (dark + 0.05);
+}
+
 async function drawMermaid(page: Page, code: string, label: string) {
 	await page.locator('textarea').fill(code);
 	const svg = mermaidPreview(page).locator('svg');
@@ -153,6 +171,101 @@ test('Mermaid: PNGの背景は、プレビューと同じ色になる', async ({
 	await expect.poll(previewColor).toEqual([255, 255, 255, 255]);
 	expect(await pngCorner()).toEqual([255, 255, 255, 255]);
 });
+
+test('Mermaid: テーマやコードを変えた直後に保存しても、変更前の図は保存されない（#978）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	await selectMermaidTheme(page, '標準');
+	const svg = await drawMermaid(
+		page,
+		'sequenceDiagram\n A->>B: BEFORE',
+		'BEFORE',
+	);
+
+	await selectMermaidTheme(page, 'ダーク');
+	const quick = await savePng(page, 'PNG保存');
+	// 「ダーク」で描き直した後の文字色
+	await expect(svg.locator('.messageText')).toHaveCSS(
+		'fill',
+		'rgb(211, 211, 211)',
+	);
+	const redrawn = await savePng(page, 'PNG保存');
+	expect(quick.rgba.equals(redrawn.rgba)).toBe(true);
+
+	await page.locator('textarea').fill('sequenceDiagram\n A->>B: AFTER');
+	expect((await saveAndOpenSvg(page, 'SVG保存')).text).toContain('AFTER');
+});
+
+for (const [theme, colorScheme] of [
+	['ダーク', 'light'],
+	['モノクロ（自動）', 'dark'],
+] as const) {
+	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出た進行中のタスク名を読める（${theme}、#978）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		const svg = await drawMermaid(
+			page,
+			`gantt
+ dateFormat YYYY-MM-DD
+ tickInterval 6month
+ section PLAN
+ WHOLE YEAR :p, 2026-01-01, 365d
+ section TASKS
+ ON THE RIGHT :active, r, 2026-01-10, 1d
+ ON THE LEFT :crit, active, l, 2026-12-20, 1d`,
+			'ON THE LEFT',
+		);
+		const previewTab = page.getByRole('tab', { name: 'プレビュー' });
+		if (await previewTab.isVisible()) await previewTab.click();
+		const png = await savePng(page, 'PNG保存');
+		const pixel = (x: number, y: number) => {
+			const start = (y * png.width + x) * 4;
+			return png.rgba.subarray(start, start + 3);
+		};
+
+		for (const name of ['ON THE RIGHT', 'ON THE LEFT']) {
+			const text = svg.getByText(name, { exact: true });
+			await expect(text).toHaveClass(/\btaskTextOutside(Left|Right)\b/);
+			const { color, area } = await text.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				const whole = el.closest('svg')?.getBoundingClientRect();
+				if (!whole) throw new Error('図がありません');
+				return {
+					color: getComputedStyle(el).fill.match(/\d+/g)?.map(Number) ?? [],
+					// 図全体に対する割合
+					area: {
+						left: (box.left - whole.left) / whole.width,
+						right: (box.right - whole.left) / whole.width,
+						top: (box.top - whole.top) / whole.height,
+						bottom: (box.bottom - whole.top) / whole.height,
+					},
+				};
+			});
+			const [left, right] = [area.left, area.right].map((r) =>
+				Math.round(r * png.width),
+			);
+			const [top, bottom] = [area.top, area.bottom].map((r) =>
+				Math.round(r * png.height),
+			);
+			const background = pixel(left, top);
+			expect(contrast(color, background)).toBeGreaterThanOrEqual(4.5);
+
+			let strongest = 1;
+			for (let y = top; y < bottom; y++) {
+				for (let x = left; x < right; x++) {
+					strongest = Math.max(strongest, contrast(pixel(x, y), background));
+				}
+			}
+			expect(strongest).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+}
 
 test('Mermaid: 改行入りのラベルでも、保存したSVGをファイルとして開ける', async ({
 	page,
