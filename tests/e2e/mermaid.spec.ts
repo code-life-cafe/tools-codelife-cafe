@@ -695,6 +695,44 @@ flowchart TD
 		}
 	});
 
+	test('かっこを含む文字・見出し・線の文字と、全角の二重のかっこも、文字を欠かさずに描いて知らせる（#1028）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		for (const [code, ...labels] of [
+			[
+				'flowchart LR\n  受付[受付(窓口)] -->|確認(目視)| B{本社(東京)か}\n  B --> C>控え(写し)]',
+				'受付(窓口)',
+				'確認(目視)',
+				'本社(東京)か',
+				'控え(写し)',
+			],
+			[
+				'flowchart LR\n  subgraph 営業部(東京)\n    営業(山田) --> 営業(佐藤)\n  end\n  営業(佐藤) --> Google 広告(50万円) %% 仮(案)',
+				'営業部(東京)',
+				'営業(山田)',
+				'営業(佐藤)',
+				'Google 広告(50万円)',
+			],
+			[
+				'flowchart LR\n  A（（中心）） → 設計・図(5" 版)',
+				'中心',
+				'設計・図(5" 版)',
+			],
+			['sequenceDiagram\n  客ー＞＞店：注文(1個)', '注文(1個)'],
+		]) {
+			await enterCode(page, code);
+			for (const label of labels) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }).first(), code)
+					.toBeVisible();
+			}
+			await expect.soft(page.getByText(/自動修復しました/), code).toBeVisible();
+		}
+	});
+
 	test('コードの囲みだけの入力は、空の入力と同じに扱う（#1011）', async ({
 		page,
 		createToolPage,

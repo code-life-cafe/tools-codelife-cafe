@@ -1993,6 +1993,30 @@ describe('正しい図を書き換えない（#1011）', () => {
 		}
 	});
 
+	test('書きかけの10万字の図でも、直す時間が長さに比例する（#1028）', () => {
+		const url = new URL(
+			'../../src/lib/tools/mermaid-repair.ts',
+			import.meta.url,
+		).href;
+		// 閉じ忘れと入れ子のかっこ・引用符・空白・線・コメントの並び
+		const units = [
+			...['受付(', 'A((', 'A{', 'A[受付(', '受付 (', '受付(a) ', '受付)', 'A>'],
+			...['受付("', '受付[" ', 'A["b" ', '"', "'24", '（（', '（（）', '）'],
+			...[' ', 'A  ', '　', '名 ', 'A -->|(', 'A -- ', 'A & ', ']&', ' %% ('],
+			...['受付(窓口) --> ', '営業(山田) & ', 'ー＞', ':::重要', '@{'],
+		];
+		const script = `import {repairMermaidCode} from ${JSON.stringify(url)};
+			for (const unit of ${JSON.stringify(units)}) {
+				for (const [before, after] of [['', ''], ['受付(', ') --> B'], ['A[', '] --> B'], ['subgraph ', '(']]) {
+					const body = unit.repeat(Math.floor(99_900 / unit.length));
+					repairMermaidCode('flowchart TD\\n  ' + before + body + after);
+				}
+			}`;
+		execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+			timeout: 60_000,
+		});
+	});
+
 	test('そのまま描けても、文字が欠けるか余分な箱が出る書き方は、全角の記号と一緒に直す', () => {
 		for (const [input, expected] of [
 			[

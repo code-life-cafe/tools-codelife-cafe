@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { renderMermaidSvg } from '../../src/lib/tools/mermaid.ts';
 import { drawWithRepair } from '../../src/lib/tools/mermaid-auto-repair.ts';
+import { repairMermaidCode } from '../../src/lib/tools/mermaid-repair.ts';
 
 /** コードごとに決めた図を返す。決めていないコードは描けない */
 function createCanvas(diagrams: Record<string, string>) {
@@ -237,5 +238,173 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 		assert.equal(repair.repairedCode, input);
 		assert.equal(repair.isModified, false);
 		assert.equal(drawing, undefined);
+	});
+});
+
+describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#1028）', () => {
+	/** 図に出ている文字を、図の中の順（線の文字、枠の見出し、箱）に並べる。空白は除く */
+	const readText = (svg: string) =>
+		svg
+			.replace(/<(style|title|desc)\b[\s\S]*?<\/\1>|<[^>]*>|&nbsp;|\s/g, '')
+			.replaceAll('&quot;', '"')
+			.replaceAll('&amp;', '&');
+	const draw = (code: string) => renderMermaidSvg(code, 'repair');
+
+	const assertDrawn = async (cases: [code: string, drawn: string][]) => {
+		for (const [code, drawn] of cases) {
+			const { repair, drawing, error } = await drawWithRepair(code, true, draw);
+			assert.equal(error, undefined, code);
+			assert.equal(readText(drawing?.svg ?? ''), drawn, code);
+			assert.equal(repair.isModified, true, code);
+			// 直したコードをエディタに反映しても、同じ図のまま、それ以上は直さない
+			const again = await drawWithRepair(repair.repairedCode, true, draw);
+			assert.equal(again.repair.repairedCode, repair.repairedCode, code);
+			assert.equal(again.repair.isModified, false, code);
+			// 描かずに直しても、もう一度直して変わる所はない
+			const { repairedCode } = repairMermaidCode(code);
+			assert.equal(repairMermaidCode(repairedCode).repairedCode, repairedCode);
+		}
+	};
+
+	test('囲んだ文字の中のかっこ', async () => {
+		await assertDrawn([
+			['flowchart TD\n  受付[受付(窓口)] --> B', '受付(窓口)B'],
+			['flowchart TD\n  A --> B{本社(東京)か}', 'A本社(東京)か'],
+			[
+				'flowchart TD\n  A{承認 (部長) & 確認} --> 判定{{可(仮)}}',
+				'承認(部長)&確認可(仮)',
+			],
+			[
+				'flowchart TD\n  A>受付(窓口)] --> 控え>写し(原本) & 控え]',
+				'受付(窓口)写し(原本)&控え',
+			],
+			['flowchart TD\n  A(((中心 (仮)))) --> B', '中心(仮)B'],
+			[
+				'flowchart TD\n  A[受付(窓口)]&B[審査(担当)] --> C',
+				'受付(窓口)審査(担当)C',
+			],
+		]);
+	});
+
+	test('線の文字と、枠の見出しの中のかっこ', async () => {
+		await assertDrawn([
+			['flowchart TD\n  A -->|確認(目視)| B', '確認(目視)AB'],
+			[
+				'flowchart TD\n  A[甲] -.->|確認[目視] 済| B -->|"可|否"| C ==>|{仮}| D',
+				'確認[目視]済可|否{仮}甲BCD',
+			],
+			[
+				'flowchart TD\n  subgraph 受付(窓口)\n    A --> B\n  end',
+				'受付(窓口)AB',
+			],
+			[
+				'flowchart TD\n  subgraph g1 [審査 (担当)]\n    A\n  end\n  subgraph 2階・会議室\n    B\n  end\n  A --> g1',
+				'審査(担当)2階・会議室AB',
+			],
+		]);
+	});
+
+	test('枠の見出しと線の文字の、全角の記号はそのまま残す', async () => {
+		await assertDrawn([
+			[
+				'flowchart TD\n  subgraph 1F（受付）：東京→大阪\n    A -->|OK（良い）→次| B[審査(担当)]\n  end',
+				'1F（受付）：東京→大阪OK（良い）→次A審査(担当)',
+			],
+			[
+				'flowchart TD\n  subgraph g1［全体（仮）］\n    A → B\n  end',
+				'全体（仮）AB',
+			],
+		]);
+	});
+
+	test('囲み忘れた「名前(文字)」の、名前と文字の中の空白と記号', async () => {
+		await assertDrawn([
+			['flowchart TD\n  Python(上級) --> 数学 (週3回)', '上級数学(週3回)'],
+			['flowchart TD\n  Google 広告(50万円) --> B', 'Google広告(50万円)B'],
+			['flowchart TD\n  要件・設計(窓口) --> B', '要件・設計(窓口)B'],
+			['flowchart TD\n  受付(24" モニター) --> B', '受付(24"モニター)B'],
+			[
+				'flowchart TD\n  受付([必須]書類) --> 審査(担当者)',
+				'受付([必須]書類)審査(担当者)',
+			],
+			['flowchart TD\n  A(計算 & f(g(x))) --> B', '計算&f(g(x))B'],
+			[
+				'flowchart TD\n  受付(窓口(仮) --> 審査(担当)',
+				'受付(窓口(仮)審査(担当)',
+			],
+			[
+				'flowchart TD\n  受付(窓口(1階)) --> B[計算(f(g(x)))]',
+				'受付(窓口(1階))計算(f(g(x)))',
+			],
+		]);
+	});
+
+	test('同じ名前で文字の違う箱は、別の箱にする', async () => {
+		await assertDrawn([
+			['flowchart TD\n  営業(山田) --> 営業(佐藤)', '営業(山田)営業(佐藤)'],
+			[
+				'flowchart TD\n  営業(山田) --> 営業(佐藤)\n  営業(佐藤) --> 営業(山田)\n  第１章(概要) --> 第２章(概要)',
+				'営業(山田)営業(佐藤)第１章(概要)第２章(概要)',
+			],
+			// 直したコードをエディタに反映して、続きを書いた図
+			[
+				'flowchart TD\n  node_営業["営業(山田)"] --> node_営業_2["営業(佐藤)"]\n  営業(佐藤) --> 営業(鈴木)',
+				'営業(山田)営業(佐藤)営業(鈴木)',
+			],
+		]);
+	});
+
+	test('全角のかっこと矢印', async () => {
+		await assertDrawn([
+			['flowchart TD\n  A（（中心）） --> B［［手順］］', '中心手順'],
+			[
+				'flowchart TD\n  予算(’24年度) → 決算(’25年度)',
+				"予算('24年度)決算('25年度)",
+			],
+			[
+				"flowchart TD\n  A['24年度の予算] → B['25年度の決算]",
+				"'24年度の予算'25年度の決算",
+			],
+			[
+				'flowchart TD\n  受付(窓口):::重要 → 審査(担当者)',
+				'受付(窓口)審査(担当者)',
+			],
+			[
+				'sequenceDiagram\n  客ー＞＞店：注文\n  店ーー＞＞客：お釣り',
+				'客客店店注文お釣り',
+			],
+		]);
+	});
+
+	test('行の終わりのコメントは、次の行に分ける', async () => {
+		await assertDrawn([
+			['flowchart TD\n  A[開始] --> B[終了] %% ここまで(仮)', '開始終了'],
+			[
+				'flowchart TD\n  A[100%% 達成] --> B[審査(担当)] %% 済',
+				'100%%達成審査(担当)',
+			],
+		]);
+		// 箱の中の文字は、コメントが後ろにあっても変えない
+		await assertDrawn([
+			[
+				'flowchart TD\n  A[甲] --> B[注意：確認→完了] %% 注：仮',
+				'甲注意：確認→完了',
+			],
+		]);
+		const { repairedCode } = repairMermaidCode(
+			'flowchart TD\n  A[開始] --> B[終了] %% ここまで(仮)\n  B --> C',
+		);
+		assert.equal(
+			repairedCode,
+			'flowchart TD\n  A[開始] --> B[終了]\n  %% ここまで(仮)\n  B --> C',
+		);
+	});
+
+	test('描かずに直しても、二重の円は二重の円のまま', () => {
+		const code = 'flowchart TD\n  A(((文字))) --> B(((a b)))';
+		assert.equal(
+			repairMermaidCode(code).repairedCode,
+			'flowchart TD\n  A(((文字))) --> B((("a b")))',
+		);
 	});
 });
