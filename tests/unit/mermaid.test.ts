@@ -156,6 +156,44 @@ test('画像なしの描画はinit、frontmatter、edge、shape、sequenceを許
 	assert.equal(prepare.mock.callCount(), cases.length);
 });
 
+test('上限を超えた図のエラーは、上限の数を入れた日本語にする（#1001）', async () => {
+	const arrows = (count: number) =>
+		`flowchart TD\n${' A --> B\n'.repeat(count)}`;
+	const comments = (count: number) =>
+		`flowchart TD\n A\n%%${'あ'.repeat(count)}`;
+	const { svg } = await renderMermaidSvg(arrows(500), 'limit');
+	assert.match(svg, /^<svg /);
+
+	const webMcp = { maxEdges: 50, maxTextSize: 10_000 };
+	for (const [code, limit, limits] of [
+		[arrows(501), '線や矢印の数が、上限（500本）'],
+		// Mermaid が先に自分の既定の上限（5,000本）と比べる数でも、このツールの上限を伝える
+		[arrows(5001), '線や矢印の数が、上限（500本）'],
+		[
+			`sequenceDiagram\n${' A->>B: 依頼\n'.repeat(501)}`,
+			'線や矢印の数が、上限（500本）',
+		],
+		[comments(50_000), 'コードの長さが、上限（50,000文字）'],
+		[arrows(51), '線や矢印の数が、上限（50本）', webMcp],
+		[comments(10_000), 'コードの長さが、上限（10,000文字）', webMcp],
+	] as const) {
+		await assert.rejects(
+			renderMermaidSvg(code, 'limit', 'default', undefined, limits),
+			{ message: `${limit}を超えています。図を分けてください。` },
+		);
+	}
+	const nested = Array.from({ length: 200 }, (_, i) => ' '.repeat(i) + i);
+	await assert.rejects(
+		renderMermaidSvg(`mindmap\n${nested.join('\n')}`, 'limit'),
+		{ message: '図が大きすぎるか、入れ子が深すぎます。図を分けてください。' },
+	);
+	// 書き間違いは、行と原因が分かる Mermaid の文のまま
+	await assert.rejects(
+		renderMermaidSvg('flowchart TD\n A[開始 --> B', 'limit'),
+		/^MermaidError: Error at line 2\b/,
+	);
+});
+
 test('図の中でテーマを指定したときだけ、画面側の色を混ぜない、その背景色を返す（#990）', async () => {
 	for (const [config, expected, nodeFill] of [
 		['fontSize: 16', undefined, '#123456'],
