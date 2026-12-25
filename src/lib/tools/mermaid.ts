@@ -9,6 +9,7 @@ import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
 import { parseColor } from './color.ts';
 import { contrast } from './mermaid-background.ts';
 import {
+	hasMath,
 	hasMisreadUnderscore,
 	removeUndrawableLabelMarkup,
 } from './mermaid-labels.ts';
@@ -496,7 +497,10 @@ export async function renderMermaidSvg(
 	}
 
 	await assertMermaidNoExternalImages(code);
-	const { default: mermaid } = await import('mermaid');
+	const { default: sharedMermaid, createMathMermaid } = await import(
+		'./mermaid-engine.ts'
+	);
+	let mermaid = sharedMermaid;
 
 	// 大きすぎる図で画面が固まらないよう、v12 と同じ上限にする。v12 で矢印の上限（500本）が効いていたのは
 	// フローチャートの仲間だけなので、ほかの種類は v13 の既定と同じ 5,000 本にする
@@ -514,6 +518,7 @@ export async function renderMermaidSvg(
 			limitsOf(error.limit === 'maxEdges' ? mermaid.detectType(code) : ''),
 		),
 	);
+	if (hasMath(code, own.diagramType)) mermaid = await createMathMermaid();
 	const limits = limitsOf(own.diagramType);
 	const explainLimit = (error: MermaidError) =>
 		explainMermaidLimit(error, limits);

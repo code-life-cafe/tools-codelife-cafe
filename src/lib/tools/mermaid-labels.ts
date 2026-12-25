@@ -8,6 +8,17 @@
 const HTML_LABEL_TYPES =
 	/^(?:agentflow|block|classDiagram|er|flowchart|kanban|mindmap|requirement|stateDiagram|swimlane|usecase)(?![a-z])/;
 
+/**
+ * 式（$$…$$）を組んで描く図か。v12 までが式を組んでいたのは、上の種類とシーケンス図だけ。
+ * ほかの種類の図と、1つだけの $$ は、文字のまま出ていた
+ */
+export function hasMath(code: string, diagramType: string): boolean {
+	return (
+		code.split('$$').length > 2 &&
+		(HTML_LABEL_TYPES.test(diagramType) || diagramType === 'sequence')
+	);
+}
+
 /** 前後で行が変わるタグ */
 const LINE_TAGS =
 	'blockquote|center|div|h[1-6]|hr|li|ol|p|pre|table|tbody|td|th|thead|tr|ul';
