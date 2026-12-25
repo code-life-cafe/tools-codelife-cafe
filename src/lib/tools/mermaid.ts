@@ -7,7 +7,7 @@ import type {
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
 import { parseColor, rgbToHex } from './color.ts';
-import { contrast } from './mermaid-background.ts';
+import { contrast, suitsDarkBackground } from './mermaid-background.ts';
 import {
 	hasMath,
 	hasMisreadUnderscore,
@@ -750,6 +750,9 @@ export async function renderMermaidSvg(
 		})
 		.catch(explainLimit);
 	assertMermaidSvgNoExternalImages(rendered.svg);
+	const ownBackground: string =
+		prepared.config.themeVariables?.background ??
+		(DARK_THEMES.includes(v13Theme) ? '#333333' : '#ffffff');
 	let { svg } = rendered;
 	if (rendered.diagramType === 'gantt') {
 		svg = separateMilestoneLabels(
@@ -760,17 +763,18 @@ export async function renderMermaidSvg(
 	} else if (
 		['gitGraph', 'mindmap'].includes(rendered.diagramType) &&
 		isDark &&
-		!ownTheme &&
-		!hasOwnColors
+		!hasOwnColors &&
+		// 図の中でテーマを指定した図の背景は、線の色でも決まる。深いマインドマップは、暗い線がよく見えるよう
+		// 明るい背景に置かれるので、もとの線の色で選び、暗い背景に置かれる図だけを替える。
+		// 画面のない所（単体テスト）では測れないので、暗い背景とみなす
+		(!ownTheme ||
+			!globalThis.document ||
+			suitsDarkBackground(svg, ownBackground))
 	) {
 		svg = brightenBranchLines(svg);
 	}
 	svg = nameMermaidSvg(svg);
-	if (!ownTheme) return { svg };
-	const ownBackground: string =
-		prepared.config.themeVariables?.background ??
-		(DARK_THEMES.includes(v13Theme) ? '#333333' : '#ffffff');
-	return { svg, ownBackground };
+	return ownTheme ? { svg, ownBackground } : { svg };
 }
 
 // ファイルを読み込む属性と、フォームの送信先
