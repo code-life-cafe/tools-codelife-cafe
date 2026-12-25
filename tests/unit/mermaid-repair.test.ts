@@ -1717,6 +1717,35 @@ describe('正しい図を書き換えない（#1011）', () => {
 		]);
 	});
 
+	test('日本語のIDに続く形は、IDの一部とみなさない', () => {
+		assertUntouched([
+			'flowchart TD\n  開始([開始]) --> 終了([終了])',
+			'flowchart TD\n  確認("内容を確認") --> 完了("完了")',
+			// ほかの行がIDだけで指す箱。名前を変えると、線が別の箱につながる
+			'flowchart TD\n  確認(内容を確認) --> 完了[完了]\n  完了 -->|やり直す| 確認',
+		]);
+	});
+
+	test('行の先頭がほかの図の構文と同じ語でも、閉じ忘れとみなさない', () => {
+		assertUntouched([
+			'stateDiagram-v2\n  [*] --> work\n  work --> break\n  break --> work',
+			'mindmap\n  root((制御構文))\n    if\n    loop\n    break',
+			'flowchart TD\n  loop[繰り返し] --> B',
+		]);
+	});
+
+	test('種類の名前で始まる行を、図の宣言と読まない', () => {
+		assertUntouched([
+			'journey\n  section 朝\n    準備: 5: 私\n    Kanban を更新: 3: 私',
+			'xychart-beta\n  title "売上"\n  x-axis [1月, 2月]\n  bar [10, 20]',
+		]);
+		const flowchart = 'flowchart TD\n  A --> B';
+		assert.equal(
+			extractMermaidCode(`Architecture\n${flowchart}`).code,
+			flowchart,
+		);
+	});
+
 	test('frontmatter の設定にある図の種類の名前を、図の宣言と読まない', () => {
 		const configs = '---\nconfig:\n  gantt:\n    barHeight: 30\n---\n';
 		const gantt = `${configs}gantt\n  設計 :a1, 2026-03-02, 3d`;
@@ -1736,11 +1765,18 @@ describe('正しい図を書き換えない（#1011）', () => {
 	test('本文とコメントの全角記号はそのまま返す', () => {
 		assertUntouched([
 			'gantt\n  title 2026-03-01(日) の作業\n  10：30 設計→実装（仮） :a1, 2026-03-02, 3d',
+			'gantt\n  title 進捗：2026-03-01(日)\n  section “春”の2026-03-02(月)\n  “設計”（仮） :a1, 2026-03-02, 3d',
 			'timeline\n  2020 : 設立（東京）：3人 : 東京→大阪',
+			'timeline\n  title “沿革”：国内\n  section 成長期：海外展開\n    2022 : 上場',
+			'journey\n  title 朝：平日\n  section 食事：朝\n    朝食：和食（魚）: 5: 私, 家族',
 			'mindmap\n  root((施策))\n    SNS（広告）\n    設計→実装：確認，修正',
 			'kanban\n  todo[未着手]\n    API（外部）の調査',
 			'flowchart TD\n  A["彼は“はい”と言う"] --> B',
 			'flowchart TD\n  %% 東京→大阪（仮）\n  A --> B',
+			'flowchart TD\n  accTitle: 東京(本社) --> 大阪(支社)\n  accDescr {\n    東京(本社)\n  }\n  A --> B',
+			// 名前の（）を半角にすると、色を読めなくなる
+			'sequenceDiagram\n  box rgb(230, 240, 255) 社内（東京）\n    participant A\n  end\n  A->>A: 確認',
+			'sequenceDiagram\n  alt 在庫あり：3個（以上）\n    A->>B: 発送\n  else 在庫なし→入荷待ち\n    B->>A: 保留\n  end',
 		]);
 	});
 
@@ -1750,7 +1786,12 @@ describe('正しい図を書き換えない（#1011）', () => {
 				'gantt\n  設計：前半 :a1, 2026-03-02 10：00, 3h\n  実装 ：a2, 2026-03-03(火), 3d',
 				'gantt\n  設計：前半 :a1, 2026-03-02 10: 00, 3h\n  実装: a2, 2026-03-03, 3d',
 			],
+			[
+				'gantt\n  dateFormat YYYY-MM-DD HH:mm\n  実装 ：a2, 2026-03-03(火) 10:00, 3h',
+				'gantt\n  dateFormat YYYY-MM-DD HH:mm\n  実装: a2, 2026-03-03 10:00, 3h',
+			],
 			['timeline\n  2020：設立', 'timeline\n  2020: 設立'],
+			['journey\n  朝食：和食：5：私', 'journey\n  朝食：和食: 5: 私'],
 			[
 				'mindmap\n　root［施策］\n　　販売（店舗）\n　　a[東京(本社)]',
 				'mindmap\n  root[施策]\n    販売（店舗）\n    a["東京(本社)"]',
@@ -1767,6 +1808,12 @@ describe('正しい図を書き換えない（#1011）', () => {
 				'flowchart TD\n  A{2026-03-01(日)} --> B[2026-03-02(月)]',
 				'flowchart TD\n  A{2026-03-01} --> B["2026-03-02(月)"]',
 			],
+			// 宣言に向きがない図と、宣言のない図
+			[
+				'---\ntitle: 全体\n---\nflowchart\n  A[東京(本社)] --> B',
+				'---\ntitle: 全体\n---\nflowchart\n  A["東京(本社)"] --> B',
+			],
+			['A --> B[東京(本社)]', 'A --> B["東京(本社)"]'],
 		]) {
 			assert.equal(repairMermaidCode(input).repairedCode, expected);
 		}

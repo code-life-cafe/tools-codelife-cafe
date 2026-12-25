@@ -346,6 +346,28 @@ ${GANTT_NAMES.map(({ leftTask }) => leftTask).join('\n')}
 	});
 }
 
+test('Mermaid: 図の中でガントチャートのリンクの色を指定しても、ほかの色は変わらない（#987）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	const drawBarColor = async (title: string, variables: object) => {
+		const init = `%%{init: ${JSON.stringify({ themeVariables: { primaryColor: '#ffcccc', ...variables } })}}%%`;
+		const svg = await drawMermaid(
+			page,
+			`${init}\ngantt\n title ${title}\n dateFormat YYYY-MM-DD\n section A\n TASK :a, 2026-01-05, 3d`,
+			title,
+		);
+		return svg
+			.locator('rect.task')
+			.evaluate((bar) => getComputedStyle(bar).fill);
+	};
+	const plain = await drawBarColor('PLAIN', {});
+	expect(
+		await drawBarColor('LINK COLOR', { taskTextClickableColor: '#c00000' }),
+	).toBe(plain);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
 	test(`Mermaid: 図の先頭でテーマを指定した図は、その配色に合う背景に描かれ、文字を読める（サイトの表示 ${colorScheme}、#990）`, async ({
 		page,

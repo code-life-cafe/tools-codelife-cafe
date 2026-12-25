@@ -552,6 +552,14 @@ flowchart TD
 				'---\nconfig:\n  kanban:\n    sectionWidth: 300\n---\nkanban\n  todo[未着手]\n    t1[調査]',
 			],
 			['平行四辺形', 'flowchart TD\n  A[/平行四辺形/] --> B[\\出力\\]'],
+			['開始', 'flowchart TD\n  開始([開始]) --> 終了([終了])'],
+			['サーバー→DB', 'stateDiagram-v2\n  通信中 : サーバー→DB'],
+			['break', 'stateDiagram-v2\n  work --> break\n  break --> work'],
+			[
+				'成長期：海外展開',
+				'timeline\n  section 創業期\n    2020 : 設立\n  section 成長期：海外展開\n    2022 : 上場',
+			],
+			['朝食：和食', 'journey\n  section 食事\n    朝食：和食: 5: 私'],
 		]) {
 			await autoRepair.uncheck();
 			const svg = await drawDiagram(page, code, label);
@@ -600,6 +608,16 @@ flowchart TD
 		await expect
 			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 			.toBe('flowchart TD\n  A[開始] --> B[終了]');
+
+		// 自動修復をオフにすると、描き直しを待たずに押しても、入力がそのまま写る
+		const autoRepair = page.getByRole('switch', { name: '日本語・AI修復' });
+		await autoRepair.uncheck();
+		await page.getByRole('button', { name: 'コピー' }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe('flowchart TD\n  A[開始] → B[終了]');
+		await autoRepair.check();
+		await expect(apply).toBeVisible();
 
 		// 描き直しを待たずに押しても、書き足した行は消えない
 		await textarea.fill('flowchart TD\n  A[開始] → B[終了]\n  B --> C[次へ]');

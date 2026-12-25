@@ -33,6 +33,8 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 		for (const [label, repaired] of [
 			['東京：大阪', '東京: 大阪'],
 			['東京 → 大阪', '東京 --&gt; 大阪'],
+			['サーバー→DB', 'サーバー--&gt;DB'],
+			['ユーザー → サーバー', 'ユーザー --&gt; サーバー'],
 			['りんご，みかん', 'りんご, みかん'],
 			['OK（良い）', 'OK(良い)'],
 			['It’s', "It's"],
@@ -49,6 +51,15 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 			assert.deepEqual(repair.changes, []);
 			assert.ok(drawing?.svg.includes(label));
 		}
+
+		// 長い文は、折り返す所に「-」が入る
+		const code = 'stateDiagram-v2\n  a : 在庫なし：入荷待ち';
+		const { draw } = createCanvas({
+			[code]: text('a', '在庫なし：入荷-', '待ち'),
+			[code.replace('：', ': ')]: text('a', '在庫なし: 入荷待ち'),
+		});
+		const { repair } = await drawWithRepair(code, true, draw);
+		assert.equal(repair.repairedCode, code);
 	});
 
 	test('そのまま描けても、直すと線や箱に変わる図は直す', async () => {
@@ -72,6 +83,14 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 			assert.equal(repair.isModified, true);
 			assert.ok(drawing?.svg.includes(after));
 		}
+	});
+
+	test('そのまま描けた図は、閉じ忘れとみなさない', async () => {
+		const code = 'sequenceDiagram\n  loop 毎朝\n  A->>B: 依頼';
+		const { drawn, draw } = createCanvas({ [code]: text('毎朝', '依頼') });
+		const { repair } = await drawWithRepair(code, true, draw);
+		assert.deepEqual(drawn, [code]);
+		assert.equal(repair.isModified, false);
 	});
 
 	test('そのまま描けて、直すと描けなくなる図は、直さない', async () => {
