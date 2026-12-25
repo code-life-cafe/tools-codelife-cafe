@@ -807,13 +807,27 @@ function removeExternalReferences(element: Element): void {
  * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
  * 画面ではCSPが外部の画像などを止めるが、保存したファイルにはCSPが付かないので、参照を取り除く。
  * v13 が描く図に、取り除く参照は見つかっていない。assertMermaidSvgNoExternalImages と二重の守りとして残す。
+ * background を渡すと、図の後ろをその色で塗る。CSS の背景を読まないソフトでも見えるよう、四角形で入れる。
  */
-export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
+export function serializeMermaidSvg(
+	svgElement: SVGSVGElement,
+	background?: string,
+): string {
 	const saved = svgElement.cloneNode(true) as SVGSVGElement;
 	// template の中身は、画面に出ず querySelectorAll でも見つからないのに、ファイルには書き出される
 	for (const template of saved.querySelectorAll('template')) template.remove();
 	for (const element of [saved, ...saved.querySelectorAll('*')]) {
 		removeExternalReferences(element);
+	}
+	if (background) {
+		const { x, y, width, height } = svgElement.viewBox.baseVal;
+		const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+		for (const [name, value] of Object.entries({ x, y, width, height })) {
+			rect.setAttribute(name, String(value));
+		}
+		rect.setAttribute('fill', background);
+		// 読み上げに使う題と説明は、先頭に置く決まりなので、その後ろに入れる
+		saved.insertBefore(rect, saved.querySelector(':scope > :not(title, desc)'));
 	}
 	return new XMLSerializer().serializeToString(saved);
 }
