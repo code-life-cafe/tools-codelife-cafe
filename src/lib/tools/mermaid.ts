@@ -531,15 +531,23 @@ function separateMilestoneLabels(svg: string): string {
 
 /**
  * C4 の境界の名前を、暗い背景の上でも読める色に替える。配色の設定（c4BoundaryColor）では、線の色も一緒に変わる。
- * 境界の色を図の本文で塗った図は、名前がその色の上に載るので、Mermaid が選んだ色のままにする
+ * 図の本文で塗った境界と、その中の境界の名前は、塗った色の上に載るので、Mermaid が選んだ色のままにする
  */
 function recolorC4Boundaries(svg: string, color: string): string {
-	if (/<g class="c4-boundary[^>]*><rect [^>]* fill="(?!none")/.test(svg)) {
-		return svg;
-	}
+	// 塗った境界の四角の左・上・右・下。外側の境界は、その中の境界より先に描かれる
+	const painted: number[][] = [];
+	let isOnPaint = false;
 	return svg.replace(
-		/(<text class="c4-boundary-[^>]* fill=")#444444/g,
-		`$1${color}`,
+		/<g class="c4-boundary[^>]*><rect x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"[^>]* fill="([^"]*)|(<text class="c4-boundary-[^>]* fill=")#444444/g,
+		(tag, x, y, width, height, fill, name) => {
+			if (name) return isOnPaint ? tag : name + color;
+			if (fill !== 'none') painted.push([+x, +y, +x + +width, +y + +height]);
+			isOnPaint = painted.some(
+				([left, top, right, bottom]) =>
+					left <= +x && +x < right && top <= +y && +y < bottom,
+			);
+			return tag;
+		},
 	);
 }
 
