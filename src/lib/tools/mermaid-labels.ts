@@ -23,9 +23,13 @@ const PART = String.raw`${GAP}(?:${TAG}|${ICON}|<br\s*/?>)`;
 /** 続けて書いた、描けないタグとアイコンのまとまり。間の改行のタグも含める */
 const RUN = `(?:${TAG}|${ICON})(?:${PART})*(?!${PART})`;
 
+// 旗の形（A>文字]）と、雲・爆発の形（a)文字( と a))文字((）の囲み。
+// タグの終わりや矢印の「>」と、文字の中のかっこは、囲みとみなさない
+const SHAPE_OPEN = String.raw`(?<!<[^<>]*|[-\s<>=.])>|^[^()"\r\n]*\)\)?`;
+const SHAPE_CLOSE = String.raw`\(\(?${GAP}$`;
 // ラベルの囲みや線（-- 文字 -->）の内側と、行や太字などの始まり・終わり
-const OPEN = String.raw`(?<=(?:[[({|"'\`][/\\]?|--|==|-\.)${GAP})`;
-const CLOSE = String.raw`(?=${GAP}(?:[/\\]?["'\`\])}|]|--|==|\.-))`;
+const OPEN = String.raw`(?<=(?:[[({|"'\`][/\\]?|--|==|-\.|${SHAPE_OPEN})${GAP})`;
+const CLOSE = String.raw`(?=${GAP}(?:[/\\]?["'\`\])}|]|--|==|\.-|${SHAPE_CLOSE}))`;
 const START = String.raw`(?<=(?:^|\s:|<\w[^<>]*>)${GAP})`;
 const END = `(?=${GAP}(?:$|</))`;
 
@@ -35,9 +39,11 @@ const LABEL_PARTS = new RegExp(
 		String.raw`(?<![\s\S])\s*---${GAP}$[\s\S]*?^${GAP}---${GAP}$`,
 		String.raw`%%\{[\s\S]*?(?:\}%%|(?![\s\S]))`,
 		`^${GAP}%%.*`,
-		String.raw`^${GAP}(?:callback|click|link)\s.*`,
-		String.raw`\bicon${GAP}:${GAP}["']?[^"',}\s]*`,
+		// 箱の名前が link などの行（link --> 乙["丙"]）は、リンク先を書く行ではない
+		String.raw`^${GAP}(?:callback|click|link)[^\S\r\n]+(?![ox]?(?:--|==|-\.)|[&:<|}~])\S[^"\r\n]*".*`,
+		String.raw`\bicon["']?${GAP}:${GAP}["']?[\w-]+:[\w-]+(?=["']?${GAP}(?:[,}]|$))`,
 		String.raw`(^${GAP}::icon\([^)\r\n]*\)${GAP}$)`,
+		String.raw`(?=f)(?<=^${GAP}subgraph[^\S\r\n]${GAP})((?:${ICON})+)$`,
 		`(?=[<f])(?:(${OPEN}${RUN}${CLOSE}|${START}(?:${ICON})+(?=$))|((?:${OPEN}|${START})${RUN}|${RUN}(?:${CLOSE}|${END}))|(${RUN}))`,
 	].join('|'),
 	'gm',
@@ -56,12 +62,15 @@ export function removeUndrawableLabelMarkup(
 		(
 			part: string,
 			iconLine: string | undefined,
+			subgraphTitle: string | undefined,
 			wholeLabel: string | undefined,
 			atEdge: string | undefined,
 			inside: string | undefined,
 		) => {
 			// ラベルが空になると、読めない図になる
 			if (wholeLabel) return '#160;';
+			// subgraph の見出しの #160; は、引用符の中でだけ読める
+			if (subgraphTitle) return '"#160;"';
 			if (iconLine || atEdge) return '';
 			if (!inside) return part;
 			return LINE_BREAK.test(inside) ? '<br>' : inside.replace(MARKUP, '');

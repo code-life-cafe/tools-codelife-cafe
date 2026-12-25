@@ -547,12 +547,22 @@ export async function renderMermaidSvg(
 		.prepare(code, { config })
 		.catch(explainLimit);
 	assertMermaidModelNoExternalImages(own.diagramType, prepared.parse.model);
-	const drawnCode = removeUndrawableLabelMarkup(code, own.diagramType);
+	let drawnCode = removeUndrawableLabelMarkup(code, own.diagramType);
 	if (drawnCode !== code) {
 		// 書き換えで画像の構文が現れることもあるので、書き換えた後も同じように調べる
 		await assertMermaidNoExternalImages(drawnCode);
-		const { parse } = await mermaid.prepare(drawnCode, { config });
-		assertMermaidModelNoExternalImages(own.diagramType, parse.model);
+		const rewritten = await mermaid
+			.prepare(drawnCode, { config })
+			.catch(() => undefined);
+		if (rewritten) {
+			assertMermaidModelNoExternalImages(
+				own.diagramType,
+				rewritten.parse.model,
+			);
+		} else {
+			// 書き換えたせいで読めなくなった図は、タグなどが文字で出ても、書いたとおりの本文で描く
+			drawnCode = code;
+		}
 	}
 	const rendered = await mermaid
 		.render(`mermaid-render-${containerId}-${Date.now()}`, drawnCode, {
