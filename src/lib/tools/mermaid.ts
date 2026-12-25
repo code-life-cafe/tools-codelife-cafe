@@ -160,12 +160,15 @@ export const MONO_THEME_VARIABLES = {
 	},
 } as const;
 
-// 暗いモノクロの背景に直接載る、パケット図の題と番号の色。指定しないと、黒くなる。
-// MONO_THEME_VARIABLES に入れると、図の中の指定（themeVariables の packet の欄）より優先されてしまう
-const DARK_PACKET_TEXT = {
+// 暗いモノクロの、指定しないと読めない文字の色。
+// MONO_THEME_VARIABLES に入れると、図の中の指定（themeVariables の packet の欄など）より優先されてしまう
+const DARK_MONO_TEXT = {
+	// パケット図の題と番号は、背景に直接載るのに、黒くなる
 	packetTitleColor: '#f5f5f5',
 	packetStartByteColor: '#f5f5f5',
 	packetEndByteColor: '#f5f5f5',
+	// 年表・マインドマップ・ツリーマップの箱のうち、この番号だけが明るい灰色になる
+	cScaleLabel8: 'black',
 };
 // 暗いモノクロの背景に直接載る、C4 の境界の名前の色
 const DARK_C4_BOUNDARY_TEXT = '#a3a3a3';
@@ -233,6 +236,8 @@ const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
 		gitBranchLabel3: 'black',
 	},
 	'classic-dark': {
+		cScaleLabel7: 'white',
+		cScaleLabel11: 'white',
 		gitBranchLabel0: 'black',
 		gitBranchLabel2: 'black',
 		gitBranchLabel3: 'white',
@@ -626,7 +631,7 @@ export async function renderMermaidSvg(
 		...(!hasOwnColors && {
 			...LABEL_THEME_VARIABLES[v13Theme],
 			c4ElementAltTextColor: '#171717',
-			...(isDarkMono && DARK_PACKET_TEXT),
+			...(isDarkMono && DARK_MONO_TEXT),
 		}),
 		...(!ownTheme && themeVariables),
 		// v13 のブロック図の円柱は、ふたの分の高さが足りず、文字がふたの線に重なる
