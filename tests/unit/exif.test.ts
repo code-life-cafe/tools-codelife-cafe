@@ -976,3 +976,70 @@ test('画像データ（SOS）までたどれない JPEG は、成功扱いに�
 		);
 	}
 });
+
+/** 画像データのあとに、GPS 入りの EXIF を持つ2枚目が付いた JPEG */
+const withTrailingGpsImage = (main: number[]) =>
+	new Uint8Array([...main, ...buildJpegWithExif(buildGpsTiff('II'))]);
+const hasExifHeader = (data: Uint8Array) =>
+	Buffer.from(data).includes(Buffer.from('Exif\0\0'));
+
+test('画像データの後で構造が崩れた JPEG でも、後ろの画像の EXIF・GPS を出力しない（#1025）', () => {
+	const scan = [0xff, 0xd8, 0xff, 0xda, 0, 2, 0x11];
+	const cases: [string, number[]][] = [
+		['予約済みのマーカー', [...scan, 0xff, 0x10, 0, 2, 0x22, 0xff, 0xd9]],
+		[
+			'セグメントの後の余分なバイト',
+			[...scan, 0xff, 0xc4, 0, 2, 0x22, 0xff, 0xd9],
+		],
+		['長さが不正', [...scan, 0xff, 0xc4, 0, 1, 0x22, 0xff, 0xd9]],
+		['長さが末尾を越える', [...scan, 0xff, 0xc4, 0xff, 0xff, 0xff, 0xd9]],
+		['長さが後ろの画像まで届く', [...scan, 0xff, 0xfe, 0, 60, 0xff, 0xd9]],
+	];
+	for (const [name, main] of cases) {
+		const input = withTrailingGpsImage(main);
+		assert.equal(hasExifHeader(input), true, name);
+		const result = stripMetadata(input, 'jpeg');
+		assert.equal(hasExifHeader(result.data), false, name);
+		assert.deepEqual([...result.data.subarray(0, 7)], scan, name);
+	}
+});
+
+test('どの1バイトが壊れても、EXIF を残したまま成功しない（#1025）', () => {
+	const main = [
+		...buildJpegWithExif(buildGpsTiff('MM')).subarray(0, -6),
+		...[0xff, 0xdb, 0, 5, 1, 2, 3, 0xff, 0xda, 0, 4, 1, 2, 0x11, 0xff, 0],
+		...[0x22, 0xff, 0xc4, 0, 4, 9, 9, 0xff, 0xda, 0, 2, 0x33, 0xff, 0xd9],
+	];
+	const original = withTrailingGpsImage(main);
+	const exifHeaders = [6, main.length + 6];
+	let succeeded = 0;
+	for (let at = 3; at < main.length; at++) {
+		// EXIF の識別子そのものが壊れたものは、EXIF として読めないので対象外
+		if (exifHeaders.some((start) => at >= start && at < start + 10)) continue;
+		for (const value of [
+			0x00, 0x01, 0x10, 0x7f, 0xd8, 0xd9, 0xda, 0xe1, 0xff,
+		]) {
+			const input = original.slice();
+			input[at] = value;
+			let data: Uint8Array;
+			try {
+				data = stripMetadata(input, 'jpeg').data;
+			} catch {
+				continue;
+			}
+			succeeded++;
+			assert.equal(hasExifHeader(data), false, `${at} バイト目が ${value}`);
+		}
+	}
+	assert.ok(succeeded > 0);
+});
+
+test('余分なバイトがあっても開ける JPEG は、余分なバイトを除いて処理し、警告する（#1025）', () => {
+	const exif = [...buildJpegWithExif(buildGpsTiff('II')).subarray(2, -6)];
+	const image = [0xff, 0xda, 0, 2, 0x11, 0xff, 0xd9];
+	const input = [0xff, 0xd8, ...exif, 0x12, 0x34, 0xff, 0x00, ...image];
+	const result = stripMetadata(new Uint8Array(input), 'jpeg');
+	assert.deepEqual([...result.data], [0xff, 0xd8, ...image]);
+	assert.equal(result.warnings.length, 1);
+	assert.match(result.warnings[0], /壊れている部分を取り除きました/);
+});
