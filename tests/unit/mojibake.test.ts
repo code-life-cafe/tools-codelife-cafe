@@ -388,6 +388,213 @@ test('理由のメッセージは空でない（empty を除く）', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Issue #973: EUC-JP の文章を Shift_JIS として読んだ文字化け（半角カタカナが並ぶ表示）の復元
+// ---------------------------------------------------------------------------
+
+let eucJpBytesByChar: Map<string, number[]> | undefined;
+
+/** 文章を EUC-JP のバイト列にする（TextDecoder の逆引き。ASCII はそのまま）。 */
+function eucJp(text: string): number[] {
+	if (!eucJpBytesByChar) {
+		eucJpBytesByChar = new Map();
+		for (let lead = 0xa1; lead <= 0xfe; lead++) {
+			for (let trail = 0xa1; trail <= 0xfe; trail++) {
+				const char = readAs('euc-jp', [lead, trail]);
+				if (char !== '\ufffd' && [...char].length === 1) {
+					if (!eucJpBytesByChar.has(char)) {
+						eucJpBytesByChar.set(char, [lead, trail]);
+					}
+				}
+			}
+		}
+	}
+	const bytes: number[] = [];
+	for (const char of text) {
+		const mapped =
+			char < '\u0080' ? [char.charCodeAt(0)] : eucJpBytesByChar.get(char);
+		assert.ok(mapped, `EUC-JP にない文字: ${char}`);
+		bytes.push(...mapped);
+	}
+	return bytes;
+}
+
+/**
+ * バイト列を、ブラウザ（WHATWG Encoding）と同じ手順で Shift_JIS として読む。
+ * Node.js の TextDecoder は、読めない組の扱いがブラウザと違う（先頭バイトのあとの FD・FE を
+ * 別の「�」にする、など）。画面に出るのと同じ表示を作るために、読めない組の扱いだけを仕様のとおりに書く:
+ * 先頭バイトと次のバイトの組が文字にならないとき、次のバイトが ASCII なら「�」は先頭の1バイト分、
+ * ASCII でなければ2バイト分。
+ */
+function readAsShiftJisInBrowser(bytes: number[]): string {
+	let text = '';
+	for (let i = 0; i < bytes.length; ) {
+		const lead = bytes[i];
+		const isLead =
+			(lead >= 0x81 && lead <= 0x9f) || (lead >= 0xe0 && lead <= 0xfc);
+		if (!isLead) {
+			text += lead === 0x80 ? '\u0080' : readAs('shift_jis', [lead]);
+			i++;
+			continue;
+		}
+		const trail = bytes[i + 1];
+		const char =
+			trail === undefined ? '\ufffd' : readAs('shift_jis', [lead, trail]);
+		if (char !== '\ufffd' && [...char].length === 1) {
+			text += char;
+			i += 2;
+			continue;
+		}
+		text += '\ufffd';
+		i += trail !== undefined && trail >= 0x80 ? 2 : 1;
+	}
+	return text;
+}
+
+/** EUC-JP で保存した文章を、ブラウザが Shift_JIS として読んだときの表示。 */
+function eucJpShownAsShiftJis(source: string): string {
+	return readAsShiftJisInBrowser(eucJp(source));
+}
+
+describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文字化け（#973）', () => {
+	test('2バイト目が FA〜FC の漢字が IBM拡張漢字として表示されていても、欠けなく戻して最上位に出す', () => {
+		// 「字」= BB FA、「化」= B2 BD。Shift_JIS として読むと FA B2 が「嵂」になる。
+		// 「嵂」は Shift_JIS に ED 96 と FA B2 の2つのバイト列があり、FA B2 に戻さないと読み直せない。
+		const display = eucJpShownAsShiftJis('文字化けのテストです。');
+		assert.equal(display, 'ﾊｸｻ嵂ｽ､ｱ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].text, '文字化けのテストです。');
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].lostCount, 0);
+		assert.deepEqual(result.reasons, []);
+	});
+
+	test('「�」のとなりに、元の文章にない文字を出さない（1バイトの欠けと2バイトの欠けを区別する）', () => {
+		const source = 'やセル内改行を自動で判定';
+		const display = eucJpShownAsShiftJis(source);
+		// 「ル」の2バイト目と「内」の1バイト目（EB C6）、「改」の2バイト目（FE）、「定」の2バイト目（EA）が「�」になる。
+		// 「を」の2バイト目と「自」の1バイト目（F2 BC）は、私用領域の文字（U+E1F3）になる。
+		assert.equal(display, '､茹ｻ･\ufffd箚\ufffdｹﾔ､\ue1f3ｫﾆｰ､ﾇﾈｽﾄ\ufffd');
+		const candidate = analyzeMojibake(display).candidates.find(
+			(item) => item.id === 'euc-jp@shift_jis',
+		);
+		assert.ok(candidate, '同じ取り違えの候補がない');
+		assert.ok(
+			isSourceWithGaps(candidate.text, source),
+			`元の文章にない文字がある: ${candidate.text}`,
+		);
+		// 片方のバイトしか残っていない「ル」「内」「改」「定」だけが「�」になり、ほかは読める。
+		assert.equal(candidate.text, 'やセ\ufffd行を自動で判\ufffd');
+		assert.equal(candidate.lostCount, 2);
+	});
+
+	test('2つの文章が同じ表示になる箇所は、どちらの文字も出さずに「�」にする', () => {
+		// 「誤り」（B8 ED・A4 EA）と「効占」（B8 FA・C0 EA）は、どちらも「ｸ惕熙」と表示される
+		// （Shift_JIS では ED A4 と FA C0 が同じ「惕」になるため）。表示からは区別できない。
+		const display = eucJpShownAsShiftJis('誤りが');
+		assert.equal(display, 'ｸ惕熙ｬ');
+		assert.equal(eucJpShownAsShiftJis('効占が'), display);
+		assert.deepEqual(
+			analyzeMojibake(display).candidates.map((item) => [
+				item.id,
+				item.text,
+				item.lostCount,
+			]),
+			[['euc-jp@shift_jis', '\ufffdが', 1]],
+		);
+	});
+
+	test('「�」が複数あって文字の区切りが決まらない範囲は「�」にし、ASCII で区切られた別の範囲は読む', () => {
+		// 「日本語」の範囲は、「�」が1バイトか2バイトかで2通りに読めて、どちらも EUC-JP の文章として成り立つ。
+		// 半角スペースのあとは、新しい文字から始まるので、前の範囲に関係なく読める。
+		const display = eucJpShownAsShiftJis('日本語 (EUC-JP) のテストです。');
+		assert.equal(display, 'ﾆ\ufffdﾜｸ\ufffd (EUC-JP) ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].text, '\ufffd (EUC-JP) のテストです。');
+		assert.equal(result.candidates[0].lostCount, 1);
+	});
+
+	test('EUC-JP の3バイトの文字（「é」など）があっても、後ろの文字の区切りを合わせて読む', () => {
+		// 「é」は EUC-JP で 8F AB B1。Shift_JIS として読むと、8F AB が「将」、B1 が「ｱ」になる。
+		const bytes = [...eucJp('caf'), 0x8f, 0xab, 0xb1, ...eucJp(' の文字化け')];
+		assert.equal(readAs('euc-jp', bytes), 'café の文字化け');
+		const display = readAsShiftJisInBrowser(bytes);
+		assert.equal(display, 'caf将ｱ ､ﾎﾊｸｻ嵂ｽ､ｱ');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].text, 'café の文字化け');
+		assert.equal(result.candidates[0].lostCount, 0);
+	});
+
+	test('サイトの紹介文の語句で、候補の「�」以外の部分が元の文章と一致する', () => {
+		// どれも、直す前は「�」のとなりや IBM拡張漢字のあとに、元の文章にない漢字が出ていた語句。
+		const sources = [
+			'文字数',
+			'既存の',
+			'の日付を',
+			'セル修正',
+			'種類判定',
+			'処理命令',
+			'非対応文字',
+			'英字A-Z',
+			'になるため',
+			'安全に伏字',
+			'画像への文字入れ',
+			'ファイル名や文字の内容を通信',
+			'一部の漢字や絵文字は4バイト',
+			'変更をJSONパス付きで一覧表示する無料ツール',
+			'写真などでは文字のない部分から誤った文字が出ることもあるため',
+		];
+		for (const source of sources) {
+			const candidate = analyzeMojibake(
+				eucJpShownAsShiftJis(source),
+			).candidates.find((item) => item.id === 'euc-jp@shift_jis');
+			// 欠けが多くて候補にならない語句があってもよい。候補を出すなら、元の文章にない文字を入れない。
+			if (!candidate) continue;
+			assert.ok(
+				isSourceWithGaps(candidate.text, source),
+				`${source}: 元の文章にない文字がある: ${candidate.text}`,
+			);
+		}
+	});
+
+	test('半角カタカナと記号だけの表示で、逆向きの読み方の漢字だけの候補を、正しい候補より上に出さない', () => {
+		const source = 'GitHub Flavored Markdown（GFM）。';
+		const display = eucJpShownAsShiftJis(source);
+		assert.equal(display, 'GitHub Flavored Markdown｡ﾊGFM｡ﾋ｡｣');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].text, source);
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.deepEqual(
+			result.candidates.filter((item) => item.id === 'shift_jis@euc-jp'),
+			[],
+			'半角カタカナから作った漢字だけの候補は出さない',
+		);
+
+		// 正しい候補が点数の下限に届かない文章でも、半角カタカナから作った漢字だけの候補は出さない。
+		const range = analyzeMojibake(eucJpShownAsShiftJis('±3／±5／±10年'));
+		assert.deepEqual(
+			range.candidates.filter((item) => item.id === 'shift_jis@euc-jp'),
+			[],
+		);
+	});
+
+	test('半角カタカナと「�」だけの入力から、漢字だけの候補を作らない', () => {
+		const japanese = eucJpShownAsShiftJis('日本語');
+		assert.equal(japanese, 'ﾆ\ufffdﾜｸ\ufffd');
+		for (const input of [japanese, '\ufffdｽ', '\ufffdｽ abc \ufffdｽ']) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(
+				result.candidates.map((item) => `${item.id}: ${item.text}`),
+				[],
+				input,
+			);
+			assert.ok(result.reasons.includes('has-replacement'), input);
+		}
+	});
+});
+
+// ---------------------------------------------------------------------------
 // Issue #965: 文字化けを作る（garbleText）と、復元側の理由 replacement-garbled
 // ---------------------------------------------------------------------------
 
@@ -717,17 +924,14 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		// 「字」の2バイト目（FA）と「化」の1バイト目（B2）が、IBM拡張漢字の「嵂」（FA B2）として表示される。
 		// 表示に「�」はなく、どのバイトも失われていない。
 		assert.equal(item.text, 'ﾊｸｻ嵂ｽ､ｱ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
-		// 復元は「嵂」を NEC選定IBM拡張（ED・EE）のバイト列に戻すので、同じ組み合わせの候補は出るが、
-		// 元の文章とは別の文字の並びになる（既存の制約）。この場合は「一部が欠けます」ではなく「元に戻せません」と表示する。
+		// 「嵂」には Shift_JIS のバイト列が2つある（NEC選定IBM拡張の ED 96 と、IBM拡張の FA B2）。
+		// EUC-JP の文字の組として成り立つのは FA B2 だけなので、復元は元の文章に戻る（#973）。
 		const candidates = analyzeMojibake(item.text).candidates;
-		const same = candidates.find((candidate) => candidate.id === item.id);
-		assert.ok(same, '同じ組み合わせの候補がない');
-		assert.ok(!isSourceWithGaps(same.text, source));
-		assert.ok(!candidates.some((candidate) => candidate.text === source));
-		assert.equal(item.restore, 'none');
-		assert.deepEqual(garbleNotes(item), [
-			'このツールでは、この表示から元の文章を特定できません。',
-		]);
+		assert.equal(candidates[0].id, item.id);
+		assert.equal(candidates[0].text, source);
+		assert.equal(item.restore, 'full');
+		assert.equal(item.lostCount, 0);
+		assert.deepEqual(garbleNotes(item), []);
 	});
 
 	test('lostCount: full は 0、none は表示のなかの「�」の箇所の数', () => {
@@ -1145,32 +1349,41 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.equal(input, 'こんにちは、世界');
 	});
 
-	test('「?」に置き換えた文字があり、残りも別の文字の並びになる結果は「元に戻せません」（#1002）', () => {
-		// 絵文字は EUC-JP にないので「?」になる。残りを Shift_JIS として読んだ表示を復元に渡すと、
-		// 同じ組み合わせの候補は出るが、「?」のほかも元の文章と違う文字の並びになる。
-		const source = '文字化けのテストです。😀';
-		const item = garbled(source, 'euc-jp@shift_jis');
-		assert.equal(item.unsupportedCount, 1);
+	test('同じ組み合わせの候補が出ても、別の文字の並びになる結果は「元に戻せません」（#1002）', () => {
+		// 「凛」（E5 87 9B）の後ろの2バイトは、Shift_JIS として読むと「∩」（87 9B）になる。
+		// 「∩」には Shift_JIS のバイト列が2つあり（81 BF と 87 9B）、復元は 81 BF に戻すので、
+		// 同じ組み合わせの候補は出るが、「凛」が別の文字（「偿」）になる（UTF-8 に戻すときの既存の制約）。
+		const source = 'る凛';
+		const item = garbled(source, 'utf-8@shift_jis');
+		assert.equal(item.text, '繧句∩');
 		const same = analyzeMojibake(item.text).candidates.find(
-			(candidate) => candidate.id === 'euc-jp@shift_jis',
+			(candidate) => candidate.id === 'utf-8@shift_jis',
 		);
 		assert.ok(same, '同じ組み合わせの候補が出る');
-		// 保存したとおりに読めた場合の文章（絵文字だけが「?」）とは、欠けを除いても一致しない。
-		assert.ok(same.text.startsWith('文'), same.text);
-		assert.ok(!same.text.startsWith('文字化け'), same.text);
-		assert.ok(same.text.endsWith('?'), same.text);
+		// 欠けを除いても、元の文章とは一致しない。
+		assert.ok(same.text.startsWith('る'), same.text);
+		assert.ok(!isSourceWithGaps(same.text, source), same.text);
 		assert.equal(item.restore, 'none');
 		assert.equal(garbleRestoreLabel(item), '元に戻せません');
 		assert.ok(
 			garbleNotes(item).some((note) => note.includes('特定できません')),
 			garbleNotes(item).join(' / '),
 		);
-		// 「?」になった文字だけが違う結果は「一部が欠けます」のまま。
-		for (const text of ['こんにちは😀', 'テスト😀です']) {
+	});
+
+	test('「?」に置き換えた文字だけが違う結果は「一部が欠けます」（#1002）', () => {
+		// 絵文字は EUC-JP にないので「?」になる。残りは元の文章のとおりに戻る。
+		// 「文字化けのテストです。😀」は、#973 の前は IBM拡張漢字のところで別の文字の並びになり、「元に戻せません」だった。
+		for (const text of [
+			'こんにちは😀',
+			'テスト😀です',
+			'文字化けのテストです。😀',
+		]) {
 			const replaced = garbled(text, 'euc-jp@shift_jis');
 			assert.equal(replaced.unsupportedCount, 1, text);
 			assert.equal(replaced.restore, 'partial', text);
 			assert.equal(replaced.lostCount, 0, text);
+			assert.equal(garbleRestoreLabel(replaced), '一部が欠けます', text);
 		}
 	});
 
@@ -1918,8 +2131,14 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 				!result.reasons.includes('replacement-garbled'),
 				`${JSON.stringify(input)}: ${result.reasons.join(',')}`,
 			);
+			// 跡とはみなさないが、半角カタカナから作った漢字だけの候補（「�漆」など）も出さない（#973）。
+			// 「�」と半角カタカナだけの表示からは、どちらの文章だったのかを決められない。
 			assert.ok(
-				result.candidates.some((item) => item.text.includes('漆')),
+				result.reasons.includes('has-replacement'),
+				JSON.stringify(input),
+			);
+			assert.ok(
+				!result.candidates.some((item) => item.id === 'shift_jis@euc-jp'),
 				JSON.stringify(input),
 			);
 		}
