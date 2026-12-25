@@ -518,7 +518,11 @@ export async function renderMermaidSvg(
 			limitsOf(error.limit === 'maxEdges' ? mermaid.detectType(code) : ''),
 		),
 	);
-	if (hasMath(code, own.diagramType)) mermaid = await createMathMermaid();
+	// WebMCP の上限（文字と矢印の数）では、式を組む時間を抑えられない（64文字の式で、画面が7秒止まる）。
+	// v12 までと同じく、WebMCP では文字のまま描く
+	if (!renderLimits && hasMath(code, own.diagramType)) {
+		mermaid = await createMathMermaid();
+	}
 	const limits = limitsOf(own.diagramType);
 	const explainLimit = (error: MermaidError) =>
 		explainMermaidLimit(error, limits);
