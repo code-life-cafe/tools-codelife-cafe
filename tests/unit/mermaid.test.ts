@@ -438,6 +438,9 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 		],
 		[`mask:url( 'data:image/svg+xml,(")\\23 m' )`, 'mask:none'],
 		['fill:url(data:image/svg+xml;base64,AAAA#p', 'fill:none'],
+		// 参照の中に別の参照がある書き方。中だけを外すと、残りがつながって別の参照になる
+		['filter:url("data:,url(x" ) #f")', 'filter:none #f")'],
+		[`/*url("data:*/fill:url('a.svg')/*")*/`, '/*none*/'],
 	]) {
 		assert.equal(removeExternalCssUrls(css), expected);
 	}
@@ -445,6 +448,7 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 		'fill:url(#grad)',
 		"marker-end:url( '#arrow' )",
 		'background:url("data:image/png;base64,AAAA")',
+		'background:url("data:image/png;base64,AA\\\nAA")',
 		// 埋め込んだSVG画像の中の参照
 		'background:url("data:image/svg+xml,%3Csvg%3E%3Crect fill=%22url(%23g)%22/%3E%3C/svg%3E")',
 		"content:'\\201C url'",
