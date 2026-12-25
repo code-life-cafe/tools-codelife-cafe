@@ -1048,13 +1048,13 @@ function replaceFlowBrackets(text: string): string {
 			chars[end - i] = half[end - i];
 		}
 	}
-	return replaceNodes(chars.join(''), FLOW_JOINT, replaceOuterBrackets);
+	return replaceNodes(chars.join(''), WIDE_FLOW_JOINT, replaceOuterBrackets);
 }
 
 /** 「B（1）受付)」「A（受付(窓口）」のように、かっこの数が合わない箱は、外側の1組を囲みとみなして半角にする */
 function replaceOuterBrackets(node: string): string {
 	const [, head, open, inner, close, rest] =
-		/^(\s*\w+)([[({［（｛])(.*)([\])}］）｝])(\s*)$/.exec(node) ?? [];
+		/^(\s*\w+)([[({［（｛])(.*)([\])}］）｝])(\s*(?::::.*)?)$/.exec(node) ?? [];
 	if (!open || BRACKETS[toHalfBrackets(open)] !== toHalfBrackets(close))
 		return node;
 	const pairs = matchBrackets(toHalfBrackets(node));
@@ -1647,6 +1647,8 @@ const JOINT = String.raw`(?:(?<!\w)[xo]|<)?(?:${LINKS})(?:\s*\|(?:\s*"[^"]*"\s*|
 /** 行の終わりのコメント */
 const COMMENT = String.raw`(?<=[\s\])};])%%(?!\{)[^\n]*`;
 const FLOW_JOINT = new RegExp(`${COMMENT}|${JOINT}`, 'y');
+/** 半角にする前の、全角の矢印も線とみなす */
+const WIDE_FLOW_JOINT = new RegExp(`→|${FLOW_JOINT.source}`, 'y');
 /** ブロック図は、箱を空白で区切って並べる */
 const BLOCK_JOINT = new RegExp(String.raw`${JOINT}|\s+`, 'y');
 /** 旗の形。A>文字] */

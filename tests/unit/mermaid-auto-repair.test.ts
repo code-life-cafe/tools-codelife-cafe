@@ -627,6 +627,8 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		await assertDrawn([
 			['flowchart TD\n  A（1）受付) --> B[確認]', '1）受付確認'],
 			['flowchart TD\n  A[申請] --> B（株）山田)', '申請株）山田'],
+			['flowchart TD\n  A（1）受付) →|甲→乙| B[確認]', '甲→乙1）受付確認'],
+			['flowchart TD\n  A[申請] --> B（1）受付):::重要', '申請1）受付'],
 			['flowchart TD\n  A（1)受付） --> B[確認]', '1)受付確認'],
 			['flowchart TD\n  A（受付(窓口） --> B[確認]', '受付(窓口確認'],
 			// かっこの数が合う「SNS（広告）運用（仮）」は、1つの文字
