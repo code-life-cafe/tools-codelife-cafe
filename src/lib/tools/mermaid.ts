@@ -491,12 +491,26 @@ export async function renderMermaidSvg(
 	await assertMermaidNoExternalImages(code);
 	const { default: mermaid } = await import('mermaid');
 
-	// v13 の既定は、矢印が 5000 本まで。大きすぎる図で画面が固まらないよう、v12 と同じ上限にする
-	const limits = { maxEdges: 500, maxTextSize: 50_000, ...renderLimits };
+	// 大きすぎる図で画面が固まらないよう、v12 と同じ上限にする。v12 で矢印の上限（500本）が効いていたのは
+	// フローチャートの仲間だけなので、ほかの種類は v13 の既定と同じ 5,000 本にする
+	const limitsOf = (diagramType: string) => ({
+		maxEdges: /^(?:flowchart|swimlane|agentflow)/.test(diagramType)
+			? 500
+			: 5_000,
+		maxTextSize: 50_000,
+		...renderLimits,
+	});
+	const own = await mermaid.parse(code).catch((error: MermaidError) =>
+		explainMermaidLimit(
+			error,
+			// 種類で変わるのは矢印の上限だけ。文字が多すぎる図は、種類を調べることもできない
+			limitsOf(error.limit === 'maxEdges' ? mermaid.detectType(code) : ''),
+		),
+	);
+	const limits = limitsOf(own.diagramType);
 	const explainLimit = (error: MermaidError) =>
 		explainMermaidLimit(error, limits);
 
-	const own = await mermaid.parse(code).catch(explainLimit);
 	// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
 	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
