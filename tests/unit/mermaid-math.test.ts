@@ -75,14 +75,15 @@ describe('v12 までと同じ種類の図で、$$…$$ を式に組んで描く�
 			assert.doesNotMatch(shownText(svg), /\$\$/);
 		});
 	}
+});
 
-	test('WebMCP で描いた図にも式が入る', async () => {
-		const { svg } = await mermaidRenderMcpTool.handler({
-			text: 'flowchart LR\n  A["$$y = ax + b$$"] --> B[結果]',
-			autoRepair: true,
-		});
-		assert.equal(mathShapes(svg).length, 1);
+test('WebMCP で描く図では、v12 までと同じく、$$…$$ を組まずに文字のまま出す（#1001）', async () => {
+	const { svg } = await mermaidRenderMcpTool.handler({
+		text: 'flowchart LR\n  A["$$y = ax + b$$"] --> B[結果]',
+		autoRepair: true,
 	});
+	assert.deepEqual(mathShapes(svg), []);
+	assert.ok(shownText(svg).includes('|$$y = ax + b$$|'), shownText(svg));
 });
 
 test('$$ が文字のままの図は、式を組んだ図の後でも、文字のまま描く（#1001）', async () => {

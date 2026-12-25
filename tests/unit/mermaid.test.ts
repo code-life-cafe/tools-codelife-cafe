@@ -407,6 +407,25 @@ test('線は曲線で描き、マインドマップの枝は中心の下に並�
 	assert.ok(branches[0] > root);
 });
 
+test('ER図の線の端に付く印が、直角に曲がる線から離れない（#1001）', async () => {
+	const { svg } = await renderMermaidSvg(
+		SAMPLE_MERMAID_CODES.erDiagram.code,
+		'er',
+	);
+	const lines = [...svg.matchAll(/relationshipLine[^>]*><path d="([^"]*)"/g)];
+	assert.equal(lines.length, 3);
+	for (const [, line] of lines) {
+		// 最後に曲がってから、箱に届くまで
+		const [turn, end] = [...line.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].slice(-2);
+		const length = Math.hypot(
+			Number(end[1]) - Number(turn[1]),
+			Number(end[2]) - Number(turn[2]),
+		);
+		// 「1つ以上」の縦棒は、箱から 24 の所に付く
+		assert.ok(length >= 24, `${length} ${line}`);
+	}
+});
+
 test('描いた図に、読み上げに使う名前を付ける（#1001）', async () => {
 	const root = async (code: string) =>
 		(await renderMermaidSvg(code, 'name')).svg.match(/^<svg [^>]*>/)?.[0] ?? '';
