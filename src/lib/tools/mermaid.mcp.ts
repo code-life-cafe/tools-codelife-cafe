@@ -102,7 +102,6 @@ export const mermaidRenderMcpTool = defineMcpTool<
 					undefined,
 					{
 						maxEdges: MERMAID_RENDER_MAX_EDGES,
-						htmlLabels: false,
 						maxTextSize: MERMAID_RENDER_MAX_CHARACTERS * 2,
 					},
 				);

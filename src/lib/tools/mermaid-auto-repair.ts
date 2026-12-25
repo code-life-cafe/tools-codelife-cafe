@@ -6,7 +6,12 @@ import {
 
 /** 図に出ている文字。空白は比べない */
 function readDrawnText(svg: string): string {
-	return svg.replace(/<style[\s\S]*?<\/style>|<[^>]*>|&nbsp;|\s/g, '');
+	return (
+		svg
+			.replace(/<style[\s\S]*?<\/style>|<[^>]*>|&nbsp;|\s/g, '')
+			// Mermaid v13 は、文字の中の " も &quot; と書く
+			.replaceAll('&quot;', '"')
+	);
 }
 
 /** 全角と半角・矢印・引用符の、書き方の違いをなくす */

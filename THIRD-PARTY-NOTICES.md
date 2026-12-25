@@ -24,6 +24,13 @@ MIT ライセンスは影響を受けません。LGPL-3.0 の全文は上記リ�
 - **リポジトリ**: https://github.com/jamsinclair/jSquash
 - **推移的依存**: `wasm-feature-detect`（1.8.0, Apache-2.0）
 
+## @mermaid-js/plugin-math（MathJax を同梱）
+
+- **用途**: Mermaid の図の中の数式（`$$…$$`）の組版。`/mermaid/` で数式のある図を描いた時のみロードされます。
+- **バージョン**: 13.0.0（固定）
+- **ライセンス**: MIT。同梱の MathJax 4.1.3 と MathJax TeX フォント 4.1.3 は Apache-2.0（Copyright (c) 2017-2026 The MathJax Consortium）
+- **リポジトリ**: https://github.com/mermaid-js/mermaid 、https://github.com/mathjax/MathJax-src 、https://github.com/mathjax/MathJax-fonts
+
 ## bcryptjs
 
 - **用途**: bcrypt ハッシュの生成・照合。`/hash/` の「bcrypt ハッシュの生成・照合」欄を使った時のみロードされます。

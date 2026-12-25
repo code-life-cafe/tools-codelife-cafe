@@ -89,10 +89,14 @@ test('初期Mermaid import待機中のクリックだけでは初期runを解禁
 		releaseImport = resolve;
 	});
 	let importPending = false;
-	await page.route('**/mermaid.core.*.js', async (route) => {
-		importPending = true;
-		await gate;
-		await route.continue();
+	// Mermaid 本体のファイル名は版によって変わるので、中身で見分ける
+	await page.route('**/_astro/*.js', async (route) => {
+		const response = await route.fetch();
+		if ((await response.text()).includes('No diagram type detected')) {
+			importPending = true;
+			await gate;
+		}
+		await route.fulfill({ response });
 	});
 	await page.goto('/mermaid');
 	await expect.poll(() => importPending).toBe(true);

@@ -1,6 +1,20 @@
-import type { MermaidConfig } from 'mermaid';
+import type {
+	InitializeConfig,
+	MermaidConfig,
+	MermaidError,
+	Prepared,
+} from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
+import { parseColor } from './color.ts';
+import { contrast } from './mermaid-background.ts';
+import {
+	hasMath,
+	hasMisreadUnderscore,
+	removeUndrawableLabelMarkup,
+} from './mermaid-labels.ts';
+import { explainMermaidLimit } from './mermaid-limits.ts';
+
 /**
  * Mermaidレンダリング・エクスポート共通ロジック
  * 完全クライアントサイド・securityLevel: 'strict' で動作
@@ -140,51 +154,98 @@ export const MONO_THEME_VARIABLES = {
 		rowEven: '#333333',
 		// 指定しないと、ガントチャートの週末などの帯が #eeeeee になり、その上に出たタスク名が読めない
 		excludeBkgColor: '#404040',
+		// 指定しないと、完了の棒が明るい灰色になり、中のタスク名が読めない
+		doneTaskBkgColor: '#404040',
+		taskTextOutsideColor: '#f5f5f5',
 	},
 } as const;
 
-// 「ダーク」の、週末などの帯。Mermaid 12.4.1 の色（#9f9558）では、その上に出たタスク名（lightgrey）が読めない。
-// 色合いを変えずに、名前との比が 4.5 になる暗さまで下げる。
-const DARK_THEME_VARIABLES = { excludeBkgColor: '#3b3821' };
+// 図の中でだけ指定できる暗い配色。週末などの帯が明るいままで、その上に出たタスク名が読めない
+const OTHER_DARK_GANTT = {
+	excludeBkgColor: '#303030',
+	taskTextOutsideColor: 'lightgrey',
+};
 
-// Mermaid 12.4.1 は、ガントチャートの棒の外に出たタスク名でも、リンク付き（濃い紺）と「ダーク」の進行中のものには、
-// 棒の中と同じ色を使う。暗い背景では読めないので、棒の外のほかの名前と同じ色にする。棒の中の色は変えない。
-const outsideTaskCss = (kind: string, color: string) =>
-	`.taskTextOutsideLeft${kind}, .taskTextOutsideRight${kind} { fill: ${color} !important; }`;
+// v13 は、同じ配色でもガントチャートの棒と帯の色を変えた。v12 までの色に戻す。
+// v12 の色では棒の中の名前が読めないところ（「標準」の通常の棒の白い字）だけ、名前の色を変えている
+const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
+	classic: {
+		sectionBkgColor: 'rgba(102, 102, 255, 0.49)',
+		sectionBkgColor2: '#fff400',
+		taskBkgColor: '#8a90dd',
+		taskBorderColor: '#534fbc',
+		taskTextColor: 'black',
+		taskTextDarkColor: 'black',
+		taskTextOutsideColor: 'black',
+		activeTaskBkgColor: '#bfc7ff',
+		activeTaskBorderColor: '#534fbc',
+	},
+	'classic-dark': {
+		sectionBkgColor: '#b4ac76',
+		altSectionBkgColor: '#333333',
+		sectionBkgColor2: '#eae8d9',
+		// v12 の色（#9f9558）では、週末などの帯の上に出た名前が読めない。
+		// 色合いを変えずに、名前との比が 4.5 になる暗さまで下げる
+		excludeBkgColor: '#3b3821',
+		taskBkgColor: '#595c5c',
+		taskBorderColor: '#ffffff',
+		taskTextColor: '#e2dcd6',
+		taskTextDarkColor: '#2c2c2c',
+		taskTextOutsideColor: 'lightgrey',
+		activeTaskBkgColor: '#81b1db',
+		activeTaskBorderColor: '#ffffff',
+		doneTaskBkgColor: 'lightgrey',
+		critBkgColor: '#e83737',
+		critBorderColor: '#e83737',
+	},
+	forest: {
+		sectionBkgColor: '#6eaa49',
+		taskBkgColor: '#487e3a',
+		taskBorderColor: '#13540c',
+		taskTextColor: 'white',
+		activeTaskBkgColor: '#cde498',
+		activeTaskBorderColor: '#13540c',
+		// パケット図の箱。v13 は、どの明るい配色でも灰色にする
+		packetBlockFillColor: '#cde498',
+	},
+	'neo-dark': OTHER_DARK_GANTT,
+	'redux-dark': OTHER_DARK_GANTT,
+	'redux-dark-color': OTHER_DARK_GANTT,
+};
 
-/** 配色の設定。暗い背景では読めない、ガントチャートの色を補う。own は、図の中で指定した色 */
-function themeConfig(
-	theme: MermaidConfig['theme'],
-	themeVariables?: Record<string, string>,
-	own?: MermaidConfig['themeVariables'],
-): MermaidConfig {
-	const isDark = theme === 'dark';
-	const outsideColor = isDark
-		? 'lightgrey'
-		: themeVariables === MONO_THEME_VARIABLES.dark
-			? MONO_THEME_VARIABLES.dark.textColor
-			: undefined;
-	const themeCSS = [
-		isDark && outsideTaskCss('[class*="active"]:not(.clickable)', 'lightgrey'),
-		// 図の中でリンクの色を指定した図は、その色のまま描く
-		outsideColor &&
-			!own?.taskTextClickableColor &&
-			outsideTaskCss('.clickable', outsideColor),
-	]
-		.filter(Boolean)
-		.join('\n');
-	return {
-		theme,
-		themeVariables: {
-			...(isDark && DARK_THEME_VARIABLES),
-			...themeVariables,
-			...own,
-		},
-		themeCSS: themeCSS || undefined,
-	};
+// v12 と v13 で同じ配色を指す名前と、v13 で付いた名前（classic は「標準」、classic-dark は「ダーク」）
+const V13_THEMES = [
+	'base',
+	'classic',
+	'classic-dark',
+	'forest',
+	'neo',
+	'neo-dark',
+	'neutral',
+	'redux',
+	'redux-color',
+	'redux-dark',
+	'redux-dark-color',
+];
+const DARK_THEMES = [
+	'classic-dark',
+	'neo-dark',
+	'redux-dark',
+	'redux-dark-color',
+];
+
+/** v12 までと同じ配色で描く、v13 のテーマ名。v13 の default と dark は新しい配色を指す */
+function toV13Theme(theme: string): string {
+	if (theme === 'dark') return 'classic-dark';
+	// 知らない名前も、v12 までは「標準」の配色で描かれた
+	return V13_THEMES.includes(theme) ? theme : 'classic';
 }
 
-/** Mermaid 11.17.2 の src/preprocess.ts の cleanupText と同じ順序で正規化する。 */
+/**
+ * Mermaid v12 までの前処理（cleanupText）と同じ正規化。
+ * v13 はコードを書き換えず、改行・設定・コメントをその場で読み分ける。文字列の検査は、
+ * v12 までの読み方で現れる画像も拒否し続ける。v13 の読み方では、図の中身と、描いた図の検査が拒否する
+ */
 function normalizeMermaidText(code: string): string {
 	return code
 		.replace(/\r\n?/g, '\n')
@@ -195,11 +256,12 @@ function normalizeMermaidText(code: string): string {
 		);
 }
 
-// Mermaid 11.17.2: chunk-DU6HZSFF.mjs の directiveRegex と同一。
-// removeDirectives は行頭に限定せず、複数行も含め global に除去する。
+// v12 までの directiveRegex と同一。行頭に限らず、複数行のものも、閉じていないものも設定として除去する。
+// v13（@mermaid-js/core の preprocess/directives.js）が設定として読み飛ばす範囲も、これと同じ。
 const MERMAID_DIRECTIVE_REGEX =
 	/%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
-// 同版のfrontMatterRegex。ディレクティブより先に除去する。
+// v12 までの frontMatterRegex と同一。ディレクティブより先に除去する。
+// v13 では、その前に空行・コメント・設定だけの行があっても、frontmatter として読まれる。
 const MERMAID_FRONTMATTER_REGEX =
 	/^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s;
 
@@ -281,7 +343,7 @@ export async function assertMermaidNoExternalImages(
 	code: string,
 ): Promise<void> {
 	await assertNoImagesInMermaidSource(code);
-	// cleanupText はコメント除去・構文解析より前に適用される。
+	// v12 までの cleanupText は、コメント除去・構文解析より前に適用された。
 	// 正規化で現れる画像も、逆に隠れる画像も許可しない。
 	const normalized = normalizeMermaidText(code);
 	if (normalized !== code) await assertNoImagesInMermaidSource(normalized);
@@ -296,63 +358,34 @@ export async function assertMermaidNoExternalImages(
 	}
 }
 
+const IMAGE_CHECK_FAILED = '図の画像検査に失敗したため、描画を中止しました。';
+
 /**
- * CSPに加え、描画と同じ前処理・parser が生成したDBで画像を事前拒否する。
- * 未対応の図種/API は文字列検査へ戻す。不正な構文は同検査で拒否する。
- * flowchart / sequence の必要なDBを取得できない場合は描画を許可しない。
+ * 描画と同じ前処理・parser を通った図の中身で、画像を拒否する。
+ * flowchart / sequence の中身を取得できない場合は描画を許可しない。
  */
-export async function assertMermaidDiagramNoExternalImages(
-	code: string,
-	diagram?: { type: string; db: unknown },
-): Promise<void> {
-	const db = diagram?.db;
-	if (db && typeof db === 'object' && 'getVertices' in db) {
-		// swimlaneもFlowDBを使う。図種名で対象を限定しない（F11）。
-		if (typeof db.getVertices !== 'function') {
-			throw new Error('図の画像検査に失敗したため、描画を中止しました。');
-		}
-		const vertices: unknown = db.getVertices();
-		if (!(vertices instanceof Map)) {
-			throw new Error('図の画像検査に失敗したため、描画を中止しました。');
-		}
-		for (const vertex of vertices.values()) {
-			if (!vertex || typeof vertex !== 'object') {
-				throw new Error('図の画像検査に失敗したため、描画を中止しました。');
-			}
+export function assertMermaidModelNoExternalImages(
+	diagramType: string,
+	model: unknown,
+): void {
+	const { vertices, participants } = (model ?? {}) as {
+		vertices?: unknown;
+		participants?: unknown;
+	};
+	// swimlaneもflowchartと同じ中身を持つ。図種名で対象を限定しない（F11）。
+	if (vertices !== undefined || diagramType.startsWith('flowchart')) {
+		if (!Array.isArray(vertices)) throw new Error(IMAGE_CHECK_FAILED);
+		for (const vertex of vertices) {
+			if (!vertex) throw new Error(IMAGE_CHECK_FAILED);
 			assertNoMermaidImageMetadata(vertex);
 		}
-	} else if (diagram?.type.startsWith('flowchart')) {
-		throw new Error('図の画像検査に失敗したため、描画を中止しました。');
-	} else {
-		await assertMermaidNoExternalImages(code);
 	}
-
-	if (diagram?.type === 'sequence') {
-		if (
-			!db ||
-			typeof db !== 'object' ||
-			!('getActors' in db) ||
-			typeof db.getActors !== 'function'
-		) {
-			throw new Error('図の画像検査に失敗したため、描画を中止しました。');
-		}
-		const actors: unknown = db.getActors();
-		if (!(actors instanceof Map)) {
-			throw new Error('図の画像検査に失敗したため、描画を中止しました。');
-		}
-		for (const actor of actors.values()) {
-			const properties: unknown = actor?.properties;
-			if (
-				!properties ||
-				typeof properties !== 'object' ||
-				!('icon' in properties)
-			)
-				continue;
-			// Mermaidはtrim後の先頭@だけを埋め込み画像として扱い、他はdrawImageへ渡す（F12）。
-			if (
-				typeof properties.icon !== 'string' ||
-				!properties.icon.trim().startsWith('@')
-			) {
+	if (diagramType === 'sequence') {
+		if (!Array.isArray(participants)) throw new Error(IMAGE_CHECK_FAILED);
+		for (const participant of participants) {
+			const icon: unknown = participant?.properties?.icon;
+			if (icon === undefined) continue;
+			if (typeof icon !== 'string' || !icon.trim().startsWith('@')) {
 				throw new Error(
 					'外部リソースの取得を防ぐため、シーケンス図のアイコン（icon）には@で始まる埋め込み識別子だけを指定してください。',
 				);
@@ -361,22 +394,87 @@ export async function assertMermaidDiagramNoExternalImages(
 	}
 }
 
+/**
+ * 描いた図を、ページに入れる前に調べる。図の種類や書き方の抜け道によらない、最後の検査。
+ * Mermaid v13 の出力で外部のファイルを読み込める要素は image だけで、文字の「<」は必ず &lt; になる。
+ */
+export function assertMermaidSvgNoExternalImages(svg: string): void {
+	if (/<image\b(?![^>]* href="data:)/.test(svg)) {
+		throw new Error('外部リソースの取得を防ぐため、画像は利用できません。');
+	}
+}
+
+// v13 は、リンク付きのタスク名を、どの配色でもこの色で描く
+const GANTT_LINK_COLOR = '#003163';
+
+/** 棒の中の、リンク付きのタスク名の色。棒の色の上で読めないときだけ、黒か白に替える */
+function readableLinkColor(barColor = ''): string {
+	// 棒の色は、図の中でも指定できる。色の名前で読めないと困るのは、v13 の「重要」の既定の色だけ
+	const bar = parseColor(barColor === 'red' ? '#f00' : barColor)?.rgb;
+	// 半透明の棒は、後ろの色しだいで見え方が変わる。v12 までと同じ色のままにする
+	if (!bar || (bar.alpha ?? 1) < 1) return GANTT_LINK_COLOR;
+	const contrastWith = (red: number, green: number, blue: number) =>
+		contrast([red, green, blue], [bar.r, bar.g, bar.b]);
+	if (contrastWith(0, 49, 99) >= 4.5) return GANTT_LINK_COLOR;
+	return contrastWith(255, 255, 255) > contrastWith(0, 0, 0)
+		? 'white'
+		: 'black';
+}
+
+/**
+ * ガントチャートのタスク名のうち、配色の設定では色を変えられないものを、読める色に替える。
+ * v13 は、リンク付きの名前の色を固定し、進行中の名前は棒の外でも棒の中と同じ色で描く。
+ * outsideColor は、暗い背景の配色での、棒の外のほかの名前の色。明るい背景では、どちらの名前もそのまま読める
+ */
+function recolorGanttLabels(svg: string, outsideColor?: string): string {
+	const bars = new Map<string, string>();
+	for (const [, id, color] of svg.matchAll(
+		/<rect class="task [^>]* data-id="([^"]*)"[^>]* fill="([^"]*)"/g,
+	)) {
+		bars.set(id, color);
+	}
+	return svg.replace(
+		/(<text class="([^"]*)"[^>]* data-id="([^"]*)" fill=")[^"]*/g,
+		(label, start: string, classes: string, id: string) => {
+			const isLink = classes.includes('clickable');
+			if (classes.includes('taskTextOutside')) {
+				return outsideColor && (isLink || classes.includes('active'))
+					? start + outsideColor
+					: label;
+			}
+			return isLink ? start + readableLinkColor(bars.get(id)) : label;
+		},
+	);
+}
+
+/**
+ * 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする。
+ * v13 が付ける img の役割では、中の文字とリンクが読み上げに出ないので、v12 までと同じ役割に戻す
+ */
+function nameMermaidSvg(svg: string): string {
+	return svg
+		.replace(
+			/^<svg (?![^>]*aria-labelledby=)/,
+			'<svg aria-label="Mermaidの図" ',
+		)
+		.replace(/^(<svg [^>]*)role="img"/, '$1role="graphics-document document"');
+}
+
 /** 図の中で指定したテーマ。図の種類の欄（flowchart など）の指定は、全体の指定より優先される */
 function findOwnTheme(
 	config: MermaidConfig,
 	diagramType: string,
-): MermaidConfig['theme'] {
+): string | undefined {
 	const type = diagramType.toLowerCase();
 	// 種類の名前には、flowchart-v2・classDiagram のように、欄の名前の後ろに文字が付くものがある
 	const section = Object.entries(config).find(
-		([key, value]) => value?.theme && type.startsWith(key.toLowerCase()),
+		([key, value]) =>
+			typeof value?.theme === 'string' && type.startsWith(key.toLowerCase()),
 	);
-	return section?.[1].theme ?? config.theme;
+	const theme = section?.[1].theme ?? config.theme;
+	// 文字列でないテーマは、Mermaid が読み飛ばす
+	return typeof theme === 'string' ? theme : undefined;
 }
-
-// Mermaid の設定と図種ごとの DB は共有される。初期化・解析・検査・描画を
-// 一続きで直列化し、別リクエストの設定/DB で判定してしまう競合を防ぐ。
-let mermaidRenderQueue: Promise<unknown> = Promise.resolve();
 
 /**
  * MermaidコードをSVG文字列としてレンダリングする
@@ -386,11 +484,7 @@ export async function renderMermaidSvg(
 	containerId: string,
 	theme: 'default' | 'dark' | 'forest' | 'base' = 'default',
 	themeVariables?: Record<string, string>,
-	renderLimits?: {
-		maxEdges: number;
-		maxTextSize: number;
-		htmlLabels?: boolean;
-	},
+	renderLimits?: { maxEdges: number; maxTextSize: number },
 ): Promise<{
 	svg: string;
 	/** 図の中でテーマを指定しているときの、そのテーマの背景色 */
@@ -403,73 +497,130 @@ export async function renderMermaidSvg(
 	}
 
 	await assertMermaidNoExternalImages(code);
-	const mermaidModule = await import('mermaid');
-	const mermaid = mermaidModule.default;
+	const { default: sharedMermaid, createMathMermaid } = await import(
+		'./mermaid-engine.ts'
+	);
+	let mermaid = sharedMermaid;
 
-	const rendering = mermaidRenderQueue.then(async () => {
-		// 図の設定（テーマの色など）が不正で描画に失敗すると、その設定が Mermaid に残り、
-		// 次の initialize も同じ理由で失敗する。前の図の設定を捨ててから始める。
-		mermaid.mermaidAPI.reset();
-		const siteConfig: MermaidConfig = {
-			startOnLoad: false,
-			securityLevel: 'strict',
-			// Mermaid v12 は既定を ELK レイアウト・neo 外観に変えた。
-			// 既存の図の見た目と初回描画の転送量（ELK chunk）を保つため、v11 と同じ既定を明示する。
-			// 図ごとの frontmatter / init で layout・look を指定した場合はそちらが優先される。
-			layout: 'dagre',
-			look: 'classic',
-			// 角の丸い箱などの輪郭は、乱数で描かれる。同じ図はいつも同じ絵にして、自動修復の前後を比べられるようにする
-			handDrawnSeed: 1,
-			...themeConfig(theme, themeVariables),
-			...renderLimits,
-			fontFamily:
-				'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',
-		};
-		mermaid.initialize(siteConfig);
-
-		// parse と render は同じ processAndSetConfigs を通る。
-		// getDiagramFromText 単独では directive/frontmatter の設定を適用しない。
-		const { config, diagramType } = await mermaid.parse(code);
-		// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
-		// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
-		const ownTheme = findOwnTheme(config, diagramType);
-		let ownBackground: string | undefined;
-		if (ownTheme) {
-			mermaid.initialize({
-				...siteConfig,
-				...themeConfig(ownTheme, undefined, config.themeVariables),
-			});
-			ownBackground = mermaid.mermaidAPI.getConfig().themeVariables.background;
-		} else if (config.themeVariables?.taskTextClickableColor) {
-			// 図の中の色を themeVariables にも足すと、そこから計算し直されて、ほかの色も変わる
-			const { themeCSS } = themeConfig(
-				theme,
-				themeVariables,
-				config.themeVariables,
-			);
-			mermaid.initialize({ ...siteConfig, themeCSS });
-		}
-		const diagram =
-			typeof mermaid.mermaidAPI?.getDiagramFromText === 'function'
-				? await mermaid.mermaidAPI.getDiagramFromText(code)
-				: undefined;
-		// 元の code を渡すことで render と同じ preprocessDiagram →
-		// Diagram.fromText（encodeEntities・parser）を通った DB を検査する。
-		await assertMermaidDiagramNoExternalImages(code, diagram);
-
-		const renderId = `mermaid-render-${containerId}-${Date.now()}`;
-		try {
-			const { svg } = await mermaid.render(renderId, code);
-			return ownBackground === undefined ? { svg } : { svg, ownBackground };
-		} catch (error) {
-			// 失敗すると、Mermaid は作業用の要素とエラー図を、ページの下に残す。エラーの文は枠に出すので取り除く
-			document.getElementById(`d${renderId}`)?.remove();
-			throw error;
-		}
+	// 大きすぎる図で画面が固まらないよう、v12 と同じ上限にする。v12 で矢印の上限（500本）が効いていたのは
+	// フローチャートの仲間だけなので、ほかの種類は v13 の既定と同じ 5,000 本にする
+	const limitsOf = (diagramType: string) => ({
+		maxEdges: /^(?:flowchart|swimlane|agentflow)/.test(diagramType)
+			? 500
+			: 5_000,
+		maxTextSize: 50_000,
+		...renderLimits,
 	});
-	// 拒否された図が後続の正常な描画を止めないよう、待機列だけを回復する。
-	mermaidRenderQueue = rendering.catch(() => undefined);
-	return rendering;
+	const own = await mermaid.parse(code).catch((error: MermaidError) =>
+		explainMermaidLimit(
+			error,
+			// 種類で変わるのは矢印の上限だけ。文字が多すぎる図は、種類を調べることもできない
+			limitsOf(error.limit === 'maxEdges' ? mermaid.detectType(code) : ''),
+		),
+	);
+	// WebMCP の上限（文字と矢印の数）では、式を組む時間を抑えられない（64文字の式で、画面が7秒止まる）。
+	// v12 までと同じく、WebMCP では文字のまま描く
+	if (!renderLimits && hasMath(code, own.diagramType)) {
+		mermaid = await createMathMermaid();
+	}
+	const limits = limitsOf(own.diagramType);
+	const explainLimit = (error: MermaidError) =>
+		explainMermaidLimit(error, limits);
+
+	// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
+	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
+	const ownTheme = findOwnTheme(own.config, own.diagramType);
+	const v13Theme = toV13Theme(ownTheme ?? theme);
+	const colors: Record<string, string> = {
+		...GANTT_THEME_VARIABLES[v13Theme],
+		...(!ownTheme && themeVariables),
+		// v13 のブロック図の円柱は、ふたの分の高さが足りず、文字がふたの線に重なる
+		...(own.diagramType === 'block' && { cylinderPaddingY: '20' }),
+	};
+	const isDark =
+		DARK_THEMES.includes(v13Theme) ||
+		(!ownTheme && themeVariables === MONO_THEME_VARIABLES.dark);
+	const config: InitializeConfig = {
+		securityLevel: 'strict',
+		theme: v13Theme as MermaidConfig['theme'],
+		// 図の中の dark なども上の名前に読み替えて渡すので、図の中の指定は使わせない
+		secure: ['theme'],
+		themeVariables: colors,
+		// v13 の既定は、角ばった線と、左右に広がるマインドマップ。v12 までの見た目に合わせる
+		curve: 'basis',
+		mindmap: { layout: 'dagre' },
+		// v13 のER図の線は直角に曲がる。既定の間隔（80）では箱のすぐ手前で曲がり、端の印（丸や縦棒）が
+		// 線から離れる
+		er: { rankSpacing: 120 },
+		// v12 までの C4 の図は、画面の幅で折り返した。v13 は幅を見ないので、入る数を渡す。
+		// 箱1つは、余白を入れて幅316。4つは、もともとの上限
+		c4: {
+			c4ShapeInRow: Math.min(
+				4,
+				Math.max(
+					1,
+					Math.floor((globalThis.screen?.availWidth ?? Infinity) / 316),
+				),
+			),
+		},
+		// 領域の境目の波は、描くたびに変わる id から形が決まる。同じ図はいつも同じ絵にして、
+		// 自動修復の前後を比べられるようにする
+		cynefin: { seed: 1 },
+		fontFamily:
+			'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',
+		// 保存した図をブラウザ以外で開いても色が出るよう、CSS の変数ではなく実際の色で書き出す
+		output: { cssVariables: false },
+		// 図の種類によっては、ラベルを Markdown として読むのが既定
+		...(hasMisreadUnderscore(code) && { markdownAlwaysOn: false }),
+		...limits,
+	};
+
+	const prepared: Prepared = await mermaid
+		.prepare(code, { config })
+		.catch(explainLimit);
+	assertMermaidModelNoExternalImages(own.diagramType, prepared.parse.model);
+	let drawnCode = removeUndrawableLabelMarkup(code, own.diagramType);
+	if (drawnCode !== code) {
+		// 書き換えで画像の構文が現れることもあるので、書き換えた後も同じように調べる
+		await assertMermaidNoExternalImages(drawnCode);
+		const rewritten = await mermaid
+			.prepare(drawnCode, { config })
+			.catch(() => undefined);
+		if (rewritten) {
+			assertMermaidModelNoExternalImages(
+				own.diagramType,
+				rewritten.parse.model,
+			);
+		} else {
+			// 書き換えたせいで読めなくなった図は、タグなどが文字で出ても、書いたとおりの本文で描く
+			drawnCode = code;
+		}
+	}
+	const rendered = await mermaid
+		.render(`mermaid-render-${containerId}-${Date.now()}`, drawnCode, {
+			config,
+			// v13 は、幅を渡さないと 1200 で組む。狭い画面で文字が小さくなりすぎないよう、v12 までと同じく
+			// ページの幅で組む。ほかの図は、渡すと v12 までと違う向きに組み替わる
+			availableWidth:
+				own.diagramType === 'gantt'
+					? globalThis.document?.body.clientWidth
+					: undefined,
+		})
+		.catch(explainLimit);
+	assertMermaidSvgNoExternalImages(rendered.svg);
+	const svg = nameMermaidSvg(
+		rendered.diagramType === 'gantt'
+			? recolorGanttLabels(
+					rendered.svg,
+					isDark ? colors.taskTextOutsideColor : undefined,
+				)
+			: rendered.svg,
+	);
+	if (!ownTheme) return { svg };
+	const ownBackground: string =
+		prepared.config.themeVariables?.background ??
+		(DARK_THEMES.includes(v13Theme) ? '#333333' : '#ffffff');
+	return { svg, ownBackground };
 }
 
 // ファイルを読み込む属性と、フォームの送信先
@@ -563,8 +714,8 @@ function removeExternalReferences(element: Element): void {
 
 /**
  * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
- * renderMermaidSvg の戻り値はHTMLの表記（<br> など）を含み、そのまま保存するとXMLとして壊れる。
  * 画面ではCSPが外部の画像などを止めるが、保存したファイルにはCSPが付かないので、参照を取り除く。
+ * v13 が描く図に、取り除く参照は見つかっていない。assertMermaidSvgNoExternalImages と二重の守りとして残す。
  */
 export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
 	const saved = svgElement.cloneNode(true) as SVGSVGElement;
@@ -584,10 +735,7 @@ export function mermaidSvgToPng(
 	svgElement: SVGSVGElement,
 	background: string,
 ): Promise<Blob> {
-	// viewBox を持たない図（info）は、SVGの既定の大きさ 300×150 で保存する
-	const viewBox = svgElement.viewBox.baseVal;
-	const width = viewBox?.width || 300;
-	const height = viewBox?.height || 150;
+	const { width, height } = svgElement.viewBox.baseVal;
 	// Mermaidの出力は width="100%" で高さの指定がなく、そのままでは画像としての大きさが決まらない
 	const sized = svgElement.cloneNode(true) as SVGSVGElement;
 	sized.setAttribute('width', String(width));

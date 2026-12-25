@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
+import { SAMPLE_MERMAID_CODES } from '../../src/lib/tools/mermaid.ts';
 import { expect, test } from './fixtures/base.ts';
 import { textContrast } from './helpers/contrast.ts';
 
 function previewFrame(page: Page) {
-	return page.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ });
+	return page.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ });
 }
 
 async function enterCode(page: Page, code: string) {
@@ -152,6 +153,37 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(svg.first()).toBeVisible({ timeout: 10000 });
 	});
 
+	test('$$…$$ を式に組んで描き、組む部品は式のある図のときだけ読み込む（#1001）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const origins = new Set<string>();
+		const mathFiles: string[] = [];
+		page.on('response', async (response) => {
+			const { origin, pathname } = new URL(response.url());
+			origins.add(origin);
+			if (!pathname.endsWith('.js')) return;
+			if ((await response.text()).includes('MathJax')) mathFiles.push(pathname);
+		});
+		await createToolPage('mermaid').goto();
+		await drawDiagram(page, 'flowchart LR\n  A["予算 $$100"]', '予算 $$100');
+		expect(mathFiles).toEqual([]);
+
+		const svg = await drawDiagram(
+			page,
+			'flowchart LR\n  A["面積 $$S = \\pi r^2$$"] --> B["割合 $$\\frac{a}{b}$$"]',
+			'割合',
+		);
+		const formulas = svg.getByRole('math');
+		await expect(formulas).toHaveCount(2);
+		for (const formula of await formulas.all()) {
+			await expect(formula).toBeVisible();
+		}
+		await expect(svg).not.toContainText('$$');
+		await expect.poll(() => mathFiles).toHaveLength(1);
+		expect([...origins]).toEqual([new URL(page.url()).origin]);
+	});
+
 	test('AIコードフェンス混入・全角記号が自動修復されて描画されること', async ({
 		page,
 		createToolPage,
@@ -192,7 +224,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 
 		// ラベル本文はそのまま描画され、正常な図に対する自動修復バナーは出ない
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -223,7 +255,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 			await previewTab.click();
 		}
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toContainText('東京→大阪');
@@ -250,7 +282,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 			const previewTab = page.getByRole('tab', { name: /プレビュー/ });
 			if (await previewTab.isVisible()) await previewTab.click();
 			const svg = page
-				.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+				.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 				.locator('svg')
 				.first();
 			await expect(svg).toContainText('東京→大阪', { timeout: 10000 });
@@ -270,14 +302,14 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		const previewTab = page.getByRole('tab', { name: /プレビュー/ });
 		if (await previewTab.isVisible()) await previewTab.click();
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toContainText('東京→大阪', { timeout: 10000 });
 		await expect(svg).not.toContainText('東京-->大阪');
 	});
 
-	test('図の設定の色が不正になっても、直せばそのまま描ける（#989）', async ({
+	test('図の設定が不正になっても、直せばそのまま描ける（#989）', async ({
 		page,
 		createToolPage,
 	}) => {
@@ -286,16 +318,20 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 config:
   theme: base
   themeVariables:
-    primaryColor: "${color}"
+    primaryColor: ${color}
 ---
 flowchart TD
   A[開始] --> B[終了]`;
 		const frame = previewFrame(page);
-		await enterCode(page, code('#ff'));
+		const box = frame.locator('g.node[data-id="A"] rect');
+		await enterCode(page, code('"#ff'));
 		await expect(frame.getByText('Mermaid構文エラー')).toBeVisible();
-		await enterCode(page, code('#ffcc00'));
-		await expect(frame.getByText('終了')).toBeVisible();
+		await enterCode(page, code('"#ffcc00"'));
+		await expect(box).toHaveCSS('fill', 'rgb(255, 204, 0)');
 		await expect(frame.getByText('Mermaid構文エラー')).toBeHidden();
+		// 色として読めない値は、Mermaid が読み飛ばして、base の既定の色で描く
+		await enterCode(page, code('"#ff"'));
+		await expect(box).toHaveCSS('fill', 'rgb(255, 244, 221)');
 	});
 
 	test('SVG保存・PNG保存ボタンが有効であること', async ({
@@ -328,7 +364,7 @@ flowchart TD
 		}
 
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -357,7 +393,7 @@ flowchart TD
 		}
 
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -385,7 +421,7 @@ flowchart TD
 		const previewTab = page.getByRole('tab', { name: /プレビュー/ });
 		if (await previewTab.isVisible()) await previewTab.click();
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg.locator('g.node')).toHaveCount(6, { timeout: 10000 });
@@ -397,17 +433,14 @@ flowchart TD
 			['E', '競技場 ) & 本文'],
 			['F', '円柱 ] ; 本文'],
 		]) {
-			// 実描画のIDは mermaid-render-...-flowchart-A-0 のように接頭辞が付く。
-			await expect(
-				svg.locator(`g.node[id*="-flowchart-${id}-"] .nodeLabel`),
-			).toHaveText(label);
+			await expect(svg.locator(`g.node[data-id="${id}"] text`)).toHaveText(
+				label,
+			);
 		}
-		await expect(svg.locator('g.node[id*="-flowchart-A-"] circle')).toHaveCount(
-			1,
-		);
-		await expect(
-			svg.locator('g.node[id*="-flowchart-B-"] polygon'),
-		).toHaveCount(1);
+		await expect(svg.locator('g.node[data-id="A"] circle')).toHaveCount(1);
+		// サブルーチンの形は、四角と左右の縦線
+		await expect(svg.locator('g.node[data-id="B"] rect')).toHaveCount(1);
+		await expect(svg.locator('g.node[data-id="B"] path')).toHaveCount(1);
 		await expect(
 			page.getByText('AI構文・日本語全角記号エラーを自動修復しました'),
 		).toHaveCount(0);
@@ -432,7 +465,7 @@ flowchart TD
 			}
 
 			const svg = page
-				.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+				.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 				.locator('svg')
 				.first();
 			await expect(svg).toBeVisible({ timeout: 10000 });
@@ -460,7 +493,7 @@ flowchart TD
 		}
 
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -479,8 +512,7 @@ flowchart TD
 		const count = await pageParts.count();
 		for (const [code, message] of [
 			[gantt('2026-99-99'), '2026-99-99'],
-			// CSSに使えないクラス名（数字で始まる）は、図を描き始める前に失敗する
-			['flowchart TD\n A --> B\n classDef 1st fill:#f00', '1st'],
+			['flowchart TD\n A --> B\n classDef hot fill:url(x)', 'classDef'],
 		]) {
 			await enterCode(page, code);
 			await expect(previewFrame(page)).toContainText(message);
@@ -617,7 +649,8 @@ flowchart TD
 			],
 			[
 				'flowchart LR\n  A[“1行目(前半)\n  2行目”] --> B[“終了”]',
-				'1行目(前半) 2行目',
+				'1行目(前半)',
+				'2行目',
 			],
 			[
 				'classDiagram\n  class User[利用者(会員)]\n  顧客“1” --> “0..*”User : 登録',
@@ -734,6 +767,40 @@ flowchart TD
 		]);
 	});
 
+	test('ラベルのタグとアイコンの指定は、図に文字のまま出ず、コードには残る（#1001）', async ({
+		page,
+		context,
+		createToolPage,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await createToolPage('mermaid').goto();
+		const code = `flowchart TD
+  A["fa:fa-user 利用者<br/><small>（会員）</small>"] --> B[<div>受付</div><div>確認</div>]`;
+		const svg = await drawDiagram(page, code, '利用者');
+		const frame = previewFrame(page);
+		for (const line of ['利用者', '（会員）', '受付', '確認']) {
+			await expect(frame.getByText(line, { exact: true })).toBeVisible();
+		}
+		await expect(svg).not.toContainText(/fa-user|small|div/);
+
+		await expect(page.getByText(/自動修復しました/)).toHaveCount(0);
+		await expect(page.locator('textarea')).toHaveValue(code);
+		// スマホ幅では、コピーのボタンが別のタブに隠れている
+		const editorTab = page.getByRole('tab', { name: 'コード入力' });
+		if (await editorTab.isVisible()) await editorTab.click();
+		await page.getByRole('button', { name: 'コピー' }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe(code);
+
+		await drawDiagram(
+			page,
+			'mindmap\n  root((読書))\n    T_小説_図鑑\n      ::icon(fa fa-book)',
+			'T_小説_図鑑',
+		);
+		await expect(svg).not.toContainText('fa-book');
+	});
+
 	test('図の先頭の %%{init: …}%% の設定が、修復ONでも図に反映される（#990）', async ({
 		page,
 		createToolPage,
@@ -801,6 +868,31 @@ flowchart TD
 		expect(small.natural.width).toBeLessThan(small.inner.width);
 		expect(small.shown.width).toBeCloseTo(small.natural.width, 0);
 		expect(small.shown.height).toBeCloseTo(small.natural.height, 0);
+	});
+
+	test('ガントチャートのタスク名は、画面の幅が変わっても、読める大きさのまま（#1001）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		for (const width of [390, 1280]) {
+			await page.setViewportSize({ width, height: 844 });
+			// 幅を変えただけでは描き直さないので、別の図を描いてから戻す
+			await drawDiagram(page, 'flowchart TD\nA[受付] --> B[終了]', '終了');
+			const svg = await drawDiagram(
+				page,
+				SAMPLE_MERMAID_CODES.gantt.code,
+				'要件定義',
+			);
+			const fontSize = await svg
+				.locator('text', { hasText: '要件定義' })
+				.evaluate(
+					(text: SVGTextElement) =>
+						Number.parseFloat(getComputedStyle(text).fontSize) *
+						(text.getScreenCTM()?.a ?? 0),
+				);
+			expect(fontSize, `幅${width}px`).toBeGreaterThan(5);
+		}
 	});
 
 	test('全画面では、横に長い図は幅いっぱい、縦に長い図は上下が切れずに表示される（#976）', async ({
@@ -1083,11 +1175,7 @@ flowchart TD
 		const rows = svg.locator('.row-rect-odd, .row-rect-even');
 		await expect(rows).toHaveCount(4);
 		for (const [index, name] of ['id', 'name', 'mail', 'age'].entries()) {
-			const fill = await rows
-				.nth(index)
-				.locator('path')
-				.first()
-				.getAttribute('fill');
+			const fill = await rows.nth(index).locator('rect').getAttribute('fill');
 			expect(fill).toBeTruthy();
 			const text = svg
 				.locator('.attribute-name')
