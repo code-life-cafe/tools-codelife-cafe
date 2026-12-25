@@ -179,13 +179,19 @@ function findClosingText(lines: string[]): {
 	const body = lines.slice(header + 1, start).filter((line) => line.trim());
 	const isFlat = body.some((line) => /^(?!%%)\S/.test(line));
 	// 字下げのない図の後ろの → のある文と、図に出てくる名前で始まる「受付 → 確認する。」「受付（確認する。）」は、図の行かもしれない
-	const isAmbiguous = lines.slice(start).some((line) => {
-		const name = /^([^\s、。]+?)\s*(?:→|[(（].*[)）]$)/.exec(line.trim())?.[1];
-		return (
-			(isFlat && line.includes('→')) ||
-			(name && body.some((bodyLine) => bodyLine.includes(name)))
-		);
-	});
+	const closing = lines.slice(start).map((line) => line.trim());
+	const names = new Set(
+		closing.flatMap((line) =>
+			[/^([^\s、。→]+)\s*→/, /^([^\s、。(（]+)\s*[(（].*[)）]$/].flatMap(
+				(pattern) => pattern.exec(line)?.[1] ?? [],
+			),
+		),
+	);
+	const isAmbiguous =
+		(isFlat && closing.some((line) => line.includes('→'))) ||
+		// 説明の文にしては多すぎる
+		names.size > 100 ||
+		[...names].some((name) => body.some((line) => line.includes(name)));
 	return {
 		start,
 		isCertain: start < lines.length && body.length > 0 && !isAmbiguous,
@@ -565,6 +571,8 @@ export function protectQuotedStrings(
 	const doubleEnds = new Int32Array(n + 1).fill(-1);
 	const singleEnds = new Int32Array(n + 1).fill(-1);
 	const barriers = new Int32Array(n + 1).fill(-1);
+	/** 位置の後ろから、次の ' までの、かっこの対が合っていれば 1 */
+	const isBalanced = new Uint8Array(n);
 	let backslashes = 0;
 	for (let i = 0; i < n; i++) {
 		const char = line[i];
@@ -578,7 +586,13 @@ export function protectQuotedStrings(
 		} else if ('\r\n\u2028\u2029'.includes(char)) barriers[i] = i;
 		backslashes = 0;
 	}
+	/** 後ろから数えた、閉じていないかっこの数。始めのかっこのほうが多くなったら NaN で、もう合わない */
+	let depth = 0;
 	for (let i = n - 1; i >= 0; i--) {
+		isBalanced[i] = depth === 0 ? 1 : 0;
+		if (singleEnds[i] === i) depth = 0;
+		else if ('])}］）｝'.includes(line[i])) depth++;
+		else if ('[({［（｛'.includes(line[i])) depth = depth > 0 ? depth - 1 : NaN;
 		if (doubleEnds[i] < 0) doubleEnds[i] = doubleEnds[i + 1];
 		if (singleEnds[i] < 0) singleEnds[i] = singleEnds[i + 1];
 		if (barriers[i] < 0) barriers[i] = barriers[i + 1];
@@ -590,7 +604,7 @@ export function protectQuotedStrings(
 		const end = (line[i] === '"' ? doubleEnds : singleEnds)[i + 1];
 		const barrier = barriers[i + 1];
 		if (end < 0 || (barrier >= 0 && barrier < end)) continue;
-		if (line[i] === "'" && breaksBrackets(line.slice(i + 1, end))) continue;
+		if (line[i] === "'" && !isBalanced[i]) continue;
 		parts.push(line.slice(start, i), protect(line.slice(i, end + 1)));
 		start = end + 1;
 		i = end;
@@ -1094,8 +1108,6 @@ function replaceFullWidthBrackets(
 		if (text[index] !== open) continue;
 		const end = pairs?.get(index) ?? nextClose[index + 1];
 		if (end < 0) break;
-		let depth = 1;
-		while (pairs?.get(index + depth) === end - depth) depth++;
 		const before = text[index - 1] ?? '';
 		if (
 			(requireId && !/[A-Za-z0-9_]/.test(before)) ||
@@ -1106,6 +1118,8 @@ function replaceFullWidthBrackets(
 		) {
 			continue;
 		}
+		let depth = 1;
+		while (pairs?.get(index + depth) === end - depth) depth++;
 		parts.push(
 			text.slice(start, index),
 			opening.repeat(depth),
@@ -1151,13 +1165,13 @@ const LEADING_TEXT: Partial<Record<DiagramKind, RegExp>> = {
 const LINK_LIKE = /--|==|-\.|~~~|→|ー[>＞]/;
 /** 文字のある線（--甲-->）。始めの記号・文字・終わりの記号に分ける */
 const TEXT_LINK =
-	/^([xo<]?(?:--|==|-\.))([^-=.>xo][\s\S]*?)((?:--+[-xo>]|==+[=xo>]|\.+-[xo>]?)(?:\s*\|[^|\n]*\|)?)$/;
+	/^([xo<]?(?:--|==|-\.))([^-=.>xo][\s\S]*?)((?:(?<!-)--+[-xo>]|(?<!=)==+[=xo>]|(?<!\.)\.+-[xo>]?)(?:\s*\|[^|\n]*\|)?)$/;
 
 /** 箱の名前に使える文字 */
 const NAME_CHARS = String.raw`\p{L}\w.,:+'/&%#?!*$\-`;
 /** 線の文字「はい→確認」の中で、線の終わりになる →。隣に空白があるか、後ろがそのまま箱として読める */
 const ENDS_LINK = new RegExp(
-	String.raw`\s→|→(?:\s|[${NAME_CHARS}]+\s*(?:$|[[({<&;])|[\w-]+[［（｛][^］）｝]*[］）｝]\s*(?:$|[<&;:]))`,
+	String.raw`\s→|→(?:\s|[${NAME_CHARS}]+\s*(?:$|[[({<&;])|[\w-]+[［（｛][^［］（）｛｝]*[］）｝]\s*(?:$|[<&;:]))`,
 	'u',
 );
 
@@ -1315,10 +1329,19 @@ export function replaceSyntaxZenkaku(
 			// 線の終わりが全角のままだと、次の線までを、線の文字と読んでしまう
 			const enclosed = markEnclosed(toHalfBrackets(res));
 			// 「A>データー>]」の、旗の形の箱の中の ー> は文字
+			let flagEnd = 0;
+			let nextBracket = 0;
 			res = res.replace(
-				/(?<=[\p{L}\p{N}_])(?<!ー)>[^[\]［]*\]|(?:--|==|(?<!ー)ー+)[>＞]/gu,
-				(match, at) =>
-					match.endsWith(']') || enclosed[at] ? match : normalizeArrows(match),
+				/(?<=[\p{L}\p{N}_])(?<!ー)>|(?:--|==|(?<!ー)ー+)[>＞]/gu,
+				(match, at, source) => {
+					if (at < flagEnd) return match;
+					if (match !== '>')
+						return enclosed[at] ? match : normalizeArrows(match);
+					nextBracket = Math.max(nextBracket, at);
+					while (/[^[\]［]/.test(source[nextBracket] ?? '[')) nextBracket++;
+					if (source[nextBracket] === ']') flagEnd = nextBracket;
+					return match;
+				},
 			);
 			// 空白のない A --案1（仮）--> B も同じ
 			res = replaceNodes(
@@ -1821,7 +1844,7 @@ function readBoxNames(lines: string[]): BoxNames {
 	};
 	for (const line of lines) {
 		for (const [, id, open, quoted, text = quoted] of line.matchAll(
-			/(?<![^\s;&>|])(node_[^\s"[\](){}|;>]+)(?:([[({>/\\]+)(?:"([^"]+)"|([^"[\](){}|]+)))?/g,
+			/(?<=^|[\s;&>|]|(?:--|==|\.-|~~)[xo]?)(node_(?:(?!--|==|-\.|~~|:::)[^\s"[\](){}|;>])+)(?:([[({>/\\]+)(?:"([^"]+)"|([^"[\](){}|]+)))?/g,
 		)) {
 			// 文字を書き換えた箱の名前も、ほかの箱には使わない
 			boxes.counts.set(id, 1);
