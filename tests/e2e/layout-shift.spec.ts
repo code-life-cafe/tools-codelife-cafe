@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
 import { serveUpscaleOrtFromNodeModules } from './helpers/upscale-ort.ts';
@@ -256,9 +257,21 @@ for (const { path, input, result, shown = result, widths } of [
 	}
 }
 
-// 入力した文字やファイル名を、そのまま載せるエラーの文。置き場所の形が違うページを1つずつ確かめる
+// 入力した文字やファイル名を、そのまま載せる所。載せる所を書いていない行は、エラーの文を見る
 const LONG_WORD = 'a'.repeat(200);
-for (const { path, enter } of [
+const choosePdf = (page: Page) =>
+	page.locator('input[type="file"]').setInputFiles({
+		name: `${LONG_WORD}.pdf`,
+		mimeType: 'application/pdf',
+		buffer: fs.readFileSync('tests/e2e/fixtures/sample-5pages.pdf'),
+	});
+const chooseImage = (page: Page) =>
+	page.locator('input[type="file"]').setInputFiles({
+		name: `${LONG_WORD}.png`,
+		mimeType: 'image/png',
+		buffer: fs.readFileSync('tests/e2e/fixtures/sample-400x300.png'),
+	});
+for (const { path, enter, shown = '[role="alert"]', text = LONG_WORD } of [
 	{
 		// 共通の Alert（grid の中）
 		path: '/cron-checker/',
@@ -281,9 +294,95 @@ for (const { path, enter } of [
 				buffer: Buffer.from('x'),
 			}),
 	},
+	// 読み込めたファイルの名前
+	{
+		path: '/pdf-split/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-page-count"]',
+	},
+	{
+		path: '/pdf-rotate/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-page-count"]',
+	},
+	{
+		// 抽出した後は、保存するファイルの名前も載る
+		path: '/pdf-to-text/',
+		enter: async (page: Page) => {
+			await choosePdf(page);
+			await page.getByRole('button', { name: 'テキストを抽出' }).click();
+		},
+		shown: 'p:has-text("_text.txt")',
+	},
+	{
+		path: '/pdf-compress/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-compress-info"]',
+	},
+	{
+		path: '/pdf-to-image/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-to-image-info"]',
+	},
+	{
+		path: '/image-ocr/',
+		enter: chooseImage,
+		shown: '[data-testid="image-ocr-info"]',
+	},
+	{
+		// 1列の grid の中で、名前を「…」で切る
+		path: '/image-metadata/',
+		enter: chooseImage,
+		shown: 'p.truncate',
+	},
+	{
+		// 1列の grid の中の、横にスクロールする枠
+		path: '/jwt-decoder/',
+		enter: (page: Page) =>
+			page
+				.locator('textarea')
+				.fill(
+					['{"alg":"HS256"}', `{"iss":"${LONG_WORD}"}`, 'x']
+						.map((part) => Buffer.from(part).toString('base64url'))
+						.join('.'),
+				),
+		shown: 'pre',
+	},
+	{
+		path: '/qr-reader/',
+		enter: async (page: Page) => {
+			await page.getByRole('tab', { name: '画像から読み取り' }).click();
+			await page.getByLabel('QRコード画像を選択').setInputFiles({
+				name: `${LONG_WORD}.png`,
+				mimeType: 'image/png',
+				buffer: fs.readFileSync('tests/e2e/fixtures/qr-reader/single-qr.png'),
+			});
+		},
+		shown: '[aria-label="QRコード読み取り結果一覧"]',
+	},
+	{
+		path: '/phone-formatter/',
+		enter: async (page: Page) => {
+			await page.getByRole('tab', { name: '一括入力' }).click();
+			await page.getByRole('button', { name: 'CSVアップロード' }).click();
+			await page.locator('input[type="file"]').setInputFiles({
+				name: `${LONG_WORD}.csv`,
+				mimeType: 'text/csv',
+				buffer: fs.readFileSync('tests/e2e/fixtures/phone-numbers.csv'),
+			});
+		},
+		shown: 'button',
+	},
+	{
+		// 入力した型名（64文字まで）
+		path: '/json-to-types/',
+		enter: (page: Page) => page.getByLabel('ルートの型名').fill(LONG_WORD),
+		shown: 'code',
+		text: 'a'.repeat(64),
+	},
 ]) {
 	for (const width of [390, 1280]) {
-		test(`空白のない長い文字を載せたエラーの文で、ページが横にはみ出さない（${path} ${width}px、#1030）`, async ({
+		test(`空白のない長い文字をそのまま載せても、ページが横にはみ出さない（${path} ${width}px、#1030）`, async ({
 			page,
 		}) => {
 			await page.setViewportSize({ width, height: 900 });
@@ -292,9 +391,7 @@ for (const { path, enter } of [
 				page.locator('astro-island[ssr][client="load"]'),
 			).toHaveCount(0);
 			await enter(page);
-			await expect(
-				page.getByRole('alert').filter({ hasText: LONG_WORD }),
-			).toBeVisible();
+			await expect(page.locator(shown).filter({ hasText: text })).toBeVisible();
 			expect(
 				await page.evaluate(
 					() =>
