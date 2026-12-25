@@ -131,14 +131,14 @@ test('Mermaid: 異種未閉じブロックの修復履歴は各追加行を示�
 	);
 });
 
-test('Mermaid: 100000文字の未完構文7種を5秒以内に修復する（隔離プロセス）', () => {
+test('Mermaid: 100000文字の未完構文7種と、空行の続く設定を5秒以内に修復する（隔離プロセス）', () => {
 	const tool = new URL('../../src/lib/tools/mermaid.mcp.ts', import.meta.url)
 		.href;
 	const generator = new URL(
 		'../../src/lib/webmcp/descriptor-generator.ts',
 		import.meta.url,
 	).href;
-	const script = `import { mermaidMcpTool } from ${JSON.stringify(tool)}; import { generateWebMcpDescriptor } from ${JSON.stringify(generator)}; const d=generateWebMcpDescriptor(mermaidMcpTool); for (const text of ['A［'.repeat(50000), 'A（'.repeat(50000), 'A｛'.repeat(50000), '｛'.repeat(100000), 'A'+'　'.repeat(99998)+'B', 'ー'.repeat(100000), String.fromCharCode(92,34).repeat(50000)]) { const r=await d.run({text}); if (!r.ok) process.exit(1); }`;
+	const script = `import { mermaidMcpTool } from ${JSON.stringify(tool)}; import { generateWebMcpDescriptor } from ${JSON.stringify(generator)}; const d=generateWebMcpDescriptor(mermaidMcpTool); for (const text of ['A［'.repeat(50000), 'A（'.repeat(50000), 'A｛'.repeat(50000), '｛'.repeat(100000), 'A'+'　'.repeat(99998)+'B', 'ー'.repeat(100000), String.fromCharCode(92,34).repeat(50000), '%%{init: {'+String.fromCharCode(10).repeat(99900)+'}}%%'+String.fromCharCode(10)+'flowchart TD']) { const r=await d.run({text}); if (!r.ok) process.exit(1); }`;
 	execFileSync(process.execPath, ['--input-type=module', '-e', script], {
 		timeout: 5000,
 	});
@@ -546,6 +546,32 @@ test('Mermaid: 50文を超えるインライン図と予算回避の設定・並
 	]) {
 		assert.equal((await renderer.run({ text })).ok, false);
 	}
+});
+
+test('Mermaid: 宣言の前のコメントは受け付け、設定は理由を示して拒否する（#990）', () => {
+	for (const comment of ['%% 説明\n', '%% 説明\n\n  %% A → B\r\n']) {
+		for (const body of ['flowchart TD\nA-->B', 'sequenceDiagram\nA->>B: x']) {
+			assert.doesNotThrow(() => assertMermaidRenderBudget(comment + body));
+		}
+	}
+	for (const config of [
+		'%%{init: {"theme":"dark"}}%%\n',
+		'%%{\n  init: {"theme":"dark"}\n}%%\n',
+		'---\ntitle: 図\n---\n',
+	]) {
+		assert.throws(
+			() => assertMermaidRenderBudget(`${config}flowchart TD\nA-->B`),
+			/設定ディレクティブ・frontmatter/,
+		);
+	}
+	// U+2028 は、Mermaid ではコメントを終わらせない
+	assert.throws(
+		() =>
+			assertMermaidRenderBudget(
+				'%% 説明\u2028sequenceDiagram\nflowchart TD\nA & B --> C',
+			),
+		/並列リンク/,
+	);
 });
 
 test('Mermaid: 1文内のエッジ過多も描画器に入る前に拒否', async () => {

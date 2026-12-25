@@ -522,6 +522,44 @@ flowchart TD
 		await expect(textarea).toHaveValue('flowchart TD\n  A[開始] --> B[終了]');
 	});
 
+	test('図の先頭の %%{init: …}%% の設定が、修復ONでも図に反映される（#990）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const svg = await drawDiagram(
+			page,
+			`%%{
+  init: {
+    'themeVariables': { 'mainBkg': '#ffcc00' }
+  }
+}%%
+flowchart TD
+  A[開始] --> B[終了]`,
+			'終了',
+		);
+		await expect(svg.locator('.node rect').first()).toHaveCSS(
+			'fill',
+			'rgb(255, 204, 0)',
+		);
+		await expect(
+			page.getByText('AI構文・日本語全角記号エラーを自動修復しました'),
+		).toHaveCount(0);
+
+		// テーマを図の種類の欄に書いても、色の設定が反映される
+		await drawDiagram(
+			page,
+			`%%{init: {'flowchart': {'theme': 'base'}, 'themeVariables': {'primaryColor': '#0066cc'}}}%%
+flowchart TD
+  A[種類の欄]`,
+			'種類の欄',
+		);
+		await expect(svg.locator('.node rect').first()).toHaveCSS(
+			'fill',
+			'rgb(0, 102, 204)',
+		);
+	});
+
 	test('横に長い図は枠の幅いっぱい、枠に収まる図は等倍で表示される（#976）', async ({
 		page,
 		createToolPage,

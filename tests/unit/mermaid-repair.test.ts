@@ -1607,3 +1607,91 @@ describe('YAML frontmatter の保持', () => {
 		assert.equal(code, body);
 	});
 });
+
+describe('図の先頭の設定とコメントの保持（#990）', () => {
+	const body = 'flowchart TD\n  A[開始] --> B[終了]';
+	const init =
+		'%%{init: {"theme": "base", "fontFamily": "游ゴシック、Meiryo"}}%%\n';
+	const multiline = `%%{
+  init: {
+    'theme': 'base',
+    'themeVariables': {
+      'primaryColor': '#BB2528'
+    }
+  }
+}%%
+`;
+	const preambles = [
+		init,
+		multiline,
+		`%% 説明（A → B）\n${init}\n${multiline}`,
+		'%% 説明\n%% \n\n',
+		// Mermaid は、設定と同じ行のコメントも、コメントの中の設定も読む
+		`${init.trimEnd()} %% 配色\n%% 例: ${init}`,
+		`---\ntitle: 図\n---\n${multiline}`,
+	];
+
+	test('正しい図は、設定とコメントを含めてそのまま返す', () => {
+		for (const preamble of preambles) {
+			const input = `${preamble}${body}`;
+			const result = repairMermaidCode(input);
+			assert.equal(result.repairedCode, input);
+			assert.equal(result.isModified, false);
+			assert.deepEqual(result.changes, []);
+		}
+	});
+
+	test('会話文とコードフェンスだけを取り除く', () => {
+		for (const preamble of preambles) {
+			const diagram = `${preamble}${body}`;
+			for (const text of [
+				`こちらです。\n${diagram}\n以上です`,
+				`こちらです。\n\`\`\`mermaid\n${diagram}\n\`\`\`\n補足です。`,
+				`こちらです。\n\`\`\`\n${diagram}\n\`\`\`\n補足です。`,
+			]) {
+				assert.equal(extractMermaidCode(text).code, diagram);
+			}
+		}
+	});
+
+	test('設定は変えずに、本文だけを修復する', () => {
+		for (const preamble of preambles) {
+			const result = repairMermaidCode(
+				`${preamble}flowchart TD\n  A[開始] → B[終了]`,
+			);
+			assert.equal(result.repairedCode, `${preamble}${body}`);
+			assert.equal(result.isModified, true);
+		}
+	});
+
+	test('Mermaid が読み飛ばせない設定の行は、会話文として取り除く', () => {
+		for (const text of [
+			'設定の終わりは }%%',
+			'%% 説明\nこちらです。\n}%%',
+			'%%{init: {"theme": "dark"}}',
+			'%%{init: {\n  "theme": "dark"\n}}',
+			'%%{init: {"theme": "dark"}}%%;',
+			'%%{init: {"theme": "dark"}}%% を先頭に付けると、暗い配色になります。',
+			'%%{init: dark mode}%%',
+			'%%{ 設定 }%%',
+			'%% 以前の設定は %%{init: {"theme": "dark"}} でした',
+			// 設定を除いた残りが「%%」だけになる
+			'%%%%{init: {"theme": "dark"}}%%',
+			'%%{init: {"theme": "dark"}}%% %%',
+			// 次の行まで、設定として読まれる
+			'%% 設定の始まりは %%{',
+			`${init}こちらです。`,
+		]) {
+			assert.equal(extractMermaidCode(`${text}\n${body}`).code, body, text);
+		}
+	});
+
+	test('Mermaid がコメントと読まない「%%」だけの行は、空行にする', () => {
+		const result = repairMermaidCode(`%% 説明\n%%\n%% 2026年版\n${body}`);
+		assert.equal(result.repairedCode, `%% 説明\n\n%% 2026年版\n${body}`);
+		assert.deepEqual(
+			result.changes.map(({ lineNumber, rule }) => ({ lineNumber, rule })),
+			[{ lineNumber: 2, rule: 'empty-comment' }],
+		);
+	});
+});
