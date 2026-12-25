@@ -6,7 +6,7 @@ import type {
 } from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
-import { parseColor } from './color.ts';
+import { parseColor, rgbToHex } from './color.ts';
 import { contrast } from './mermaid-background.ts';
 import {
 	hasMath,
@@ -551,6 +551,28 @@ function recolorC4Boundaries(svg: string, color: string): string {
 	);
 }
 
+/** 暗い背景（#171717）の上で見える、比が 3 以上の色。色合いの差が残るよう、赤・緑・青に同じ値を足す */
+function visibleOnDark(color: string): string {
+	const rgb = parseColor(color)?.rgb;
+	if (!rgb || contrast([rgb.r, rgb.g, rgb.b], [23, 23, 23]) >= 3) return color;
+	return visibleOnDark(rgbToHex({ r: rgb.r + 5, g: rgb.g + 5, b: rgb.b + 5 }));
+}
+
+/**
+ * マインドマップの枝の線と、Gitグラフの線と点のうち、暗い背景に溶けて見えないものを、見える明るさにする。
+ * 配色の設定（cScale0・git0 など）では、同じ色で描かれる名前の箱も一緒に変わる
+ */
+function brightenBranchLines(svg: string): string {
+	return svg.replace(
+		/<path [^>]*class="(?:arrow|edge) [^>]*>|<circle class="commit commit\d+"[^>]*>/g,
+		(line) =>
+			line.replace(
+				/( (?:fill|stroke)=")(#[^"]*)/g,
+				(_match, start: string, color: string) => start + visibleOnDark(color),
+			),
+	);
+}
+
 /**
  * 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする。
  * v13 が付ける img の役割では、中の文字とリンクが読み上げに出ないので、v12 までと同じ役割に戻す
@@ -731,6 +753,13 @@ export async function renderMermaidSvg(
 		);
 	} else if (rendered.diagramType === 'c4' && isDarkMono && !hasOwnColors) {
 		svg = recolorC4Boundaries(svg, DARK_C4_BOUNDARY_TEXT);
+	} else if (
+		['gitGraph', 'mindmap'].includes(rendered.diagramType) &&
+		isDark &&
+		!ownTheme &&
+		!hasOwnColors
+	) {
+		svg = brightenBranchLines(svg);
 	}
 	svg = nameMermaidSvg(svg);
 	if (!ownTheme) return { svg };
