@@ -522,7 +522,7 @@ function separateMilestoneLabels(svg: string): string {
  * 境界の色を図の本文で塗った図は、名前がその色の上に載るので、Mermaid が選んだ色のままにする
  */
 function recolorC4Boundaries(svg: string, color: string): string {
-	if (/<g class="c4-boundary"[^>]*><rect [^>]* fill="(?!none")/.test(svg)) {
+	if (/<g class="c4-boundary[^>]*><rect [^>]* fill="(?!none")/.test(svg)) {
 		return svg;
 	}
 	return svg.replace(
