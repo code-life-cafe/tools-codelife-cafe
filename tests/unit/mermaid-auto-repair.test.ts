@@ -400,6 +400,36 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		);
 	});
 
+	test('ほかの箱を直しても、そのまま描ける箱の形と文字は変えない', async () => {
+		const shapes = [
+			...['[T]', '([T])', '[[T]]', '[(T)]', '((T))', '(((T)))', '{T}', '{{T}}'],
+			...['>T]', '[/T/]', '[\\T\\]', '[/T\\]', '[\\T/]'],
+		];
+		// 図のIDは、描くたびに変わる
+		const readSvg = (svg = '') =>
+			svg.replace(/(mermaid-render-\w+)-\d+/g, '$1');
+		for (const name of ['A', '受付', '受付1']) {
+			for (const shape of shapes) {
+				for (const text of ['申請書', '在庫あり？', '申請 書']) {
+					const node = name + shape.replace('T', text);
+					const code = (other: string) =>
+						`flowchart TD\n  ${node} --> B[${other}]`;
+					const broken = code('確認(目視)');
+					const { drawing } = await drawWithRepair(broken, true, draw);
+					const { svg } = await draw(code('"確認(目視)"'));
+					assert.equal(readSvg(drawing?.svg), readSvg(svg), node);
+				}
+			}
+		}
+		// 斜めの線で始まるだけの文字（パスなど）は、形ではない
+		await assertDrawn([
+			[
+				'flowchart TD\n  A[/api/users] --> B[確認(目視)]',
+				'/api/users確認(目視)',
+			],
+		]);
+	});
+
 	test('描かずに直しても、二重の円は二重の円のまま', () => {
 		const code = 'flowchart TD\n  A(((文字))) --> B(((a b)))';
 		assert.equal(
