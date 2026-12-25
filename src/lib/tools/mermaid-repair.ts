@@ -1017,12 +1017,15 @@ function replaceFlowBrackets(text: string): string {
 	const chars = text.split('');
 	for (const [start, end] of pairs) {
 		if (enclosed[start]) continue;
-		// 「A（（中心））」は二重のかっこの形。「A［（仮）］」の（）は文字
+		// 「A（（中心））」「A([確認］)」は二重のかっこの形。「A［（仮）］」「A[［仮］]」の、中のかっこは文字
 		let depth = 1;
 		while (
 			pairs.get(start + depth) === end - depth &&
-			(half[start + depth] === half[start] ||
-				!(isFull(start + depth) && isFull(end - depth)) ||
+			(!isFull(start + depth) ||
+				(half[start + depth] === half[start] &&
+					(half[start] === '{' ||
+						isFull(start + depth - 1) ||
+						isFull(end - depth + 1))) ||
 				text.startsWith(STRING_MARKER, start + depth + 1))
 		)
 			depth++;
