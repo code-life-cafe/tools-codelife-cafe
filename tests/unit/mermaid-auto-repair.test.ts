@@ -655,7 +655,7 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		]);
 	});
 
-	test('半角のかっこで囲んだ箱の中の、全角のかっこは、文字のまま残す', async () => {
+	test('半角の記号で囲んだ箱の中の、全角のかっこと ー> は、文字のまま残す', async () => {
 		await assertSamePicture([
 			[
 				'flowchart LR\n  A[甲] → B(（仮）)\n  B --＞ C[［重要］]',
@@ -665,8 +665,12 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 				'flowchart LR\n  A[（仮)] --＞ B((（仮）)) --> C[乙]',
 				'flowchart LR\n  A["（仮)"] --> B(("（仮）")) --> C[乙]',
 			],
+			[
+				'flowchart LR\n  A>データー>] → B[甲] ー> C>データー>次]',
+				'flowchart LR\n  A>"データー>"] --> B[甲] --> C>"データー>次"]',
+			],
 		]);
-		for (const box of ['B(（仮）)', 'B[［重要］]']) {
+		for (const box of ['B(（仮）)', 'B[［重要］]', 'B>データー>]']) {
 			const code = `flowchart LR\n  A[甲] --> ${box}`;
 			assert.equal(repairMermaidCode(code).repairedCode, code);
 		}
