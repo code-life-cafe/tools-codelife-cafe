@@ -22,13 +22,17 @@ export default function ModeTabs({
 			panelIdBase={panelIdBase}
 			sharedPanel
 		>
+			{/* 幅380px未満では、アイコンを出すと2つのタブがカードからはみ出す */}
 			<TabsList aria-label="読み取りの方法">
-				<TabsTrigger value="camera" className="gap-1.5">
-					<Camera className="h-4 w-4" aria-hidden="true" />
+				<TabsTrigger value="camera" className="gap-1.5 max-[360px]:px-1">
+					<Camera className="h-4 w-4 max-[380px]:hidden" aria-hidden="true" />
 					カメラで読み取り
 				</TabsTrigger>
-				<TabsTrigger value="image" className="gap-1.5">
-					<ImageIcon className="h-4 w-4" aria-hidden="true" />
+				<TabsTrigger value="image" className="gap-1.5 max-[360px]:px-1">
+					<ImageIcon
+						className="h-4 w-4 max-[380px]:hidden"
+						aria-hidden="true"
+					/>
 					画像から読み取り
 				</TabsTrigger>
 			</TabsList>
