@@ -318,12 +318,21 @@ export function MermaidPreviewPage() {
 		suitsDark ??
 		(settings.theme === 'dark' || (settings.theme === 'mono' && isSiteDark));
 
+	// 保存する図の背景。プレビューの背景（bg-neutral-900 / bg-white）と同じ色にする
+	const exportBackground = isDarkDiagramTheme ? '#171717' : '#ffffff';
+
 	// SVGエクスポート
 	const handleDownloadSvg = useCallback(() => {
 		const svgEl = previewContainerRef.current?.querySelector('svg');
 		if (!svgEl) return;
-		downloadBlob(toSvgBlob(serializeMermaidSvg(svgEl)), 'mermaid-diagram.svg');
-	}, []);
+		// 暗い図は、背景がないと、白い画面や資料の上で文字が見えない。
+		// 明るい図は、色のついた資料にも貼れるよう、透明のままにする
+		const svg = serializeMermaidSvg(
+			svgEl,
+			isDarkDiagramTheme ? exportBackground : undefined,
+		);
+		downloadBlob(toSvgBlob(svg), 'mermaid-diagram.svg');
+	}, [isDarkDiagramTheme, exportBackground]);
 
 	// PNGエクスポート
 	const handleDownloadPng = useCallback(async () => {
@@ -332,14 +341,12 @@ export function MermaidPreviewPage() {
 
 		setPngFailedSvg(null);
 		try {
-			// プレビューの背景（bg-neutral-900 / bg-white）と同じ色で塗る
-			const background = isDarkDiagramTheme ? '#171717' : '#ffffff';
-			const png = await mermaidSvgToPng(svgEl, background);
+			const png = await mermaidSvgToPng(svgEl, exportBackground);
 			downloadBlob(png, 'mermaid-diagram.png');
 		} catch {
 			setPngFailedSvg(svgHtml);
 		}
-	}, [svgHtml, isDarkDiagramTheme]);
+	}, [svgHtml, exportBackground]);
 
 	// サンプル読み込み
 	const handleSelectSample = (sampleKey: string) => {
