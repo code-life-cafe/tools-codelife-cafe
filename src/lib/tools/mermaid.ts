@@ -236,7 +236,6 @@ const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
 		gitBranchLabel3: 'black',
 	},
 	'classic-dark': {
-		cScaleLabel7: 'white',
 		gitBranchLabel0: 'black',
 		gitBranchLabel2: 'black',
 		gitBranchLabel3: 'white',
@@ -249,6 +248,13 @@ const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
 		gitBranchLabel3: 'black',
 		gitBranchLabel5: 'white',
 	},
+};
+
+// ダークの同じ文字の色は、図の種類で分ける。年表は、cScaleLabel11 を横軸と点線にも使う。
+// ツリーマップは、箱が半透明で暗い背景が透けるので、もとの色で読める
+const DARK_SCALE_LABELS: Record<string, Record<string, string>> = {
+	mindmap: { cScaleLabel7: 'white', cScaleLabel11: 'white' },
+	timeline: { cScaleLabel7: 'white' },
 };
 
 // 図の中で指定しても色が変わらない、大きさと書体の設定（fontSize・fontFamily・strokeWidth など）の名前。
@@ -666,9 +672,7 @@ export async function renderMermaidSvg(
 		...GANTT_THEME_VARIABLES[v13Theme],
 		...(!hasOwnColors && {
 			...LABEL_THEME_VARIABLES[v13Theme],
-			// ダークの12番目の文字の色。年表は、この色を横軸と点線にも使うので、渡さない
-			...(v13Theme === 'classic-dark' &&
-				own.diagramType !== 'timeline' && { cScaleLabel11: 'white' }),
+			...(v13Theme === 'classic-dark' && DARK_SCALE_LABELS[own.diagramType]),
 			c4ElementAltTextColor: '#171717',
 			...(isDarkMono && DARK_MONO_TEXT),
 		}),
