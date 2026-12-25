@@ -1,16 +1,19 @@
 ---
 import { getEntry } from 'astro:content';
 import ToolLayout from '../components/tool/ToolLayout.astro';
+import { TOOL_WIDTH_EXPANDED, TOOL_WIDTH_STANDARD } from '../lib/tool-layout-width';
 import { MermaidPreviewPage } from '../components/tools/mermaid/MermaidPreviewPage';
 
 const toolEntry = await getEntry('tools', 'mermaid');
 if (!toolEntry) {
 	throw new Error('Tool entry not found: mermaid');
 }
+const expandedClasses = TOOL_WIDTH_EXPANDED.split(' ');
+const standardClasses = TOOL_WIDTH_STANDARD.split(' ');
 ---
 
 <ToolLayout tool={toolEntry} initialExpanded>
-	<script is:inline slot="layout-init">
+	<script is:inline slot="layout-init" define:vars={{ expandedClasses, standardClasses }}>
 		// React の設定復元と同じ優先順。幅だけを初回 paint 前に適用する。
 		(() => {
 			let value;
@@ -26,8 +29,8 @@ if (!toolEntry) {
 			const expanded = !(value && !Array.isArray(value) && typeof value === 'object' && value.isExpanded === false);
 			const container = document.getElementById('tool-layout-container');
 			if (container && !expanded) {
-				container.classList.remove('max-w-full');
-				container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
+				container.classList.remove(...expandedClasses);
+				container.classList.add(...standardClasses);
 			}
 		})();
 	</script>
