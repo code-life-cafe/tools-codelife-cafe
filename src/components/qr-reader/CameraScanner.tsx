@@ -5,7 +5,7 @@ import {
 	decodeFrame,
 	evaluateCameraDetection,
 	type ScanContinuityState,
-	terminateWorker,
+	terminateWorkerUnlessReadingImage,
 } from '@/lib/tools/qr-reader';
 
 const DECODE_INTERVAL_MS = 200; // 150-250ms の範囲でスロットリング
@@ -68,7 +68,7 @@ export default function CameraScanner({
 			}
 			streamRef.current = null;
 		}
-		terminateWorker();
+		terminateWorkerUnlessReadingImage();
 		// Worker終了時に確実に応答が来るとは限らないため、次回起動時に
 		// captureAndDecodeLoop が固まらないようここでも明示的に解除する
 		decodingRef.current = false;
@@ -235,7 +235,7 @@ export default function CameraScanner({
 					variant="outline"
 					size="sm"
 					onClick={onSwitchToImageMode}
-					className="gap-1.5"
+					className="h-auto min-h-8 gap-1.5 py-1 whitespace-normal"
 				>
 					<ImageIcon className="h-4 w-4" aria-hidden="true" />
 					画像から読み取りに切り替える
@@ -258,7 +258,7 @@ export default function CameraScanner({
 					variant="outline"
 					size="sm"
 					onClick={onSwitchToImageMode}
-					className="gap-1.5"
+					className="h-auto min-h-8 gap-1.5 py-1 whitespace-normal"
 				>
 					<ImageIcon className="h-4 w-4" aria-hidden="true" />
 					画像から読み取りに切り替える
