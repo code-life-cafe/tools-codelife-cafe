@@ -2022,6 +2022,8 @@ describe('正しい図を書き換えない（#1011）', () => {
 			fill(chart, "\\'", "('"),
 			fill(`${chart}A--a`, '=', '-->B'),
 			fill(`${chart}A--`, '→a（', '-->B'),
+			fill(`${chart}在庫あり？:::`, 'a', ' b --> C'),
+			fill(`${chart}A{確認}:`, '1', ' y --> B'),
 		);
 		const script = `import { readFileSync } from 'node:fs';
 			import { repairMermaidCode } from ${JSON.stringify(url)};
