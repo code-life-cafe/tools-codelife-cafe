@@ -23,7 +23,7 @@ type BatchOutcomeNoticeProps = {
 
 function cancelledText(savableCount: number | null): string {
 	if (savableCount === null) {
-		return 'キャンセルしました。画像は保存されていません。';
+		return 'キャンセルしました。この回の画像は保存されていません。';
 	}
 	return savableCount > 0
 		? `キャンセルしました。処理が終わった${savableCount}件は保存できます。`

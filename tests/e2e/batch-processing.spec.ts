@@ -72,7 +72,7 @@ const TOOLS: Tool[] = [
 		completion: 'edit-completion',
 		success: (n) => `処理完了: ${n}件の画像を処理しました。`,
 		failurePrefix: '処理完了',
-		cancelled: () => 'キャンセルしました。画像は保存されていません。',
+		cancelled: () => 'キャンセルしました。この回の画像は保存されていません。',
 	},
 	{
 		slug: 'exif',
