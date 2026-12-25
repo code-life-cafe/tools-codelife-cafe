@@ -733,6 +733,56 @@ flowchart TD
 		}
 	});
 
+	test('日本語の文字だけで書いた箱を、書いたとおりに描き、反映して続きを書いても同じ箱につなぐ（#1033）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		const notice = page.getByText(/自動修復しました/);
+		for (const [code, ...labels] of [
+			[
+				'flowchart LR\n  受付（申請書） --> 在庫あり？ -->|はい（即日）| 確認、承認',
+				'受付（申請書）',
+				'在庫あり？',
+				'はい（即日）',
+				'確認、承認',
+			],
+			[
+				'flowchart LR\n  Step 1 & 「受付」 → 受付：確認 → 売上～利益\n  受付［申請書］ → SNS（広告）運用',
+				'Step 1',
+				'「受付」',
+				'受付：確認',
+				'売上～利益',
+				'申請書',
+				'SNS（広告）運用',
+			],
+		]) {
+			await enterCode(page, code);
+			for (const label of labels) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }).first(), code)
+					.toBeVisible();
+			}
+			await expect.soft(notice, code).toBeVisible();
+		}
+
+		await enterCode(page, 'flowchart LR\n  在庫あり？ --> 出荷');
+		await expect(frame.getByText('在庫あり？', { exact: true })).toBeVisible();
+		await page
+			.getByRole('button', { name: '修復コードをエディタに反映' })
+			.click();
+		const textarea = page.locator('textarea');
+		await expect(textarea).toHaveValue(/\["在庫あり？"\] --> 出荷$/);
+		await enterCode(
+			page,
+			`${await textarea.inputValue()}\n  在庫あり？ --> 入荷、待ち`,
+		);
+		await expect(frame.getByText('入荷、待ち', { exact: true })).toBeVisible();
+		await expect(notice).toBeVisible();
+		await expect(frame.locator('g.node')).toHaveCount(3);
+	});
+
 	test('コードの囲みだけの入力は、空の入力と同じに扱う（#1011）', async ({
 		page,
 		createToolPage,

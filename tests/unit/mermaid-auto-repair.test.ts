@@ -437,4 +437,139 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			'flowchart TD\n  A(((文字))) --> B((("a b")))',
 		);
 	});
+
+	describe('日本語の文字だけで書いた箱を、書いたとおりに描く（#1033）', () => {
+		test('名前として読めない文字は、文字の箱にする', async () => {
+			for (const label of [
+				...['受付（申請書）', 'ログイン画面（SP）', 'SNS（広告）運用'],
+				...['在庫あり？', '急ぎ！', '確認、承認', '第1章。'],
+				...[
+					'受付・確認',
+					'受付／確認',
+					'売上～利益',
+					'受付：確認',
+					'受付，確認',
+				],
+				...['「受付」', '【受付】', '（受付）', '★受付', '①受付', '10％'],
+				...['Step 1', 'お客 様', '1. 受付', '受付 - 確認', '😀受付'],
+				...['担当（SE（社員））', '在庫あり？［可能］', '受付［甲］と審査'],
+			]) {
+				const code = `flowchart TD\n  ${label} --> 完了`;
+				await assertDrawn([[code, `${label.replace(/\s/g, '')}完了`]]);
+				// 文字の中の空白も残す
+				const { repairedCode } = repairMermaidCode(code);
+				assert.ok(repairedCode.includes(`["${label}"] --> 完了`), label);
+			}
+		});
+
+		test('日本語の名前の後ろの［］と（（））は、箱の囲みとして読む', async () => {
+			await assertDrawn([
+				['flowchart TD\n  受付［申請書］ --> 完了', '申請書完了'],
+				[
+					'flowchart TD\n  受付［申請書（控え）］ → 審査（（担当））\n  受付 → 完了',
+					'申請書（控え）担当完了',
+				],
+			]);
+		});
+
+		test('並べた箱・色の指定・線の文字・形のある箱と混ぜる', async () => {
+			await assertDrawn([
+				[
+					'flowchart TD\n  お客 様 & 在庫あり？ & 受付 → 出荷、完了',
+					'お客様在庫あり？受付出荷、完了',
+				],
+				[
+					'graph LR; 在庫あり？-->出荷; お客 様-->確認、承認;',
+					'在庫あり？出荷お客様確認、承認',
+				],
+				[
+					'flowchart TD\n  在庫あり？:::重要 e1@--> 出荷（当日）@{ shape: rounded }\n  classDef 重要 fill:#fdd',
+					'在庫あり？出荷（当日）',
+				],
+				[
+					'flowchart TD\n  在庫あり？ -->|はい（即日）| 出荷\n  在庫あり？ -- いいえ・案1（仮） --> 入荷　待ち',
+					'はい（即日）いいえ・案1（仮）在庫あり？出荷入荷待ち',
+				],
+				[
+					'flowchart TD\n  A[受付：窓口] --> 在庫あり？ --> B{良い？} --> 東京(本社)',
+					'受付：窓口在庫あり？良い？東京(本社)',
+				],
+			]);
+		});
+
+		test('同じ文字は、続きを書き足しても、同じ1つの箱にする', async () => {
+			const code =
+				'flowchart TD\n  在庫あり？ --> お客 様\n  お客　様 --> 在庫あり？\n  在庫あり！ --> 受付 窓口(1階) --> 受付 窓口(2階)';
+			const drawn = '在庫あり？お客様在庫あり！受付窓口(1階)受付窓口(2階)';
+			await assertDrawn([[code, drawn]]);
+			const { repairedCode } = repairMermaidCode(code);
+			await assertDrawn([
+				[
+					`${repairedCode}\n  在庫あり！ --> お客 様 --> 確認、承認\n  受付 窓口(2階) --> 在庫あり？`,
+					`${drawn}確認、承認`,
+				],
+			]);
+			// 直したコードの箱の文字を書き換えても、ほかの箱と混ざらない
+			await assertDrawn([
+				[
+					'flowchart TD\n  node_在庫_[別の箱] --> 在庫？ --> node_確認_["確認した"] --> 確認！',
+					'別の箱在庫？確認した確認！',
+				],
+			]);
+		});
+
+		test('文字だけの箱があっても、名前だけで指す箱の読み方は変えない', async () => {
+			await assertDrawn([
+				[
+					'flowchart TD\n  受付(申請書) --> 在庫あり？\n  受付 --> 完了',
+					'申請書在庫あり？完了',
+				],
+				[
+					'flowchart TD\n  node_在庫あり_["在庫あり？"] --> 受付(申請書)\n  受付 --> 確認、承認',
+					'在庫あり？申請書確認、承認',
+				],
+				// 「確認 受付」は1つの文字で、受付の箱を指していない
+				['flowchart TD\n  受付(窓口) --> 確認 受付', '受付(窓口)確認受付'],
+			]);
+		});
+
+		test('線の文字は、箱とみなさない', async () => {
+			// そのまま描ける図は、書き換えない
+			for (const code of [
+				'flowchart TD\n  A --在庫、確認→発注、連絡--> B',
+				'flowchart TD\n  A --甲→受付［乙］--> B',
+				'flowchart TD\n  A -- 甲\n  甲→乙、丙 --> B',
+			]) {
+				const { repair, drawing } = await drawWithRepair(code, true, draw);
+				assert.ok(drawing, code);
+				assert.equal(repair.repairedCode, code);
+				assert.equal(repair.isModified, false, code);
+			}
+			// ほかの行を直す図でも、書いたとおりに残す
+			await assertDrawn([
+				[
+					'flowchart TD\n  A --案［仮］→甲、乙--> B\n  C[受付(窓口)] --> お客 様',
+					'案［仮］→甲、乙AB受付(窓口)お客様',
+				],
+				[
+					'flowchart TD\n  A -- 甲\n  在庫あり？ --> B\n  C[受付(窓口)] --> お客 様',
+					'甲在庫あり？AB受付(窓口)お客様',
+				],
+			]);
+		});
+
+		test('線のない行と、そのまま読める名前は、箱に書き換えない', () => {
+			for (const line of [
+				'次の図のとおり、進めます。',
+				'注意：在庫あり？ -- 出荷',
+				'style 在庫あり？ fill:#fdd',
+				'direction LR',
+				'end',
+			]) {
+				const code = `flowchart TD\n  subgraph 枠\n  ${line}\n  受付-確認 --> 10%引き & A/B!`;
+				const { repairedCode } = repairMermaidCode(`${code}\n  end`);
+				assert.ok(!repairedCode.includes('node_'), repairedCode);
+			}
+		});
+	});
 });
