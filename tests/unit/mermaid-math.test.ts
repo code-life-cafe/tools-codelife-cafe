@@ -77,13 +77,18 @@ describe('v12 までと同じ種類の図で、$$…$$ を式に組んで描く�
 	}
 });
 
-test('WebMCP で描く図では、v12 までと同じく、$$…$$ を組まずに文字のまま出す（#1001）', async () => {
-	const { svg } = await mermaidRenderMcpTool.handler({
-		text: 'flowchart LR\n  A["$$y = ax + b$$"] --> B[結果]',
-		autoRepair: true,
-	});
-	assert.deepEqual(mathShapes(svg), []);
-	assert.ok(shownText(svg).includes('|$$y = ax + b$$|'), shownText(svg));
+test('WebMCP で描く図では、組む時間を抑えられないので、$$…$$ を文字のまま出す（#1001）', async () => {
+	for (const text of [
+		'flowchart LR\n  A["$$y = ax + b$$"] --> B[結果]',
+		'sequenceDiagram\n  A->>B: $$y = ax + b$$',
+	]) {
+		const { svg } = await mermaidRenderMcpTool.handler({
+			text,
+			autoRepair: true,
+		});
+		assert.deepEqual(mathShapes(svg), []);
+		assert.ok(shownText(svg).includes('|$$y = ax + b$$|'), shownText(svg));
+	}
 });
 
 test('$$ が文字のままの図は、式を組んだ図の後でも、文字のまま描く（#1001）', async () => {

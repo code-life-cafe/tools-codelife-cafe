@@ -605,8 +605,8 @@ export async function renderMermaidSvg(
 			limitsOf(error.limit === 'maxEdges' ? mermaid.detectType(code) : ''),
 		),
 	);
-	// WebMCP の上限（文字と矢印の数）では、式を組む時間を抑えられない（64文字の式で、画面が7秒止まる）。
-	// v12 までと同じく、WebMCP では文字のまま描く
+	// WebMCP の上限（文字と矢印の数）では、式を組む時間を抑えられない（64文字の図で、画面が7秒止まる）ので、
+	// 文字のまま描く。v12 までの WebMCP は、フローチャートは同じで、シーケンス図の式だけを組んでいた
 	if (!renderLimits && hasMath(code, own.diagramType)) {
 		mermaid = await createMathMermaid();
 	}
