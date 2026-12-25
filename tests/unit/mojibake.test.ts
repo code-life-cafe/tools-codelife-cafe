@@ -515,6 +515,50 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		assert.equal(result.candidates[0].lostCount, 1);
 	});
 
+	test('欠けのあとの区切りが2通りに読めても、かなの数がはっきり違えば、かなの多い読み方で読む', () => {
+		// 「応」の2バイト目（FE）が「�」になると、後ろは「していませ」とも、1バイトずれた漢字の並びとも読める
+		// （どちらも EUC-JP の文章として成り立つ）。ずれた読み方では、かなは「い」の位置の1文字しか現れない。
+		// かなが4文字以上少ない読み方は、元の文章ではないとみなして捨てる。
+		const display = eucJpShownAsShiftJis('対応していません');
+		assert.equal(display, 'ﾂﾐｱ\ufffd､ｷ､ﾆ､､､ﾞ､ｻ､\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(display).candidates.map((item) => [
+				item.id,
+				item.text,
+				item.lostCount,
+			]),
+			[['euc-jp@shift_jis', '対\ufffdしていませ\ufffd', 2]],
+		);
+
+		// 欠けのあとに長い部分が続く文章で、その部分がまるごと「�」にならない。
+		const long = eucJpShownAsShiftJis('入力内容はブラウザ内だけで処理し');
+		assert.equal(
+			analyzeMojibake(long).candidates[0].text,
+			'\ufffd力内容はブラウザ内だけで処\ufffdし',
+		);
+	});
+
+	test('かなの数の差が小さいときは読み方を選ばずに、区切りの決まらない部分を「�」にする', () => {
+		// 「りませ」の3文字ぶんの差では決めない。
+		const short = analyzeMojibake(
+			eucJpShownAsShiftJis('は入りません'),
+		).candidates.find((item) => item.id === 'euc-jp@shift_jis');
+		assert.equal(short?.text, 'は\ufffd');
+
+		// 漢字だけが続く部分では、ずれた読み方のほうにかなが現れることがある（2バイト目が A4・A5 の
+		// 「海」「造」「船」の直後）。かなの数の差が3のこの例で、ずれた読み方（「こ安ちソ」）を選ばない。
+		const source = '理海外造船所';
+		const display = eucJpShownAsShiftJis(source);
+		assert.equal(display, 'ﾍ\ufffdｳ､ｳｰﾂ､ﾁ･ｽ\ufffd');
+		for (const item of analyzeMojibake(display).candidates) {
+			if (item.id !== 'euc-jp@shift_jis') continue;
+			assert.ok(
+				isSourceWithGaps(item.text, source),
+				`元の文章にない文字がある: ${item.text}`,
+			);
+		}
+	});
+
 	test('EUC-JP の3バイトの文字（「é」など）があっても、後ろの文字の区切りを合わせて読む', () => {
 		// 「é」は EUC-JP で 8F AB B1。Shift_JIS として読むと、8F AB が「将」、B1 が「ｱ」になる。
 		const bytes = [...eucJp('caf'), 0x8f, 0xab, 0xb1, ...eucJp(' の文字化け')];
