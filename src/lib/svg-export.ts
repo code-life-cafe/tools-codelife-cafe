@@ -77,8 +77,8 @@ export async function svgToPngBlob(
 
 /**
  * SVG を画像として読み込む。
- * blob: URL だと、foreignObject を含む SVG（Mermaid のラベルなど）を描いた canvas が
- * 書き出し禁止になるブラウザがあるため、data: URL で読み込む。
+ * blob: URL だと、foreignObject を含む SVG を描いた canvas が書き出し禁止になる
+ * ブラウザがあるため、data: URL で読み込む。
  */
 function loadSvgImage(svg: string): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
