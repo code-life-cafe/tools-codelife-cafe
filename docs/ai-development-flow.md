@@ -57,7 +57,7 @@ Claude CodeはPR作成・レビュー依頼で担当を終えず、Issue/PRに�
 
 **判定ルールはbase版を使う（Issue #721）**: 変更が自分を判定するルールを書き換えられると、その判定は壊れているのと同じになる。独立レビューには、`AGENTS.md`・`docs/approval-and-merge-rules.md`・本書・`.claude/agents/independent-reviewer.md` を、PRのheadではなく `git show <PRのbase SHA>:<path>` で取り出したbase版として渡し、判定基準にする。PR側でこれらが変わっていても、変更後の版を判定基準にしない。
 
-**保護対象パス（Issue #721）**: `scripts/lib/pr-gate.mjs` の `PROTECTED_PATHS`（`AGENTS.md`、`CLAUDE.md`、`docs/approval-and-merge-rules.md`、本書、`.github/workflows/`配下、`.claude/agents/`配下、`scripts/lib/pr-gate.mjs`、`scripts/pr-gate-status.mjs`、`playwright.config.ts`。リネーム元を含む）を変更するPRは、独立レビュー記録の分類が承認済みC（人間承認の参照あり）でない限り、`pr-gate-status` が `blocked` を返す。変更ファイル一覧を取得できない・件数が合わない場合も `blocked`（retriable）にする。B・Aの作業でこれらに触れる必要が出たら、該当部分だけを別PRに分けて人間承認を取る。
+**保護対象パス（Issue #721）**: `scripts/lib/pr-gate.mjs` の `PROTECTED_PATHS`（`AGENTS.md`、`CLAUDE.md`、`docs/approval-and-merge-rules.md`、本書、`.github/workflows/`配下、`.claude/agents/`配下、`scripts/lib/pr-gate.mjs`、`scripts/pr-gate-status.mjs`、`scripts/pr-gate-cloud.mjs`、`scripts/lib/gh-client.mjs`、`scripts/lib/with-timeout.mjs`、`playwright.config.ts`。リネーム元を含む）を変更するPRは、独立レビュー記録の分類が承認済みC（人間承認の参照あり）でない限り、`pr-gate-status` が `blocked` を返す。変更ファイル一覧を取得できない・件数が合わない場合も `blocked`（retriable）にする。B・Aの作業でこれらに触れる必要が出たら、該当部分だけを別PRに分けて人間承認を取る。
 
 レビューの実行は [.claude/agents/independent-reviewer.md](../.claude/agents/independent-reviewer.md) のサブエージェントを、Claude Code本体とは別の実行として起動する。対象PRの完全SHA・ACと、`git diff` を書き出した作業用ファイルのパスを渡す（レビュー担当はRead/Grep/Globのみで、書き込み・実行はできない）。実装者の説明だけで合格にせず、実差分・AC・テストを読んだ結果を返させる。
 

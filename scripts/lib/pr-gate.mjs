@@ -36,6 +36,9 @@ export const PROTECTED_PATHS = [
 	'.claude/agents/',
 	'scripts/lib/pr-gate.mjs',
 	'scripts/pr-gate-status.mjs',
+	'scripts/pr-gate-cloud.mjs',
+	'scripts/lib/gh-client.mjs',
+	'scripts/lib/with-timeout.mjs',
 	'playwright.config.ts',
 ];
 

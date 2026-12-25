@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
+import {
+	chmodSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import {
 	createGhClient,
 	getAll,
 	toReviewThreads,
 } from '../../scripts/lib/gh-client.mjs';
-import { evaluate } from '../../scripts/lib/pr-gate.mjs';
+import { evaluate, PROTECTED_PATHS } from '../../scripts/lib/pr-gate.mjs';
 import { changedGateFiles, GATE_FILES } from '../../scripts/pr-gate-cloud.mjs';
 import { collect } from '../../scripts/pr-gate-status.mjs';
 
@@ -189,4 +198,74 @@ test('changedGateFiles: mainと違う版・mainにないファイルを返す', 
 		}),
 		GATE_FILES,
 	);
+});
+
+// 偽の `gh` をPATHの先頭に置き、実際の子プロセスの引数・失敗・タイムアウトを確かめる。
+async function withFakeGh(script: string, fn: (dir: string) => Promise<void>) {
+	const dir = mkdtempSync(join(tmpdir(), 'fake-gh-'));
+	const path = process.env.PATH;
+	writeFileSync(join(dir, 'gh'), `#!/bin/sh\n${script}\n`);
+	chmodSync(join(dir, 'gh'), 0o755);
+	process.env.PATH = `${dir}${delimiter}${path}`;
+	try {
+		await fn(dir);
+	} finally {
+		process.env.PATH = path;
+		rmSync(dir, { recursive: true });
+	}
+}
+
+test('gh はGETを明示した引数だけで呼び、パスをシェルに解釈させない', async () => {
+	await withFakeGh(
+		`printf '%s\\n' "$@" > "$(dirname "$0")/args"; echo '{"ok":true}'`,
+		async (dir) => {
+			const path = '/repos/x/y?a=$(touch pwned)&b=1';
+			assert.deepEqual(await createGhClient().get(path), { ok: true });
+			assert.deepEqual(
+				readFileSync(join(dir, 'args'), 'utf8').trimEnd().split('\n'),
+				['api', '-X', 'GET', path],
+			);
+		},
+	);
+});
+
+test('gh の非0終了・JSONでない応答・タイムアウトは例外になる', async () => {
+	await withFakeGh("echo '{}'; echo 'HTTP 403' >&2; exit 1", async () => {
+		await assert.rejects(createGhClient().get('/x'), /GET \/x: HTTP 403/);
+	});
+	await withFakeGh("echo 'not json'", async () => {
+		await assert.rejects(createGhClient().get('/x'), SyntaxError);
+	});
+	await withFakeGh('exec sleep 5', async () => {
+		await assert.rejects(
+			createGhClient({ timeoutMs: 50 }).get('/x'),
+			/50msでタイムアウト/,
+		);
+	});
+});
+
+test('全体の期限: 残り時間で1回の上限を縮め、過ぎたら呼ばずに例外', async () => {
+	let clock = 0;
+	const limits: number[] = [];
+	const client = createGhClient({
+		timeoutMs: 30,
+		totalMs: 100,
+		now: () => clock,
+		run: async (_path, { timeoutMs }) => {
+			limits.push(timeoutMs);
+			return '{}';
+		},
+	});
+	await client.get('/a');
+	clock = 90;
+	await client.get('/b');
+	await client.text('/log');
+	clock = 100;
+	await assert.rejects(client.get('/c'), /全体期限\(100ms\)超過/);
+	await assert.rejects(client.text('/c'), /全体期限/);
+	assert.deepEqual(limits, [30, 10, 10]);
+});
+
+test('照合に使うファイルは、すべて保護対象パスに入っている', () => {
+	for (const f of GATE_FILES) assert.ok(PROTECTED_PATHS.includes(f), f);
 });
