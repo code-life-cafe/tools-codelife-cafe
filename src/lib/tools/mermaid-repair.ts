@@ -86,7 +86,7 @@ function isSkippedByMermaid(text: string): boolean {
 	return (
 		text
 			// 「%%」だけの行は、修復で空行にする。設定を除いて「%%」だけが残る行は、直せない
-			.replace(/^\s*%%$/gm, '')
+			.replace(/^[^\S\r\n\u2028\u2029]*%%$/gm, '')
 			.replace(DIRECTIVE_REGEX, '')
 			.split('\n')
 			.every((line) => /^\s*(?:%%[^{]|$)/.test(line))

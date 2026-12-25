@@ -323,6 +323,19 @@ export async function assertMermaidDiagramNoExternalImages(
 	}
 }
 
+/** 図の中で指定したテーマ。図の種類の欄（flowchart など）の指定は、全体の指定より優先される */
+function findOwnTheme(
+	config: MermaidConfig,
+	diagramType: string,
+): MermaidConfig['theme'] {
+	const type = diagramType.toLowerCase();
+	// 種類の名前には、flowchart-v2・classDiagram のように、欄の名前の後ろに文字が付くものがある
+	const section = Object.entries(config).find(
+		([key, value]) => value?.theme && type.startsWith(key.toLowerCase()),
+	);
+	return section?.[1].theme ?? config.theme;
+}
+
 // Mermaid の設定と図種ごとの DB は共有される。初期化・解析・検査・描画を
 // 一続きで直列化し、別リクエストの設定/DB で判定してしまう競合を防ぐ。
 let mermaidRenderQueue: Promise<unknown> = Promise.resolve();
@@ -378,16 +391,17 @@ export async function renderMermaidSvg(
 
 		// parse と render は同じ processAndSetConfigs を通る。
 		// getDiagramFromText 単独では directive/frontmatter の設定を適用しない。
-		const { config } = await mermaid.parse(code);
+		const { config, diagramType } = await mermaid.parse(code);
 		// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
 		// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
+		const ownTheme = findOwnTheme(config, diagramType);
 		let ownBackground: string | undefined;
-		if (config.theme) {
+		if (ownTheme) {
 			mermaid.initialize({
 				...siteConfig,
-				theme: config.theme,
-				themeVariables: undefined,
-				themeCSS: config.theme === 'dark' ? DARK_THEME_CSS : undefined,
+				theme: ownTheme,
+				themeVariables: { ...config.themeVariables },
+				themeCSS: ownTheme === 'dark' ? DARK_THEME_CSS : undefined,
 			});
 			ownBackground = mermaid.mermaidAPI.getConfig().themeVariables.background;
 		}

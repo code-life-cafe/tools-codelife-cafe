@@ -95,7 +95,10 @@ export function assertMermaidRenderBudget(code: string): void {
 			'SVG描画では設定ディレクティブ・frontmatterは利用できません。',
 		);
 	// 宣言の前のコメントは、図種の判定と文数に含めない
-	const extracted = extractMermaidCode(code).code.replace(/^(?:%%.*\s*)+/, '');
+	const extracted = extractMermaidCode(code).code.replace(
+		/^(?:%%[^\r\n]*\s*)+/,
+		'',
+	);
 	if (
 		!/^(?:(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram\b)/i.test(
 			extracted,
