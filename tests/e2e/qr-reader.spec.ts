@@ -363,6 +363,255 @@ test.describe('QRコード読み取りツール', () => {
 	});
 });
 
+type PastePayload = { name: string; type: string; base64: string };
+
+const pasteFixture = (name: string): PastePayload => ({
+	name,
+	type: 'image/png',
+	base64: fixtureBase64(name),
+});
+
+/** 貼り付けと同じ paste イベントを送る。戻り値は「既定の動作が止められたか」 */
+async function dispatchPaste(
+	page: import('@playwright/test').Page,
+	data: { files?: PastePayload[]; text?: string; selector?: string },
+): Promise<boolean> {
+	return page.evaluate(({ files, text, selector }) => {
+		const transfer = new DataTransfer();
+		for (const file of files ?? []) {
+			const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+			transfer.items.add(new File([bytes], file.name, { type: file.type }));
+		}
+		if (text !== undefined) transfer.setData('text/plain', text);
+		const target = selector ? document.querySelector(selector) : document.body;
+		if (!target) throw new Error(`貼り付け先が見つかりません: ${selector}`);
+		return !target.dispatchEvent(
+			new ClipboardEvent('paste', {
+				clipboardData: transfer,
+				bubbles: true,
+				cancelable: true,
+			}),
+		);
+	}, data);
+}
+
+test.describe('QRコード読み取りツール: 画像の貼り付け（#1005）', () => {
+	const results = (page: import('@playwright/test').Page) =>
+		page
+			.getByRole('list', { name: 'QRコード読み取り結果一覧' })
+			.getByRole('listitem');
+	const imageTab = (page: import('@playwright/test').Page) =>
+		page.getByRole('tab', { name: '画像から読み取り' });
+
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await page.addInitScript(() => {
+			navigator.mediaDevices.getUserMedia = () =>
+				Promise.reject(
+					new DOMException('Permission denied', 'NotAllowedError'),
+				);
+		});
+		await createToolPage('qr-reader').goto();
+	});
+
+	test('最初に開いたカメラのタブで、コピーした画像を Ctrl+V で貼り付けると読み取る', async ({
+		page,
+		context,
+	}) => {
+		await expect(
+			page.getByText('カメラへのアクセスが許可されませんでした'),
+		).toBeVisible();
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.evaluate(async (base64) => {
+			const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+			await navigator.clipboard.write([
+				new ClipboardItem({
+					'image/png': new Blob([bytes], { type: 'image/png' }),
+				}),
+			]);
+		}, fixtureBase64('single-qr.png'));
+		await page.keyboard.press('Control+V');
+
+		await expect(imageTab(page)).toHaveAttribute('aria-selected', 'true');
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(results(page)).toContainText(
+			'https://tools.codelife.cafe/qr-reader',
+		);
+	});
+
+	test('画像のタブで複数の画像を貼り付けると、すべて読み取る', async ({
+		page,
+	}) => {
+		await imageTab(page).click();
+		expect(
+			await dispatchPaste(page, {
+				files: [pasteFixture('vcard-qr.png'), pasteFixture('wifi-qr.png')],
+			}),
+		).toBe(true);
+		await expect(results(page)).toHaveCount(2, { timeout: 15000 });
+		await expect(results(page).filter({ hasText: 'vcard-qr.png' })).toHaveCount(
+			1,
+		);
+		await expect(results(page).filter({ hasText: 'wifi-qr.png' })).toHaveCount(
+			1,
+		);
+	});
+
+	test('貼り付けて読み取ったあと、カメラのタブへ移って戻っても読み直さない', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+
+		await page.getByRole('tab', { name: 'カメラで読み取り' }).click();
+		await expect(
+			page.getByText('カメラへのアクセスが許可されませんでした'),
+		).toBeVisible();
+		await imageTab(page).click();
+		// 読み直していれば、処理中の表示が出ているか、もう1件増えている
+		expect(
+			await page.evaluate(() => ({
+				count: document.querySelectorAll(
+					'[aria-label="QRコード読み取り結果一覧"] > li',
+				).length,
+				processing: document
+					.querySelector('main')
+					?.textContent?.includes('処理中:'),
+			})),
+		).toEqual({ count: 1, processing: false });
+		await dispatchPaste(page, { files: [pasteFixture('vcard-qr.png')] });
+		await expect(results(page).first()).toContainText('vcard-qr.png', {
+			timeout: 15000,
+		});
+		await expect(results(page)).toHaveCount(2);
+	});
+
+	test('文字だけの貼り付け・入力欄への文字を含む貼り付け・確認の画面を開いている間の貼り付けは受けない', async ({
+		page,
+	}) => {
+		expect(await dispatchPaste(page, { text: 'https://example.com/' })).toBe(
+			false,
+		);
+
+		await page.evaluate(() => {
+			const input = document.createElement('input');
+			input.id = 'paste-probe';
+			document.body.appendChild(input);
+		});
+		expect(
+			await dispatchPaste(page, {
+				files: [pasteFixture('single-qr.png')],
+				text: 'A1',
+				selector: '#paste-probe',
+			}),
+		).toBe(false);
+
+		await page.getByRole('switch', { name: '読み取り結果を自動保存' }).click();
+		const dialog = page.getByRole('dialog', {
+			name: '自動保存を有効にしますか？',
+		});
+		await expect(dialog).toBeVisible();
+		expect(
+			await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] }),
+		).toBe(false);
+		await dialog.getByRole('button', { name: 'キャンセル' }).click();
+		await expect(dialog).toHaveCount(0);
+
+		// どれも受けていないので、最初に開いたカメラのタブのまま
+		await expect(imageTab(page)).toHaveAttribute('aria-selected', 'false');
+		await dispatchPaste(page, { files: [pasteFixture('vcard-qr.png')] });
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(results(page)).toContainText('vcard-qr.png');
+	});
+
+	test('サイト内検索を開いている間の貼り付けは受けず、画面を覆わない説明を開いている間は受ける', async ({
+		page,
+	}) => {
+		await page.keyboard.press('Control+k');
+		const search = page.getByRole('dialog', { name: /検索/ });
+		await expect(search).toBeVisible();
+		expect(
+			await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] }),
+		).toBe(false);
+		await expect(imageTab(page)).toHaveAttribute('aria-selected', 'false');
+		await page.keyboard.press('Escape');
+		await expect(search).toHaveCount(0);
+
+		await page
+			.getByRole('button', { name: /^入力データ非送信/ })
+			.first()
+			.click();
+		await expect(page.getByText(/^入力データ非送信: /)).toBeVisible();
+		expect(
+			await dispatchPaste(page, { files: [pasteFixture('vcard-qr.png')] }),
+		).toBe(true);
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(results(page)).toContainText('vcard-qr.png');
+	});
+
+	test('高さの低い画面でも、貼り付けたあとに結果と案内が見える位置まで動く', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1366, height: 650 });
+		await imageTab(page).click();
+		await page.evaluate(() => window.scrollTo(0, 0));
+
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(
+			results(page).getByText('https://tools.codelife.cafe/qr-reader'),
+		).toBeInViewport({ ratio: 1 });
+
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await dispatchPaste(page, { files: [pasteFixture('not-a-qr.png')] });
+		await expect(
+			page.getByText('QRコードが見つかりませんでした'),
+		).toBeInViewport({ ratio: 1, timeout: 15000 });
+	});
+
+	test('対応外の形式はエラーを、QRコードのない画像は案内を出す', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, {
+			files: [{ ...pasteFixture('single-qr.png'), type: 'image/bmp' }],
+		});
+		await expect(page.getByRole('alert')).toContainText(
+			'対応形式: PNG、JPG、WEBP、GIF のみ',
+		);
+
+		await dispatchPaste(page, { files: [pasteFixture('not-a-qr.png')] });
+		await expect(page.getByText('QRコードが見つかりませんでした')).toBeVisible({
+			timeout: 15000,
+		});
+		await expect(page.getByRole('alert')).toHaveCount(0);
+		await expect(results(page)).toHaveCount(0);
+	});
+
+	test('題名・見出し・説明がパソコンでの使い方に合い、貼り付けの案内はマウスのある端末にだけ出す', async ({
+		page,
+		isMobile,
+	}) => {
+		await expect(page).toHaveTitle(
+			/^QRコード読み取りツール｜パソコンの画像・スクショに対応/,
+		);
+		await expect(
+			page.getByRole('heading', {
+				level: 1,
+				name: 'QRコード読み取り（パソコン・スマホ対応）',
+				exact: true,
+			}),
+		).toBeVisible();
+		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+			'content',
+			/パソコン.*スクリーンショット.*貼り付け/,
+		);
+		const hint = page.getByTestId('qr-paste-hint');
+		await expect(hint).toHaveText(
+			'スクリーンショットやコピーした画像は、Ctrl+V（Macは ⌘+V）で貼り付けても読み取れます。',
+		);
+		await expect(hint).toBeVisible({ visible: !isMobile });
+	});
+});
+
 test.describe('QRコード読み取りツール: 自動保存', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.addInitScript(() => {
@@ -611,6 +860,37 @@ test.describe('QRコード読み取りツール: カメラ計測（tool_run連�
 		);
 		await expect(list.getByRole('listitem')).toHaveCount(2);
 		await expect.poll(() => runEvents.length).toBe(2);
+	});
+
+	test('カメラの起動中に画像を貼り付けると、カメラを止めて貼り付けた画像を読み取る（#1005）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.addInitScript(() => {
+			const original = navigator.mediaDevices.getUserMedia;
+			navigator.mediaDevices.getUserMedia = async (constraints) => {
+				const stream = await original(constraints);
+				Object.assign(window, { __qrTestStream: stream });
+				return stream;
+			};
+		});
+		await createToolPage('qr-reader').goto();
+		const list = page
+			.getByRole('list', { name: 'QRコード読み取り結果一覧' })
+			.getByRole('listitem');
+		await expect(list).toHaveCount(1, { timeout: 10000 });
+
+		await dispatchPaste(page, { files: [pasteFixture('wifi-qr.png')] });
+		await expect(list).toHaveCount(2, { timeout: 15000 });
+		await expect(list.first()).toContainText('wifi-qr.png');
+		await expect(page.getByTestId('qr-viewfinder')).toHaveCount(0);
+		expect(
+			await page.evaluate(() =>
+				(window as unknown as { __qrTestStream: MediaStream }).__qrTestStream
+					.getTracks()
+					.map((track) => track.readyState),
+			),
+		).toEqual(['ended']);
 	});
 
 	test('非表示からカメラを再開すると同じQRを新しいスキャンとして計測する', async ({

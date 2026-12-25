@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import AutosaveToggle from '@/components/qr-reader/AutosaveToggle';
 import BeepToggle from '@/components/qr-reader/BeepToggle';
 import CameraScanner from '@/components/qr-reader/CameraScanner';
@@ -20,6 +20,10 @@ import {
 import { tabsSharedPanelProps } from '@/components/ui/tabs';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
+	extractPastedImages,
+	shouldLeavePasteToTarget,
+} from '@/lib/image-paste';
+import {
 	addResult,
 	buildCsv,
 	clearResults,
@@ -39,10 +43,17 @@ import {
 
 const SCAN_TOAST_DURATION_MS = 1000;
 
+// 共通の Dialog は aria-modal を持たず、サイト内検索は data-slot を持たない。
+// 画面を覆わない Popover も role="dialog" なので、role では見分けられない
+const OPEN_MODAL_SELECTOR =
+	'[data-slot="dialog-content"][data-state="open"], [aria-modal="true"]';
+
 export default function QrReader() {
 	const { trackRun } = useToolAnalytics('qr-reader');
 	const [mode, setMode] = useState<ScanMode>('camera');
 	const modeTabsId = useId();
+	const panelRef = useRef<HTMLDivElement>(null);
+	const [pastedFiles, setPastedFiles] = useState<File[] | null>(null);
 	const [results, setResults] = useState<ScanResult[]>([]);
 	const [autosave, setAutosave] = useState(false);
 	// 複数画像の読み取り中に自動保存をOFFにしても、開始時の値で保存し続けないよう最新値を持つ
@@ -77,6 +88,32 @@ export default function QrReader() {
 	useEffect(() => {
 		return () => terminateWorker();
 	}, []);
+
+	// カメラのタブを開いたままでも貼り付けられるよう、ページ全体で受ける（#1005）
+	useEffect(() => {
+		const onPaste = (event: ClipboardEvent) => {
+			const images = extractPastedImages(event.clipboardData);
+			if (images.length === 0) return;
+			if (
+				shouldLeavePasteToTarget(
+					event.target as HTMLElement | null,
+					event.clipboardData,
+				)
+			) {
+				return;
+			}
+			if (document.querySelector(OPEN_MODAL_SELECTOR)) return;
+			event.preventDefault();
+			setMode('image');
+			setPastedFiles(images);
+			// 結果は下に出る。低い画面では何も起きていないように見えるので、見える位置まで動かす
+			panelRef.current?.scrollIntoView({ block: 'start' });
+		};
+		document.addEventListener('paste', onPaste);
+		return () => document.removeEventListener('paste', onPaste);
+	}, []);
+
+	const clearPastedFiles = useCallback(() => setPastedFiles(null), []);
 
 	// --- トースト表示中のタイマーをアンマウント時にクリア ---
 	useEffect(() => {
@@ -182,9 +219,22 @@ export default function QrReader() {
 				</div>
 			</div>
 
-			<ModeTabs mode={mode} onModeChange={setMode} panelIdBase={modeTabsId} />
+			<div className="space-y-2">
+				<ModeTabs mode={mode} onModeChange={setMode} panelIdBase={modeTabsId} />
+				<p
+					className="hidden text-sm text-muted-foreground pointer-fine:block"
+					data-testid="qr-paste-hint"
+				>
+					スクリーンショットやコピーした画像は、Ctrl+V（Macは
+					⌘+V）で貼り付けても読み取れます。
+				</p>
+			</div>
 
-			<div {...tabsSharedPanelProps(modeTabsId, mode)} className="relative">
+			<div
+				{...tabsSharedPanelProps(modeTabsId, mode)}
+				ref={panelRef}
+				className="relative scroll-mt-20"
+			>
 				{mode === 'camera' ? (
 					<CameraScanner
 						key="camera"
@@ -192,7 +242,11 @@ export default function QrReader() {
 						onSwitchToImageMode={() => setMode('image')}
 					/>
 				) : (
-					<ImageUploader onDecoded={handleImageDecoded} />
+					<ImageUploader
+						onDecoded={handleImageDecoded}
+						pastedFiles={pastedFiles}
+						onPastedFilesTaken={clearPastedFiles}
+					/>
 				)}
 				<ScanToast message={toastMessage} reducedMotion={reducedMotion} />
 			</div>

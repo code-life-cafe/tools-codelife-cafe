@@ -1,5 +1,5 @@
 import { AlertTriangle, Loader2, Upload, X } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { decodeImageFile } from '@/lib/tools/qr-reader';
@@ -11,6 +11,9 @@ const MAX_FILES = 30;
 
 interface ImageUploaderProps {
 	onDecoded: (fileName: string, values: string[]) => void;
+	/** ページへ貼り付けられた、まだ読み取っていない画像 */
+	pastedFiles?: File[] | null;
+	onPastedFilesTaken?: () => void;
 }
 
 type BatchState = {
@@ -19,7 +22,11 @@ type BatchState = {
 	currentFileName: string | null;
 } | null;
 
-export default function ImageUploader({ onDecoded }: ImageUploaderProps) {
+export default function ImageUploader({
+	onDecoded,
+	pastedFiles,
+	onPastedFilesTaken,
+}: ImageUploaderProps) {
 	const [isDragOver, setIsDragOver] = useState(false);
 	const [batch, setBatch] = useState<BatchState>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -101,6 +108,13 @@ export default function ImageUploader({ onDecoded }: ImageUploaderProps) {
 		},
 		[validateBatch, onDecoded],
 	);
+
+	// 受け取ったらすぐ親の値を消す。残すと、タブを往復したときに同じ画像を読み直す
+	useEffect(() => {
+		if (!pastedFiles) return;
+		onPastedFilesTaken?.();
+		void processFiles(pastedFiles);
+	}, [pastedFiles, onPastedFilesTaken, processFiles]);
 
 	const handleFileSelect = useCallback(
 		(e: React.ChangeEvent<HTMLInputElement>) => {
