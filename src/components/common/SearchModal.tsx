@@ -20,6 +20,8 @@ export default function SearchModal({ initialOpen = false }: Props) {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const dialogRef = useRef<HTMLDivElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
+	// 矢印や入力で一覧が動いた間は true。止まったマウスの下に来た候補を選ばない（#1017）
+	const ignoreHoverRef = useRef(false);
 	const triggerRef = useRef<HTMLElement | null>(null);
 	const titleId = useId();
 	const listboxId = useId();
@@ -147,6 +149,7 @@ export default function SearchModal({ initialOpen = false }: Props) {
 		if (!isOpen) return;
 
 		const moveTo = (index: number) => {
+			ignoreHoverRef.current = true;
 			setActiveIndex(index);
 			document
 				.getElementById(`${listboxId}-option-${index}`)
@@ -224,6 +227,7 @@ export default function SearchModal({ initialOpen = false }: Props) {
 						value={query}
 						onChange={(e) => {
 							setQuery(e.target.value);
+							ignoreHoverRef.current = true;
 							setActiveIndex(0);
 							listRef.current?.scrollTo({ top: 0 });
 						}}
@@ -232,7 +236,13 @@ export default function SearchModal({ initialOpen = false }: Props) {
 						ESC
 					</kbd>
 				</div>
-				<div ref={listRef} className="max-h-[60vh] overflow-y-auto p-2">
+				<div
+					ref={listRef}
+					className="max-h-[60vh] overflow-y-auto p-2"
+					onWheel={() => {
+						ignoreHoverRef.current = false;
+					}}
+				>
 					{filteredTools.length === 0 ? (
 						<div
 							className="p-4 text-center text-sm text-muted-foreground"
@@ -261,8 +271,15 @@ export default function SearchModal({ initialOpen = false }: Props) {
 											? 'bg-primary/10 text-foreground'
 											: 'hover:bg-muted text-muted-foreground hover:text-foreground'
 									}`}
-									// mouseenter は、一覧がスクロールしてマウスの下に来ただけでも起きるため使わない（#1017）
-									onMouseMove={() => setActiveIndex(index)}
+									onMouseEnter={() => {
+										if (!ignoreHoverRef.current) setActiveIndex(index);
+									}}
+									onMouseMove={(e) => {
+										// スクロールだけで届く、位置の変わらないイベントは無視する
+										if (e.movementX === 0 && e.movementY === 0) return;
+										ignoreHoverRef.current = false;
+										setActiveIndex(index);
+									}}
 									onClick={() => setIsOpen(false)}
 								>
 									<div className="flex items-center gap-3">
