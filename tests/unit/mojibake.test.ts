@@ -504,6 +504,85 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		);
 	});
 
+	test('2通りに読める箇所で、片方の読み方だけがまれな文字（第2水準の漢字・ギリシャ文字・キリル文字）になるときは、もう片方で読む', () => {
+		// [元の文章, 同じ表示になるもう1つの文章]。もう1つのほうは、2通りに読める箇所の2文字目が、
+		// 第2水準の漢字（「罟」「椪」「圦」「萓」）か、ギリシャ文字・キリル文字になる。
+		const pairs = [
+			['博物館', '縛罟館'],
+			['作成', '笹椪'],
+			['神奈川県', '神奈旋圦'],
+			['小川明', '小旋萓'],
+			['既存', '喜Ω'],
+			['建築', '訣й'],
+			['寺谷', '試Й'],
+		];
+		for (const [source, other] of pairs) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				display,
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', source, 0]],
+				source,
+			);
+			assert.deepEqual(result.reasons, [], source);
+		}
+	});
+
+	test('2通りに読める箇所で、どちらの読み方もまれな文字にならないときは選ばずに「�」にし、理由を知らせる', () => {
+		const read = (source: string) => {
+			const result = analyzeMojibake(eucJpShownAsShiftJis(source));
+			return {
+				candidates: result.candidates.map((item) => [
+					item.id,
+					item.text,
+					item.lostCount,
+				]),
+				reasons: result.reasons,
+			};
+		};
+		// 「作り」と「笹占」: かなと第1水準の漢字で、どちらもありふれた文字。
+		assert.equal(
+			eucJpShownAsShiftJis('笹占ます'),
+			eucJpShownAsShiftJis('作ります'),
+		);
+		assert.deepEqual(read('作ります'), {
+			candidates: [['euc-jp@shift_jis', '\ufffdます', 1]],
+			reasons: ['ambiguous-reading'],
+		});
+		// 「月─」と「憲帖」: 罫線は表や区切りにふつうに使われるので、まれな文字として扱わない。
+		assert.equal(eucJpShownAsShiftJis('憲帖火'), eucJpShownAsShiftJis('月─火'));
+		assert.deepEqual(read('月─火'), {
+			candidates: [['euc-jp@shift_jis', '\ufffd火', 1]],
+			reasons: ['ambiguous-reading'],
+		});
+		// 決められない箇所しかない表示は、候補を出さない（「注①」と「丁鼻」、「建設」と「訣み」、「引用」と「壱英」）。
+		// 丸数字などの機種依存の記号も、まれな文字として扱わない。
+		for (const [source, other] of [
+			['注①', '丁鼻'],
+			['建設', '訣み'],
+			['引用', '壱英'],
+		]) {
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				eucJpShownAsShiftJis(source),
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			assert.deepEqual(
+				read(source),
+				{ candidates: [], reasons: ['ambiguous-reading'] },
+				source,
+			);
+		}
+		assert.ok(
+			MOJIBAKE_REASON_MESSAGES['ambiguous-reading'].includes('2通り'),
+		);
+	});
+
 	test('「�」が複数あって文字の区切りが決まらない範囲は「�」にし、ASCII で区切られた別の範囲は読む', () => {
 		// 「日本語」の範囲は、「�」が1バイトか2バイトかで2通りに読めて、どちらも EUC-JP の文章として成り立つ。
 		// 半角スペースのあとは、新しい文字から始まるので、前の範囲に関係なく読める。
@@ -621,6 +700,35 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		assert.deepEqual(
 			range.candidates.filter((item) => item.id === 'shift_jis@euc-jp'),
 			[],
+		);
+	});
+
+	test('半角カタカナに漢字や外字がまじる表示でも、半角カタカナから作った漢字の候補を、正しい候補より上に出さない', () => {
+		// 「約」の2バイト目と「書」の1バイト目（F3 BD）は、私用領域の文字（U+E2B0）になる。
+		const contract = eucJpShownAsShiftJis('契約書');
+		assert.equal(contract, 'ｷﾀﾌ\ue2b0\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(contract).candidates.map((item) => [item.id, item.text]),
+			[['euc-jp@shift_jis', '契約\ufffd']],
+		);
+
+		// 欠けがなく、漢字が2文字以内の短い表示では、逆向きの読み方の候補も出すが、正しい候補より下に置く。
+		const hours = eucJpShownAsShiftJis('9:00\uff5e18:00');
+		assert.equal(hours, '9:00｡ﾁ18:00');
+		assert.deepEqual(
+			analyzeMojibake(hours).candidates.map((item) => [item.id, item.text]),
+			[
+				['euc-jp@shift_jis', '9:00\uff5e18:00'],
+				['shift_jis@euc-jp', '9:00治蔀18:00'],
+			],
+		);
+		// 既存の動き（「席」が上、「実写」が下）は変えない。
+		assert.deepEqual(
+			analyzeMojibake('ﾀﾊ').candidates.map((item) => [item.id, item.text]),
+			[
+				['euc-jp@shift_jis', '席'],
+				['shift_jis@euc-jp', '実写'],
+			],
 		);
 	});
 
