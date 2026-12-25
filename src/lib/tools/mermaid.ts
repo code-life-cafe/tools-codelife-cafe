@@ -237,7 +237,6 @@ const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
 	},
 	'classic-dark': {
 		cScaleLabel7: 'white',
-		cScaleLabel11: 'white',
 		gitBranchLabel0: 'black',
 		gitBranchLabel2: 'black',
 		gitBranchLabel3: 'white',
@@ -630,6 +629,9 @@ export async function renderMermaidSvg(
 		...GANTT_THEME_VARIABLES[v13Theme],
 		...(!hasOwnColors && {
 			...LABEL_THEME_VARIABLES[v13Theme],
+			// ダークの12番目の文字の色。年表は、この色を横軸と点線にも使うので、渡さない
+			...(v13Theme === 'classic-dark' &&
+				own.diagramType !== 'timeline' && { cScaleLabel11: 'white' }),
 			c4ElementAltTextColor: '#171717',
 			...(isDarkMono && DARK_MONO_TEXT),
 		}),
