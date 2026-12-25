@@ -187,7 +187,7 @@ export function MarkdownPreviewPage() {
 			</Tabs>
 
 			{/* デスクトップは左右分割、モバイルはタブ選択中のペインのみ表示 */}
-			<div className="grid gap-4 md:grid-cols-2">
+			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 				<div
 					{...tabsPanelProps(mobileTabsId, 'editor')}
 					className={cn(

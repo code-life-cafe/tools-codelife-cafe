@@ -124,6 +124,12 @@
     [data-resize='vertical']::-webkit-resizer {
         background-color: transparent;
     }
+
+    /* エラーの文には、入力した文字やファイル名をそのまま載せる。空白のない長い文字が画面を横に押し広げないよう、
+       収まらないときだけ途中で折り返す。grid や flex の中でも効くよう、break-word ではなく anywhere にする（#1030） */
+    [role='alert'] {
+        overflow-wrap: anywhere;
+    }
 }
 
 /* ===== Custom Utilities ===== */

@@ -387,7 +387,9 @@ export default function PdfToText() {
 			{loaded && (
 				<>
 					<p className="text-sm" data-testid="pdf-to-text-info">
-						<span className="font-medium">{loaded.file.name}</span>
+						<span className="font-medium wrap-anywhere">
+							{loaded.file.name}
+						</span>
 						<span className="ml-2 text-muted-foreground">
 							全{loaded.pageCount}ページ・{formatBytes(loaded.file.size)}
 						</span>
@@ -673,7 +675,7 @@ export default function PdfToText() {
 												: ''}
 										</span>
 									</div>
-									<p className="text-xs text-muted-foreground">
+									<p className="text-xs text-muted-foreground wrap-anywhere">
 										保存形式はUTF-8（BOMなし）・改行はLFです。ファイル名は「
 										{result.baseName}
 										_text.txt」になります。
