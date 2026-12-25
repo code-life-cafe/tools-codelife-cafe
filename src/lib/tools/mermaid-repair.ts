@@ -1289,6 +1289,16 @@ function splitCompoundShape(
 	return null;
 }
 
+/** 平行四辺形 [/x/]・[\x\] と台形 [/x\]・[\x/] の、斜めの線を取り除いた本文を返す。形状でなければ null */
+function splitSlantedShape(
+	content: string,
+	outer: string,
+): { inner: string; open: string; close: string } | null {
+	const [, open, inner, close] =
+		/^([/\\])([\s\S]+)([/\\])$/.exec(outer === '[' ? content : '') ?? [];
+	return inner ? { inner, open, close } : null;
+}
+
 const SAFE_SHAPE_INNER = /^[\p{L}\p{N}_]+$/u;
 // フローチャートの予約語。引用符なしでは構文エラーになり得る
 const RESERVED_SHAPE_WORDS =
@@ -1335,13 +1345,15 @@ function quoteBracketedLabels(node: string, header: string): string {
 		isFlow ? { ...BRACKETS, '>': ']' } : { '[': ']', '(': ')' },
 		isFlow ? /[^\s!-/:-@[-^`{-~]/ : /\w/,
 		(content, open) => {
-			const shape = splitCompoundShape(content, open);
+			const shape =
+				splitCompoundShape(content, open) ??
+				(isFlow || isBlock ? splitSlantedShape(content, open) : null);
 			if (shape) {
 				const body = quoteShapeInner(shape.inner, isBlock);
 				return `${shape.open}${body}${shape.close}`;
 			}
 			const trimmed = content.trim();
-			// [/"文字"/] と [\"文字"\] は、引用符で囲んだ文字のある平行四辺形と台形
+			// マインドマップなどの [/"文字"/] は、斜めの線と引用符も文字
 			const quoted = open === '[' ? /^[/\\]?\s*".*"\s*[/\\]?$/s : /^".*"$/s;
 			if (quoted.test(trimmed)) return content;
 			const needsQuotes =
@@ -1494,11 +1506,9 @@ const OUTLINE_TEXT = /^(\s*)(?![\w-]+\(|::)([^\s[({]+)\(([^()"]+)\)(?=\s*$)/;
 /** 箱を名前で指す図で、名前に使う番号（1.1） */
 const NUMBERING = /^\d+(?:\.\d+)+$/;
 
-/** フローチャートの「1.1(要件定義)」や「開始([開始])」のような、名前と文字を分けた書き方か */
+/** フローチャートの「1.1(要件定義)」「開始([開始])」「開始((開始))」のような、名前と文字を分けた書き方か */
 function isNamedNode(name: string, text: string): boolean {
-	return (
-		NUMBERING.test(name) || splitCompoundShape(text.trim(), '(')?.open === '['
-	);
+	return NUMBERING.test(name) || splitCompoundShape(text.trim(), '(') !== null;
 }
 
 /** 箱の名前に使えない文字 */
