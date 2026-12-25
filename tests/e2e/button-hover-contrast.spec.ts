@@ -111,6 +111,59 @@ test.describe('ボタンに乗せたときの文字の濃さ（#972）', () => {
 		expect(await textContrast(clear)).toBeGreaterThanOrEqual(4.5);
 	});
 
+	for (const path of [
+		'/masking/',
+		'/sql-formatter/',
+		'/cipher/',
+		'/mermaid/',
+	]) {
+		test(`ライト: ${path} のクリアボタンの文字・アイコンが4.5:1以上`, async ({
+			page,
+		}) => {
+			await openIn(page, 'light', path);
+			await expect(
+				page.locator('astro-island[ssr][client="load"]'),
+			).toHaveCount(0);
+			await page.getByRole('textbox').first().fill('graph TD; A-->B');
+			const clear = page.getByRole('main').getByRole('button', {
+				name: 'クリア',
+				exact: true,
+			});
+			await expect(clear).toBeEnabled();
+			await clear.hover();
+			expect(await textContrast(clear)).toBeGreaterThanOrEqual(4.5);
+		});
+	}
+
+	test('ライト: 色の付いたアイコンも、乗せると背景に埋もれない', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await openIn(page, 'light', '/url-encoder/');
+		const swap = page.getByTitle('入力と出力を入れ替える');
+		await swap.hover();
+		// ボタンの背景の変化が終わってから、アイコンを測る
+		expect(await textContrast(swap)).toBeGreaterThanOrEqual(4.5);
+		expect(await textContrast(swap.locator('svg'))).toBeGreaterThanOrEqual(4.5);
+	});
+
+	for (const theme of ['light', 'dark'] as const) {
+		test(`${theme}: Mermaidの自動修復の知らせにあるボタンも4.5:1以上`, async ({
+			page,
+		}) => {
+			await openIn(page, theme, '/mermaid/');
+			await page
+				.getByRole('textbox')
+				.first()
+				.fill('graph TD\n  A［開始］ --> B［終了］');
+			for (const name of [/修復内訳を見る/, /修復コードをエディタに反映/]) {
+				const button = page.getByRole('button', { name });
+				await button.hover();
+				expect(await textContrast(button)).toBeGreaterThanOrEqual(4.5);
+			}
+		});
+	}
+
 	for (const theme of ['light', 'dark'] as const) {
 		test(`${theme}: 共通ボタンを使わない404ページの枠線ボタンとリンクも4.5:1以上`, async ({
 			page,

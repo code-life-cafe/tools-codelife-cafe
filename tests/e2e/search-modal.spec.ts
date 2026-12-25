@@ -116,4 +116,42 @@ test.describe('サイト内検索の背景の幕（#1009）', () => {
 		await dialog.getByTestId('search-result').first().click();
 		await expect(page).toHaveURL(/\/char-count\/$/);
 	});
+
+	// 確認ダイアログの上に検索が見えたまま押せない状態になると、裏に隠れた「すべて消去する」が押される
+	test('確認ダイアログを開いている間は、Ctrl+K で検索を開かない', async ({
+		page,
+		isMobile,
+	}) => {
+		test.skip(isMobile, 'キーボードショートカットはPCのみ');
+		await page.goto('/csv-editor/');
+		const input = page.getByRole('textbox').first();
+		await input.fill('a,b\n1,2');
+		const search = page.getByPlaceholder(/ツールを検索/);
+		const confirm = page.getByRole('dialog').filter({ hasText: '消去する' });
+
+		// 検索の本体を読み込む前
+		await page.getByRole('button', { name: /^全消去/ }).click();
+		await expect(confirm).toBeVisible();
+		await page.keyboard.press('Control+k');
+		await page.waitForLoadState('networkidle');
+		await expect(search).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(confirm).toBeHidden();
+
+		// 閉じれば開ける
+		await page.keyboard.press('Control+k');
+		await expect(search).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(search).toBeHidden();
+
+		// 検索の本体を読み込んだ後
+		await page.getByRole('button', { name: /^全消去/ }).click();
+		await expect(confirm).toBeVisible();
+		await page.keyboard.press('Control+k');
+		await expect(search).toHaveCount(0);
+		await expect(confirm).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(confirm).toBeHidden();
+		await expect(input).toHaveValue('a,b\n1,2');
+	});
 });
