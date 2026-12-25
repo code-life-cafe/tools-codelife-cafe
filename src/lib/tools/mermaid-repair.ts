@@ -1071,7 +1071,7 @@ function replaceFlowBrackets(line: string): string {
 function replaceOuterBrackets(node: string): string {
 	// 名前の前に、線の文字（|はい|）を保護した印が付くことがある
 	const [, head, open, inner, close, rest] =
-		/^(\s*(?:__\w+__\s+)?\w+)([[({［（｛])(.*)([\])}］）｝])(\s*(?::::.*)?)$/.exec(
+		/^(\s*(?:__\w+__\s+)?\w+)([[({［（｛])(.*)([\])}］）｝])(\s*(?::::[\s\S]*)?)$/.exec(
 			node,
 		) ?? [];
 	if (!open || BRACKETS[toHalfBrackets(open)] !== toHalfBrackets(close))
@@ -1474,7 +1474,7 @@ function replaceBracketedNodes(
 		nextQuote[i] = s[i] === '"' ? i : nextQuote[i + 1];
 	}
 	// 箱の後ろに続くもの: 色や形の指定（:::、@{）、ブロック図の幅（:2）、線の名前（e1@）、終わり
-	const follow = /:::|@\{|(?::\d+\s*)?(?:[\p{L}\p{N}_-]+@)?$/uy;
+	const follow = /:::|@\{|(?::\d+(?!\d)\s*)?(?:[\p{L}\p{N}_-]+@)?$/uy;
 	const followOk = (x: number): boolean => {
 		const z = wsEnd[x];
 		follow.lastIndex = z;
@@ -1760,8 +1760,12 @@ function splitTrailingComment(line: string): string[] {
 	];
 }
 
-/** 箱の後ろに続く、色（:::）・幅（:2）・形（@{）・線の名前（e1@）の指定 */
-const NODE_SUFFIX = /^(?::::[^\s:;@]+|:\d+)?\s*(?:@\{[\s\S]*|[^\s"@]+@)?$/;
+/**
+ * 箱の後ろに続く、色（:::）・幅（:2）・形（@{）・線の名前（e1@）の指定。
+ * 色と幅は、最後の文字まで読む。途中で切って読み直すと、時間が長さの2乗になる
+ */
+const NODE_SUFFIX =
+	/^(?::::[^\s:;@]+(?![^\s:;@])|:\d+(?!\d))?\s*(?:@\{[\s\S]*|[^\s"@]+@)?$/;
 
 /**
  * 「東京(本社)」のような、名前と、かっこの中の文字に分ける。後ろに、色や線の名前などの指定が続くことがある。
