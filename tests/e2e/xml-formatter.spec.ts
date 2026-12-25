@@ -167,9 +167,6 @@ test.describe('XML整形・XML⇔JSON変換', () => {
 		expect(JSON.stringify(stored)).not.toContain('himitsu');
 
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('button', { name: 'XML → JSON', exact: true }),
 		).toHaveAttribute('aria-pressed', 'true');

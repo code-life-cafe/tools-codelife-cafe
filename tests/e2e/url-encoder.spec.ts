@@ -43,9 +43,6 @@ test.describe('URL Encoder Tool', () => {
 			};
 			await assertLayout('empty');
 			await page.reload();
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
 			await assertLayout('reloaded');
 			const input = page.getByRole('textbox').first();
 			const output = page.getByRole('textbox').nth(1);

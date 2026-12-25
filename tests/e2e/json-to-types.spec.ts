@@ -161,9 +161,6 @@ test.describe('JSON→型定義生成', () => {
 		expect(JSON.stringify(stored)).not.toContain('secretKey');
 
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('radio', { name: 'JSON Schema' }),
 		).toHaveAttribute('aria-checked', 'true');

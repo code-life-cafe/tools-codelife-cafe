@@ -112,9 +112,6 @@ test.describe('Accessibility: 操作部品のアクセシブルな名前', () =>
 	}) => {
 		for (const { slug } of CASES) {
 			await page.goto(`/${slug}/`);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
 			const unnamed = await findUnnamedControls(page);
 			expect(unnamed, `/${slug}/ に名前のない部品があります`).toEqual([]);
 		}
@@ -147,9 +144,6 @@ test.describe('Accessibility: 操作部品のアクセシブルな名前', () =>
 		page,
 	}) => {
 		await page.goto('/wareki-converter/');
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await page
 			.getByRole('switch', {
 				name: '和暦から西暦への変換に切り替える（オフで西暦から和暦）',

@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 
 test.describe('URLパラメータ解析・編集ツール', () => {
 	test('ページが正しく表示されること', async ({ createToolPage }) => {
@@ -160,9 +160,7 @@ for (const slug of ['url-parser', 'random-sort', 'log-time-analyzer']) {
 			const page = await context.newPage();
 			page.on('console', (message) => messages.push(message.text()));
 			await page.goto(`/${slug}`);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
+			await waitForClientLoadIslands(page);
 			if (slug === 'url-parser') {
 				await page
 					.getByLabel('URL', { exact: true })

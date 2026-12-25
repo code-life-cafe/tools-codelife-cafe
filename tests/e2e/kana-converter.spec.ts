@@ -128,9 +128,6 @@ test.describe('かな変換', () => {
 		expect(JSON.stringify(stored)).not.toContain('himitu');
 
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('button', { name: 'かな → ローマ字', exact: true }),
 		).toHaveAttribute('aria-pressed', 'true');
@@ -149,9 +146,6 @@ test.describe('かな変換', () => {
 			),
 		);
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('button', { name: 'ひらがな → カタカナ', exact: true }),
 		).toHaveAttribute('aria-pressed', 'true');

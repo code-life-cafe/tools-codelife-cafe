@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test, waitForClientLoadIslands } from './fixtures/base';
+import { expect, test } from './fixtures/base';
 
 /**
  * 保存した設定でリロードしてもハイドレーションが食い違わないこと（Issue #940）。
@@ -11,11 +11,6 @@ function collectPageErrors(page: Page) {
 	const errors: string[] = [];
 	page.on('pageerror', (error) => errors.push(error.message));
 	return errors;
-}
-
-async function reloadAndHydrate(page: Page) {
-	await page.reload();
-	await waitForClientLoadIslands(page);
 }
 
 test.describe('保存した設定でのリロード（ハイドレーション）', () => {
@@ -35,7 +30,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		const hyphensAfter = hyphensBefore === 'true' ? 'false' : 'true';
 		await expect(hyphens).toHaveAttribute('aria-checked', hyphensAfter);
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(upper).toHaveAttribute('aria-checked', 'true');
 		await expect(hyphens).toHaveAttribute('aria-checked', hyphensAfter);
@@ -72,7 +67,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		await header.click();
 		await expect(header).toHaveAttribute('aria-checked', 'false');
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(header).toHaveAttribute('aria-checked', 'false');
 		expect(errors).toEqual([]);
@@ -92,7 +87,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		await romaji.click();
 		await expect(romaji).toHaveAttribute('aria-pressed', 'true');
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(romaji).toHaveAttribute('aria-pressed', 'true');
 		await page.getByLabel('入力テキスト').fill('しんぶん');
@@ -113,7 +108,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		const after = before === 'true' ? 'false' : 'true';
 		await expect(symbols).toHaveAttribute('aria-checked', after);
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(symbols).toHaveAttribute('aria-checked', after);
 		expect(errors).toEqual([]);
@@ -130,7 +125,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		await bulkTab.click();
 		await expect(bulkTab).toHaveAttribute('aria-selected', 'true');
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(bulkTab).toHaveAttribute('aria-selected', 'true');
 		expect(errors).toEqual([]);

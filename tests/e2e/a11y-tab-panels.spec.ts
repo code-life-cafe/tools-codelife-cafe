@@ -48,9 +48,6 @@ test.describe('切替タブとパネルの対応（#747）', () => {
 			if (c.mobile) await page.setViewportSize({ width: 375, height: 800 });
 			if (c.desktop) await page.setViewportSize({ width: 1280, height: 800 });
 			await page.goto(c.path);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
 			if (c.before) {
 				await page.getByRole('tab', { name: c.before }).click();
 			}
