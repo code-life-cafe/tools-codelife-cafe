@@ -1,10 +1,16 @@
-import type { InitializeConfig, MermaidConfig, Prepared } from 'mermaid';
+import type {
+	InitializeConfig,
+	MermaidConfig,
+	MermaidError,
+	Prepared,
+} from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
 import {
 	hasMisreadUnderscore,
 	removeUndrawableLabelMarkup,
 } from './mermaid-labels.ts';
+import { explainMermaidLimit } from './mermaid-limits.ts';
 
 /**
  * Mermaidレンダリング・エクスポート共通ロジック
@@ -362,7 +368,12 @@ export async function renderMermaidSvg(
 	await assertMermaidNoExternalImages(code);
 	const { default: mermaid } = await import('mermaid');
 
-	const own = await mermaid.parse(code);
+	// v13 の既定は、矢印が 5000 本まで。大きすぎる図で画面が固まらないよう、v12 と同じ上限にする
+	const limits = { maxEdges: 500, maxTextSize: 50_000, ...renderLimits };
+	const explainLimit = (error: MermaidError) =>
+		explainMermaidLimit(error, limits);
+
+	const own = await mermaid.parse(code).catch(explainLimit);
 	// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
 	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
@@ -382,16 +393,16 @@ export async function renderMermaidSvg(
 		mindmap: { layout: 'dagre' },
 		fontFamily:
 			'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',
-		// v13 の既定は 5000 本。大きすぎる図で画面が固まらないよう、v12 と同じ上限にする
-		maxEdges: 500,
 		// 保存した図をブラウザ以外で開いても色が出るよう、CSS の変数ではなく実際の色で書き出す
 		output: { cssVariables: false },
 		// 図の種類によっては、ラベルを Markdown として読むのが既定
 		...(hasMisreadUnderscore(code) && { markdownAlwaysOn: false }),
-		...renderLimits,
+		...limits,
 	};
 
-	const prepared: Prepared = await mermaid.prepare(code, { config });
+	const prepared: Prepared = await mermaid
+		.prepare(code, { config })
+		.catch(explainLimit);
 	assertMermaidModelNoExternalImages(own.diagramType, prepared.parse.model);
 	const drawnCode = removeUndrawableLabelMarkup(code, own.diagramType);
 	if (drawnCode !== code) {
@@ -400,11 +411,11 @@ export async function renderMermaidSvg(
 		const { parse } = await mermaid.prepare(drawnCode, { config });
 		assertMermaidModelNoExternalImages(own.diagramType, parse.model);
 	}
-	const { svg } = await mermaid.render(
-		`mermaid-render-${containerId}-${Date.now()}`,
-		drawnCode,
-		{ config },
-	);
+	const { svg } = await mermaid
+		.render(`mermaid-render-${containerId}-${Date.now()}`, drawnCode, {
+			config,
+		})
+		.catch(explainLimit);
 	assertMermaidSvgNoExternalImages(svg);
 	if (!ownTheme) return { svg };
 	const ownBackground: string =
