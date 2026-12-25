@@ -27,6 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { downloadBlob } from '@/lib/download';
 import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { useToolLayoutWidth } from '@/lib/hooks/useToolLayoutWidth';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import type { formatSql as FormatSql } from '@/lib/tools/sql-format';
 import {
@@ -188,35 +189,11 @@ export default function SqlFormatter() {
 		}
 	}, [autoFormat]);
 
-	const applyLayoutWidth = useCallback((expanded: boolean) => {
-		const container = document.getElementById('tool-layout-container');
-		if (!container) return;
-		if (expanded) {
-			container.classList.remove('max-w-[800px]', 'xl:max-w-5xl');
-			container.classList.add('max-w-full');
-		} else {
-			container.classList.remove('max-w-full');
-			container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-		}
-	}, []);
+	useToolLayoutWidth(isExpanded);
 
 	const toggleExpand = () => {
 		updateSettings({ isExpanded: !isExpanded });
 	};
-
-	useEffect(() => {
-		applyLayoutWidth(isExpanded);
-	}, [isExpanded, applyLayoutWidth]);
-
-	useEffect(() => {
-		return () => {
-			const container = document.getElementById('tool-layout-container');
-			if (container) {
-				container.classList.remove('max-w-full');
-				container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-			}
-		};
-	}, []);
 
 	// Basic syntax highlighter
 	const highlightedNodes = useMemo(() => {
