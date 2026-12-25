@@ -219,7 +219,8 @@ test.describe('画像圧縮・リサイズ', () => {
 
 		await expect(cancelButton).toBeHidden();
 		// 中断により、全件が処理し終わる前に止まっている（未処理アイテムが残る）
-		await expect(page.getByText('処理中…').first()).toBeVisible();
+		await expect(page.getByText('未処理').first()).toBeVisible();
+		await expect(page.getByText('処理中…')).toHaveCount(0);
 		await expect(page.getByTestId('compress-completion')).toBeHidden();
 	});
 

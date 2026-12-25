@@ -87,7 +87,7 @@ describe('runBatch — 選択と処理開始を分離する2段階フロー', ()
 		];
 		tracker.track(held);
 
-		// startHeld を一度も呼ばずに clear() 相当の操作を行う
+		// 処理を一度も開始せずに clear() 相当の操作を行う
 		tracker.releaseAll(release);
 
 		assert.deepEqual(released, ['blob:1', 'blob:2']);
@@ -143,6 +143,47 @@ describe('runBatch — 選択と処理開始を分離する2段階フロー', ()
 		await run;
 
 		assert.deepEqual(released, ['blob:stale-result']);
+	});
+
+	it('中断した回の遅れた失敗は、次の回に同じアイテムを処理していても行のエラーにしない', async () => {
+		const runner = createRunTracker();
+		const items: Item[] = [{ id: '1', status: 'pending', url: 'blob:1' }];
+		const events: string[] = [];
+		const record = (run: string) =>
+			noopHandlers({
+				onItemSuccess: (item) => events.push(`${run}:success:${item.id}`),
+				onItemError: (item) => events.push(`${run}:error:${item.id}`),
+				onProgress: () => events.push(`${run}:progress`),
+				onRunComplete: () => events.push(`${run}:complete`),
+			});
+
+		let failFirst: (reason: Error) => void = () => {};
+		const first = runBatch(
+			runner,
+			items,
+			() =>
+				new Promise<Partial<Item>>((_resolve, reject) => {
+					failFirst = reject;
+				}),
+			record('first'),
+			'失敗しました',
+		);
+		runner.cancel();
+		const second = runBatch(
+			runner,
+			items,
+			async () => ({}),
+			record('second'),
+			'失敗しました',
+		);
+		failFirst(new Error('遅れた失敗'));
+		await Promise.all([first, second]);
+
+		assert.deepEqual(events, [
+			'second:success:1',
+			'second:progress',
+			'second:complete',
+		]);
 	});
 
 	it('結果クリア時のObjectURL解放: 完了後にアイテムを差し替えると、旧アイテムのリソースが解放される', () => {

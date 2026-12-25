@@ -181,16 +181,12 @@ test('パスワード強度の文字色がライトのカード背景上で4.5:1
 	}
 });
 
-test('画像変換・圧縮の完了表示と削減率バッジの文字がカード背景上で4.5:1以上', () => {
+test('画像の一括処理の完了表示と削減率バッジの文字がカード背景上で4.5:1以上', () => {
 	// 処理後にだけ出るため、初回の axe 点検では検出されなかった箇所（#747 のコメント）
 	const sources: Array<[string, RegExp]> = [
 		[
-			'src/components/image-convert/ImageConvertPage.tsx',
-			/className="([^"]*bg-safety\/10[^"]*)"\s+role="status"/,
-		],
-		[
-			'src/components/image-compress/ImageCompressPage.tsx',
-			/className="([^"]*bg-safety\/10[^"]*)"\s+role="status"/,
+			'src/components/common/BatchOutcomeNotice.tsx',
+			/'([^']*bg-safety\/10[^']*)'/,
 		],
 		[
 			'src/components/image-compress/CompressResultList.tsx',
