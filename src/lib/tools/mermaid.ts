@@ -6,8 +6,8 @@ import type {
 } from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
-import { parseColor } from './color.ts';
-import { contrast } from './mermaid-background.ts';
+import { parseColor, rgbToHex } from './color.ts';
+import { contrast, suitsDarkBackground } from './mermaid-background.ts';
 import {
 	hasMath,
 	hasMisreadUnderscore,
@@ -160,6 +160,19 @@ export const MONO_THEME_VARIABLES = {
 	},
 } as const;
 
+// 暗いモノクロの、指定しないと読めない文字の色。
+// MONO_THEME_VARIABLES に入れると、図の中の指定（themeVariables の packet の欄など）より優先されてしまう
+const DARK_MONO_TEXT = {
+	// パケット図の題と番号は、背景に直接載るのに、黒くなる
+	packetTitleColor: '#f5f5f5',
+	packetStartByteColor: '#f5f5f5',
+	packetEndByteColor: '#f5f5f5',
+	// 年表・マインドマップ・ツリーマップの箱のうち、この番号だけが明るい灰色になる
+	cScaleLabel8: 'black',
+};
+// 暗いモノクロの背景に直接載る、C4 の境界の名前の色
+const DARK_C4_BOUNDARY_TEXT = '#a3a3a3';
+
 // 図の中でだけ指定できる暗い配色。週末などの帯が明るいままで、その上に出たタスク名が読めない
 const OTHER_DARK_GANTT = {
 	excludeBkgColor: '#303030',
@@ -212,6 +225,57 @@ const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 	'redux-dark': OTHER_DARK_GANTT,
 	'redux-dark-color': OTHER_DARK_GANTT,
 };
+
+// 年表・マインドマップ・ツリーマップ（cScaleLabel）と、Gitグラフ（gitBranchLabel）は、番号ごとに箱の色が
+// 決まっている。v12 から続く文字の色のうち、箱の色に近くて読めない番号だけを、黒か白に替える。
+// マインドマップの中心は、gitBranchLabel0 で描かれる
+const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
+	classic: {
+		cScaleLabel0: 'black',
+		cScaleLabel3: 'black',
+		gitBranchLabel3: 'black',
+	},
+	'classic-dark': {
+		gitBranchLabel0: 'black',
+		gitBranchLabel2: 'black',
+		gitBranchLabel3: 'white',
+		gitBranchLabel4: 'white',
+		gitBranchLabel6: 'black',
+		gitBranchLabel7: 'black',
+	},
+	forest: {
+		gitBranchLabel0: 'black',
+		gitBranchLabel3: 'black',
+		gitBranchLabel5: 'white',
+	},
+};
+
+// ダークの同じ文字の色は、図の種類で分ける。年表は、cScaleLabel11 を横軸と点線にも使う。
+// ツリーマップは、箱が半透明で暗い背景が透けるので、もとの色で読める
+const DARK_SCALE_LABELS: Record<string, Record<string, string>> = {
+	mindmap: { cScaleLabel7: 'white', cScaleLabel11: 'white' },
+	timeline: { cScaleLabel7: 'white' },
+};
+
+// 図の中で指定しても色が変わらない、大きさと書体の設定（fontSize・fontFamily・strokeWidth など）の名前。
+// v13 の色の設定に、この終わり方の名前はない。ほかの名前は、色の指定とみなす
+const SIZE_OR_FONT_VARIABLE =
+	/(?:size|family|weight|width|height|radius|padding)$/i;
+
+// C4 の箱のうち、白い文字が読めない、薄い色のもの。色は v13 の既定と同じ。v13 が文字の色を
+// 白と c4ElementAltTextColor から選ぶのは、箱の色を設定で渡したときだけなので、同じ色を渡す
+const C4_LIGHT_BOXES = {
+	container: '#438DD5',
+	component: '#85BBF0',
+	external_system: '#999999',
+	external_container: '#B3B3B3',
+	external_component: '#CCCCCC',
+};
+const C4_BOX_COLORS = Object.fromEntries(
+	Object.entries(C4_LIGHT_BOXES).flatMap(([kind, color]) =>
+		['', '_db', '_queue'].map((shape) => [`${kind}${shape}_bg_color`, color]),
+	),
+);
 
 // v12 と v13 で同じ配色を指す名前と、v13 で付いた名前（classic は「標準」、classic-dark は「ダーク」）
 const V13_THEMES = [
@@ -448,6 +512,74 @@ function recolorGanttLabels(svg: string, outsideColor?: string): string {
 }
 
 /**
+ * ガントチャートの右端の節目（ひし形）の名前を、ひし形の左に離す。v13 は、名前を左右のどちらに出すかと
+ * その位置を、別々の幅から決める。食い違うと、右に出すはずの位置から左へ書かれて、ひし形に重なる。
+ * ひし形と背景にまたがる名前は、どの色でも読めない
+ */
+function separateMilestoneLabels(svg: string): string {
+	const lefts = new Map<string, number>();
+	for (const [, id, x] of svg.matchAll(
+		/<rect class="task milestone [^>]* data-id="([^"]*)"[^>]* x="([^"]*)"/g,
+	)) {
+		lefts.set(id, Number(x));
+	}
+	return svg.replace(
+		/(<text class="[^"]*\btaskTextOutsideLeft [^>]* data-id="([^"]*)"[^>]* x=")([^"]*)/g,
+		(label, start: string, id: string, x: string) => {
+			const left = lefts.get(id);
+			// 5 は、v13 が棒と名前の間に空ける幅
+			return left !== undefined && Number(x) > left
+				? `${start}${left - 5}`
+				: label;
+		},
+	);
+}
+
+/**
+ * C4 の境界の名前を、暗い背景の上でも読める色に替える。配色の設定（c4BoundaryColor）では、線の色も一緒に変わる。
+ * 図の本文で塗った境界と、その中の境界の名前は、塗った色の上に載るので、Mermaid が選んだ色のままにする
+ */
+function recolorC4Boundaries(svg: string, color: string): string {
+	// 塗った境界の四角の左・上・右・下。外側の境界は、その中の境界より先に描かれる
+	const painted: number[][] = [];
+	let isOnPaint = false;
+	return svg.replace(
+		/<g class="c4-boundary[^>]*><rect x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"[^>]* fill="([^"]*)|(<text class="c4-boundary-[^>]* fill=")#444444/g,
+		(tag, x, y, width, height, fill, name) => {
+			if (name) return isOnPaint ? tag : name + color;
+			if (fill !== 'none') painted.push([+x, +y, +x + +width, +y + +height]);
+			isOnPaint = painted.some(
+				([left, top, right, bottom]) =>
+					left <= +x && +x < right && top <= +y && +y < bottom,
+			);
+			return tag;
+		},
+	);
+}
+
+/** 暗い背景（#171717）の上で見える、比が 3 以上の色。色合いの差が残るよう、赤・緑・青に同じ値を足す */
+function visibleOnDark(color: string): string {
+	const rgb = parseColor(color)?.rgb;
+	if (!rgb || contrast([rgb.r, rgb.g, rgb.b], [23, 23, 23]) >= 3) return color;
+	return visibleOnDark(rgbToHex({ r: rgb.r + 5, g: rgb.g + 5, b: rgb.b + 5 }));
+}
+
+/**
+ * マインドマップの枝の線と、Gitグラフの線と点のうち、暗い背景に溶けて見えないものを、見える明るさにする。
+ * 配色の設定（cScale0・git0 など）では、同じ色で描かれる名前の箱も一緒に変わる
+ */
+function brightenBranchLines(svg: string): string {
+	return svg.replace(
+		/<path [^>]*class="(?:arrow|edge) [^>]*>|<circle class="commit commit\d+"[^>]*>/g,
+		(line) =>
+			line.replace(
+				/( (?:fill|stroke)=")(#[^"]*)/g,
+				(_match, start: string, color: string) => start + visibleOnDark(color),
+			),
+	);
+}
+
+/**
  * 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする。
  * v13 が付ける img の役割では、中の文字とリンクが読み上げに出ないので、v12 までと同じ役割に戻す
  */
@@ -518,8 +650,8 @@ export async function renderMermaidSvg(
 			limitsOf(error.limit === 'maxEdges' ? mermaid.detectType(code) : ''),
 		),
 	);
-	// WebMCP の上限（文字と矢印の数）では、式を組む時間を抑えられない（64文字の式で、画面が7秒止まる）。
-	// v12 までと同じく、WebMCP では文字のまま描く
+	// WebMCP の上限（文字と矢印の数）では、式を組む時間を抑えられない（64文字の図で、画面が7秒止まる）ので、
+	// 文字のまま描く。v12 までの WebMCP は、フローチャートは同じで、シーケンス図の式だけを組んでいた
 	if (!renderLimits && hasMath(code, own.diagramType)) {
 		mermaid = await createMathMermaid();
 	}
@@ -531,15 +663,24 @@ export async function renderMermaidSvg(
 	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
 	const v13Theme = toV13Theme(ownTheme ?? theme);
+	// 図の中で色を指定した図は、箱の色も変わりうる。こちらで選んだ文字の色は混ぜない
+	const hasOwnColors = Object.keys(own.config.themeVariables ?? {}).some(
+		(name) => !SIZE_OR_FONT_VARIABLE.test(name),
+	);
+	const isDarkMono = !ownTheme && themeVariables === MONO_THEME_VARIABLES.dark;
 	const colors: Record<string, string> = {
 		...GANTT_THEME_VARIABLES[v13Theme],
+		...(!hasOwnColors && {
+			...LABEL_THEME_VARIABLES[v13Theme],
+			...(v13Theme === 'classic-dark' && DARK_SCALE_LABELS[own.diagramType]),
+			c4ElementAltTextColor: '#171717',
+			...(isDarkMono && DARK_MONO_TEXT),
+		}),
 		...(!ownTheme && themeVariables),
 		// v13 のブロック図の円柱は、ふたの分の高さが足りず、文字がふたの線に重なる
 		...(own.diagramType === 'block' && { cylinderPaddingY: '20' }),
 	};
-	const isDark =
-		DARK_THEMES.includes(v13Theme) ||
-		(!ownTheme && themeVariables === MONO_THEME_VARIABLES.dark);
+	const isDark = DARK_THEMES.includes(v13Theme) || isDarkMono;
 	const config: InitializeConfig = {
 		securityLevel: 'strict',
 		theme: v13Theme as MermaidConfig['theme'],
@@ -555,6 +696,7 @@ export async function renderMermaidSvg(
 		// v12 までの C4 の図は、画面の幅で折り返した。v13 は幅を見ないので、入る数を渡す。
 		// 箱1つは、余白を入れて幅316。4つは、もともとの上限
 		c4: {
+			...(!hasOwnColors && C4_BOX_COLORS),
 			c4ShapeInRow: Math.min(
 				4,
 				Math.max(
@@ -608,19 +750,31 @@ export async function renderMermaidSvg(
 		})
 		.catch(explainLimit);
 	assertMermaidSvgNoExternalImages(rendered.svg);
-	const svg = nameMermaidSvg(
-		rendered.diagramType === 'gantt'
-			? recolorGanttLabels(
-					rendered.svg,
-					isDark ? colors.taskTextOutsideColor : undefined,
-				)
-			: rendered.svg,
-	);
-	if (!ownTheme) return { svg };
 	const ownBackground: string =
 		prepared.config.themeVariables?.background ??
 		(DARK_THEMES.includes(v13Theme) ? '#333333' : '#ffffff');
-	return { svg, ownBackground };
+	let { svg } = rendered;
+	if (rendered.diagramType === 'gantt') {
+		svg = separateMilestoneLabels(
+			recolorGanttLabels(svg, isDark ? colors.taskTextOutsideColor : undefined),
+		);
+	} else if (rendered.diagramType === 'c4' && isDarkMono && !hasOwnColors) {
+		svg = recolorC4Boundaries(svg, DARK_C4_BOUNDARY_TEXT);
+	} else if (
+		['gitGraph', 'mindmap'].includes(rendered.diagramType) &&
+		isDark &&
+		!hasOwnColors &&
+		// 図の中でテーマを指定した図の背景は、線の色でも決まる。深いマインドマップは、暗い線がよく見えるよう
+		// 明るい背景に置かれるので、もとの線の色で選び、暗い背景に置かれる図だけを替える。
+		// 画面のない所（単体テスト）では測れないので、暗い背景とみなす
+		(!ownTheme ||
+			!globalThis.document ||
+			suitsDarkBackground(svg, ownBackground))
+	) {
+		svg = brightenBranchLines(svg);
+	}
+	svg = nameMermaidSvg(svg);
+	return ownTheme ? { svg, ownBackground } : { svg };
 }
 
 // ファイルを読み込む属性と、フォームの送信先
@@ -716,13 +870,27 @@ function removeExternalReferences(element: Element): void {
  * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
  * 画面ではCSPが外部の画像などを止めるが、保存したファイルにはCSPが付かないので、参照を取り除く。
  * v13 が描く図に、取り除く参照は見つかっていない。assertMermaidSvgNoExternalImages と二重の守りとして残す。
+ * background を渡すと、図の後ろをその色で塗る。CSS の背景を読まないソフトでも見えるよう、四角形で入れる。
  */
-export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
+export function serializeMermaidSvg(
+	svgElement: SVGSVGElement,
+	background?: string,
+): string {
 	const saved = svgElement.cloneNode(true) as SVGSVGElement;
 	// template の中身は、画面に出ず querySelectorAll でも見つからないのに、ファイルには書き出される
 	for (const template of saved.querySelectorAll('template')) template.remove();
 	for (const element of [saved, ...saved.querySelectorAll('*')]) {
 		removeExternalReferences(element);
+	}
+	if (background) {
+		const { x, y, width, height } = svgElement.viewBox.baseVal;
+		const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+		for (const [name, value] of Object.entries({ x, y, width, height })) {
+			rect.setAttribute(name, String(value));
+		}
+		rect.setAttribute('fill', background);
+		// 読み上げに使う題と説明は、先頭に置く決まりなので、その後ろに入れる
+		saved.insertBefore(rect, saved.querySelector(':scope > :not(title, desc)'));
 	}
 	return new XMLSerializer().serializeToString(saved);
 }
