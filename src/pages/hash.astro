@@ -7,8 +7,88 @@ const toolEntry = await getEntry('tools', 'hash');
 if (!toolEntry) {
   throw new Error('Tool entry not found: hash');
 }
+
+const algorithms = [
+  { name: 'SHA-256', digits: 64, note: '改ざんや破損の確認に広く使われています。選べるときはこれを選びます。' },
+  { name: 'SHA-512', digits: 128, note: 'SHA-256と同じ用途で、値が長い方式です。' },
+  { name: 'SHA-1', digits: 40, note: '古い方式です。破損の確認にとどめ、改ざんの確認には使いません。' },
+  { name: 'MD5', digits: 32, note: '古い方式です。破損の確認にとどめ、改ざんの確認には使いません。' },
+  { name: 'CRC32', digits: 8, note: '通信や圧縮ファイルの破損を見つけるための値です。改ざんの確認には使えません。' },
+];
+
+const commands = [
+  {
+    os: 'Windows（PowerShell）',
+    sha256: 'Get-FileHash "ファイル名" -Algorithm SHA256',
+    md5: 'Get-FileHash "ファイル名" -Algorithm MD5',
+  },
+  {
+    os: 'Windows（コマンドプロンプト）',
+    sha256: 'certutil -hashfile "ファイル名" SHA256',
+    md5: 'certutil -hashfile "ファイル名" MD5',
+  },
+  {
+    os: 'Mac（ターミナル）',
+    sha256: 'shasum -a 256 "ファイル名"',
+    md5: 'md5 "ファイル名"',
+  },
+  {
+    os: 'Linux',
+    sha256: 'sha256sum "ファイル名"',
+    md5: 'md5sum "ファイル名"',
+  },
+];
 ---
 
 <ToolLayout tool={toolEntry}>
   <HashPage client:load />
+  <Fragment slot="reference">
+    <section aria-labelledby="about-hash-heading" class="mb-10 space-y-3">
+      <h2 id="about-hash-heading" class="text-xl font-bold text-foreground">ハッシュ値とは</h2>
+      <p class="leading-relaxed">ハッシュ値は、ファイルや文章の中身から決まった手順で計算した、一定の長さの値です。中身が同じなら必ず同じ値になり、少しでも変わると値も変わります。ファイル名を変えただけでは変わりません。ダウンロードしたファイルが、配布元のファイルと同じかを確かめるときなどに使います。</p>
+      <p class="leading-relaxed">計算の方式には、SHA-256やMD5などがあります。方式ごとに値の長さが決まっているので、配布元の値がどの方式か分からないときは、16進数の桁数で見当がつきます。</p>
+      <div class="rounded-xl border border-border/60">
+        <table class="w-full border-collapse text-sm">
+          <caption class="sr-only">方式ごとの桁数（16進数）と使いどころ</caption>
+          <thead>
+            <tr class="border-b bg-muted/40">
+              <th scope="col" class="px-3 py-2 text-left">方式</th>
+              <th scope="col" class="whitespace-nowrap px-3 py-2 text-right">桁数</th>
+              <th scope="col" class="px-3 py-2 text-left">使いどころ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {algorithms.map((row) => (
+              <tr class="border-b border-border/60 align-top last:border-b-0">
+                <th scope="row" class="whitespace-nowrap px-3 py-2 text-left font-semibold">{row.name}</th>
+                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{row.digits}桁</td>
+                <td class="px-3 py-2 leading-relaxed">{row.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="leading-relaxed">MD5とSHA-1は、中身が違うのに同じ値になるファイルを、意図して作れることが分かっています。改ざんされていないかを確かめたいときは、SHA-256かSHA-512の値を使ってください。</p>
+    </section>
+    <section aria-labelledby="hash-command-heading" class="mb-10 space-y-3">
+      <h2 id="hash-command-heading" class="text-xl font-bold text-foreground">コマンドでハッシュ値を確認する方法（Windows・Mac・Linux）</h2>
+      <p class="leading-relaxed">256MBを超えるファイルなど、このページで計算できないときは、パソコンに入っているコマンドで確認できます。ファイルのあるフォルダーで、「ファイル名」を実際の名前に置き換えて実行します。</p>
+      <ul class="grid gap-3 md:grid-cols-2">
+        {commands.map((row) => (
+          <li class="min-w-0 rounded-xl border border-border/60 p-4">
+            <h3 class="mb-2 text-sm font-semibold text-foreground">{row.os}</h3>
+            <dl class="space-y-2 text-sm">
+              {[['SHA-256', row.sha256], ['MD5', row.md5]].map(([label, command]) => (
+                <div>
+                  <dt class="text-xs text-muted-foreground">{label}</dt>
+                  <dd class="mt-1 rounded-md bg-muted/60 px-3 py-2"><code class="break-words font-mono-tool text-foreground">{command}</code></dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+      <p class="leading-relaxed">表示された値が配布元の値と同じなら、ファイルの中身は一致しています。英字の大文字と小文字の違いは関係ありません。PowerShellは大文字で表示しますが、小文字の値と同じものとして比べてください。</p>
+    </section>
+  </Fragment>
 </ToolLayout>
