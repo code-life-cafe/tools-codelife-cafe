@@ -89,7 +89,7 @@ export const MOJIBAKE_SYMPTOMS: readonly MojibakeSymptom[] = [
 		kind: 'restorable',
 		verdict: '戻せる（欠ける・戻せないこともある）',
 		action:
-			'貼り付けて戻します。漢字の一部は「�」や「・」に置き換わり、その箇所は戻りません。漢字の並びによっては、正しい候補が出ないこともあります。',
+			'貼り付けて戻します。漢字の一部は「�」や「・」に置き換わり、その箇所と前後の文字は欠けます。欠けが多いと、候補が出ないこともあります。',
 	},
 	{
 		id: 'jis-escape-lost',

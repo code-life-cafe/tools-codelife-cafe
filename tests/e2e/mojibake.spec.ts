@@ -311,6 +311,86 @@ test.describe('文字化け変換: 文字化けを元に戻す', () => {
 	});
 });
 
+// 「文字化けのテストです。」の EUC-JP のバイト列（文字コード表から書き起こした固定値）。
+const EUC_JP_TEST_SENTENCE = [
+	0xca, 0xb8, 0xbb, 0xfa, 0xb2, 0xbd, 0xa4, 0xb1, 0xa4, 0xce, 0xa5, 0xc6, 0xa5,
+	0xb9, 0xa5, 0xc8, 0xa4, 0xc7, 0xa4, 0xb9, 0xa1, 0xa3,
+];
+
+test.describe('文字化け変換: EUC-JP の文章を Shift_JIS として読んだ文字化けを元に戻す（#973）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('IBM拡張漢字として表示される箇所があっても、元の文章が欠けなしの最上位の候補になる', async ({
+		page,
+	}) => {
+		// ブラウザ自身の TextDecoder で、EUC-JP のバイト列を Shift_JIS として読んだ表示を作る。
+		// 「字」の2バイト目と「化」の1バイト目（FA B2）が、IBM拡張漢字の「嵂」として表示される。
+		const shown = await page.evaluate((bytes) => {
+			const data = Uint8Array.from(bytes);
+			return {
+				source: new TextDecoder('euc-jp').decode(data),
+				display: new TextDecoder('shift_jis').decode(data),
+			};
+		}, EUC_JP_TEST_SENTENCE);
+		expect(shown.source).toBe('文字化けのテストです。');
+		expect(shown.display).toBe('ﾊｸｻ嵂ｽ､ｱ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
+
+		await page.getByLabel('文字化けしたテキスト').fill(shown.display);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'文字化けのテストです。',
+		);
+		const first = page.getByRole('listitem').filter({ hasText: '候補1' });
+		await expect(first).toContainText(
+			'EUC-JP の文章を Shift_JIS として読み込んだ文字化け',
+		);
+		await expect(first).toContainText('欠けなし');
+	});
+
+	test('半角カタカナと記号だけの表示では、逆向きの読み方の漢字だけの候補を出さない', async ({
+		page,
+	}) => {
+		// 「GitHub Flavored Markdown（GFM）。」を EUC-JP で保存し、Shift_JIS として読んだ表示。
+		await page
+			.getByLabel('文字化けしたテキスト')
+			.fill('GitHub Flavored Markdown｡ﾊGFM｡ﾋ｡｣');
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'GitHub Flavored Markdown（GFM）。',
+		);
+		const panel = page.getByRole('tabpanel', { name: '文字化けを元に戻す' });
+		await expect(
+			panel.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('EUC-JP の文章を Shift_JIS として読み込んだ文字化け');
+		// 半角カタカナ1文字を漢字1文字に読み替えただけの候補（Shift_JIS の文章を EUC-JP として読んだもの）は出さない。
+		await expect(
+			panel.getByText('Shift_JIS の文章を EUC-JP として読み込んだ文字化け'),
+		).toHaveCount(0);
+	});
+
+	test('半角カタカナと「�」だけの入力から、漢字だけの候補を作らない', async ({
+		page,
+	}) => {
+		const input = page.getByLabel('文字化けしたテキスト');
+		// 「ﾆ�ﾜｸ�」は、「日本語」を EUC-JP で保存して Shift_JIS として読んだ表示。
+		for (const text of ['\ufffdｽ', '\ufffdｽ abc \ufffdｽ', 'ﾆ\ufffdﾜｸ\ufffd']) {
+			await input.fill(text);
+			await expect(
+				page.getByText('復元の候補は見つかりませんでした。'),
+			).toBeVisible();
+			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
+			await expect(page.locator('[data-reason="has-replacement"]')).toHaveCount(
+				1,
+			);
+			// 「�ｽ」が1回だけ、または離れているときは、「�」を読み違えた跡とはみなさない。
+			await expect(
+				page.locator('[data-reason="replacement-garbled"]'),
+			).toHaveCount(0);
+			await input.fill('');
+		}
+	});
+});
+
 // 「文字化けを作る」の結果の並び（保存した文字コード@読み違えた文字コード）と、説明の文言。
 const GARBLE_PATTERNS: readonly (readonly [string, string])[] = [
 	['utf-8@shift_jis', 'UTF-8 の文章を Shift_JIS として読み込んだ文字化け'],
