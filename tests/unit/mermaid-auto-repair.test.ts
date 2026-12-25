@@ -597,6 +597,8 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			['--＞|はい|', '-->|はい|'],
 			['--はい--＞', '--はい-->'],
 			['-- はい --＞', '-- はい -->'],
+			['-.-＞', '-.->'],
+			['-. はい .-＞', '-. はい .->'],
 			['--はい→', '--はい-->'],
 			['-->', '-->'],
 			['-- 在庫、確認 -->', '-- 在庫、確認 -->'],
@@ -617,7 +619,7 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 				}
 			}
 		}
-		assert.equal(cases.length, 480);
+		assert.equal(cases.length, 700);
 		await assertSamePicture(cases);
 	});
 
@@ -772,6 +774,10 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			'flowchart TD\n  A["1行目\n\n2行目です。"] --> B',
 			'sequenceDiagram\n  客->>店: 注文\n\n店->>客: 受け付けました。',
 			'mindmap\n  全体\n\n    受付から始まります。',
+			// 箱の文字を、線とは別の段落にまとめて書いた図
+			'flowchart TD\nA[申請] --> B[承認]\n\nC(承認は部長が行う。)',
+			'flowchart LR\nA --> B\n\nA(申請を受け付ける。)\nB((内容を審査する。))',
+			'flowchart TD\n  A --> B(受け付ける。\n\n確認する。)',
 		]) {
 			const { repair, drawing } = await drawWithRepair(code, true, draw);
 			assert.ok(drawing, code);
@@ -787,17 +793,26 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 				'flowchart TD\n  受付 → 確認する。\n\n  確認する。\n  受付 → 完了する。',
 				'受付確認する。完了する。',
 			],
+			[
+				'flowchart LR\nA → B\n\nA（申請を受け付ける。）\nB（内容を審査する。）',
+				'申請を受け付ける。内容を審査する。',
+			],
 		]);
 		// 図の行と見分けられない文は、消さず、箱にもしない
-		for (const [link, note] of [
-			['→', 'この図は、受付 → 審査の流れです。'],
-			['-->', '審査 → 完了する。'],
+		for (const [chart, note] of [
+			['受付 → 審査', 'この図は、受付 → 審査の流れです。'],
+			['受付 --> 審査', '審査 → 完了する。'],
+			['受付 → 審査', '受付（窓口で確認します。）'],
+			// 枠の中だけを字下げした図
+			['subgraph 社内\n  受付 → 審査\nend', '審査 → 結果を通知する。'],
+			// 消すと、図に何も残らない
+			['', '・受付 → 審査\n\n以上の流れで進みます。'],
 		]) {
-			const code = `flowchart TD\n受付 ${link} 審査\n\n${note}`;
+			const code = `flowchart TD\n${chart}\n\n${note}`;
 			const { repair, error } = await drawWithRepair(code, true, draw);
 			assert.ok(error, code);
 			assert.ok(
-				repair.repairedCode.endsWith(`\n\n${note.replace('→', '-->')}`),
+				repair.repairedCode.endsWith(note.replace('→', '-->')),
 				code,
 			);
 		}
