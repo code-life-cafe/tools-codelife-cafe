@@ -7,6 +7,7 @@ import {
 	type GarbledText,
 	garbleNotes,
 	garbleRestoreLabel,
+	garbleSkippedNote,
 	garbleText,
 	japaneseScore,
 	MAX_GARBLE_INPUT_LENGTH,
@@ -1045,8 +1046,8 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 	});
 
 	test('保存する文字コードにない文字は「?」に置き換えて数える', () => {
-		// 「〜」（U+301C）「−」（U+2212）「😀」は Shift_JIS・EUC-JP にない
-		// （似た形の「～」U+FF5E と「－」U+FF0D はある）。
+		// 「😀」は Shift_JIS・EUC-JP にない。
+		// 「〜」（U+301C）と「−」（U+2212）は、「～」（U+FF5E）「－」（U+FF0D）と同じバイト列で保存するので、数えない（#980）。
 		const { results, reason } = garbleText('①㈱髙﨑 〜～−－😀');
 		assert.equal(reason, null);
 		assert.deepEqual(
@@ -1054,11 +1055,11 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 			[
 				['utf-8@shift_jis', 0],
 				['utf-8@windows-1252', 0],
-				['shift_jis@windows-1252', 3],
-				['euc-jp@windows-1252', 3],
-				['euc-jp@shift_jis', 3],
-				['shift_jis@utf-8', 3],
-				['euc-jp@utf-8', 3],
+				['shift_jis@windows-1252', 1],
+				['euc-jp@windows-1252', 1],
+				['euc-jp@shift_jis', 1],
+				['shift_jis@utf-8', 1],
+				['euc-jp@utf-8', 1],
 			],
 		);
 		for (const item of results) {
@@ -1401,7 +1402,8 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 			'元に戻せません',
 		);
 		// 「?」に置き換えた文字だけが違う partial は、欠けの数が 0 なので数を出さない。
-		const replaced = garbled('😀メモ〜', 'euc-jp@windows-1252');
+		// （「—」U+2014 は、Shift_JIS にも EUC-JP にもない。）
+		const replaced = garbled('😀メモ—', 'euc-jp@windows-1252');
 		assert.equal(replaced.restore, 'partial');
 		assert.equal(replaced.lostCount, 0);
 		assert.equal(replaced.unsupportedCount, 2);
@@ -1463,6 +1465,7 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.ok(hidden[0].includes('5個'), hidden[0]);
 		assert.ok(hidden[0].includes('コピー'), hidden[0]);
 		// 「?」に置き換えた文字: 保存した文字コードの名前と文字数が入る。
+		// （「?」になるのは「😀」だけ。「〜」「−」は別の文字と同じバイト列で保存する。#980）
 		const sjis = garbleNotes(
 			garbled('①㈱髙﨑 〜～−－😀', 'shift_jis@windows-1252'),
 		);
@@ -1470,7 +1473,7 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 			sjis.some(
 				(note) =>
 					note.includes('Shift_JIS') &&
-					note.includes('3文字') &&
+					note.includes('1文字') &&
 					note.includes('「?」'),
 			),
 			sjis.join('\n'),
@@ -1480,13 +1483,13 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 			euc.some(
 				(note) =>
 					note.includes('EUC-JP') &&
-					note.includes('3文字') &&
+					note.includes('1文字') &&
 					note.includes('「?」'),
 			),
 			euc.join('\n'),
 		);
 		// 「?」に置き換えた文字だけが違う partial: 理由は「?」の注意書きだけになる。
-		assert.deepEqual(garbleNotes(garbled('😀メモ〜', 'euc-jp@windows-1252')), [
+		assert.deepEqual(garbleNotes(garbled('😀メモ—', 'euc-jp@windows-1252')), [
 			'EUC-JP にない文字が2文字あり、「?」に置き換えました。この文字は元に戻せません。',
 		]);
 
@@ -2189,5 +2192,336 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		const jis = analyzeMojibake('$B$3$s$K$A$O(B ï¿½ ???');
 		assert.equal(jis.candidates.length, 1);
 		assert.deepEqual(jis.reasons, ['replacement-garbled']);
+	});
+});
+
+/**
+ * 保存のしかたが特別な文字（#980）。
+ * 文字、Shift_JIS・EUC-JP で保存したときのバイト列、そのバイト列をブラウザ（WHATWG Encoding）が読んだときの文字。
+ * - 「¥」「‾」「−」: ブラウザのエンコーダーが書くバイト列（Issue #980 の表。Chromium 159 で確かめた値）
+ * - 「〜」「‖」「¢」「£」「¬」: JIS の規格の対応（Python 3.13 の shift_jis・euc_jp・cp932 が書くバイト列）
+ * 見た目が似た文字が多いので、コードポイントで書く。
+ */
+const SPECIAL_SAVE_CHARS = [
+	// ¥ → \
+	{ char: '\u00a5', sjis: [0x5c], euc: [0x5c], readBack: '\\' },
+	// ‾ → ~
+	{ char: '\u203e', sjis: [0x7e], euc: [0x7e], readBack: '~' },
+	// −（マイナス記号）→ －（全角のハイフンマイナス）
+	{ char: '\u2212', sjis: [0x81, 0x7c], euc: [0xa1, 0xdd], readBack: '\uff0d' },
+	// 〜（波ダッシュ）→ ～（全角のチルダ）
+	{ char: '\u301c', sjis: [0x81, 0x60], euc: [0xa1, 0xc1], readBack: '\uff5e' },
+	// ‖ → ∥
+	{ char: '\u2016', sjis: [0x81, 0x61], euc: [0xa1, 0xc2], readBack: '\u2225' },
+	// ¢ → ￠
+	{ char: '\u00a2', sjis: [0x81, 0x91], euc: [0xa1, 0xf1], readBack: '\uffe0' },
+	// £ → ￡
+	{ char: '\u00a3', sjis: [0x81, 0x92], euc: [0xa1, 0xf2], readBack: '\uffe1' },
+	// ¬ → ￢
+	{ char: '\u00ac', sjis: [0x81, 0xca], euc: [0xa2, 0xcc], readBack: '\uffe2' },
+];
+
+describe('garbleText: 保存のしかたが特別な文字と、作れない組み合わせ（#980）', () => {
+	const codePoint = (char: string) =>
+		`U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
+	// 「〜」（U+301C）が「～」（U+FF5E）と同じデータになる、という注意書き。
+	const WAVE_DASH_NOTE_SJIS =
+		'Shift_JIS で保存すると、「\u301c」（U+301C）は「\uff5e」（U+FF5E）と同じデータになります。元に戻しても、元の文字にはなりません。';
+	const SKIPPED_BOTH =
+		'残りの5通り（Shift_JIS・EUC-JP で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。';
+	const SKIPPED_SJIS =
+		'残りの2通り（Shift_JIS で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。';
+
+	test('「¥」「‾」「−」「〜」「‖」「¢」「£」「¬」を「?」にせず、決めたバイト列で保存する', () => {
+		// 前提: 「あ」「い」の Shift_JIS・EUC-JP（文字コード表から書き起こした固定値）。
+		assert.equal(readAs('shift_jis', [0x82, 0xa0, 0x82, 0xa2]), 'あい');
+		assert.equal(readAs('euc-jp', [0xa4, 0xa2, 0xa4, 0xa4]), 'あい');
+		for (const { char, sjis, euc, readBack } of SPECIAL_SAVE_CHARS) {
+			const label = codePoint(char);
+			// 前提: ブラウザは、このバイト列を別の文字として読む。
+			assert.equal(readAs('shift_jis', sjis), readBack, label);
+			assert.equal(readAs('euc-jp', euc), readBack, label);
+			assert.notEqual(readBack, char, label);
+
+			const source = `あ${char}い`;
+			const sjisBytes = [0x82, 0xa0, ...sjis, 0x82, 0xa2];
+			const eucBytes = [0xa4, 0xa2, ...euc, 0xa4, 0xa4];
+			const expected: Record<string, string> = {
+				'utf-8@shift_jis': readAs('shift_jis', utf8(source)),
+				'utf-8@windows-1252': readAs('windows-1252', utf8(source)),
+				'shift_jis@windows-1252': readAs('windows-1252', sjisBytes),
+				'euc-jp@windows-1252': readAs('windows-1252', eucBytes),
+				'euc-jp@shift_jis': readAs('shift_jis', eucBytes),
+				'shift_jis@utf-8': readAs('utf-8', sjisBytes),
+				'euc-jp@utf-8': readAs('utf-8', eucBytes),
+			};
+			const { results } = garbleText(source);
+			assert.deepEqual(
+				results.map((item) => item.id),
+				GARBLE_IDS,
+				label,
+			);
+			for (const item of results) {
+				assert.equal(item.text, expected[item.id], `${label} ${item.id}`);
+				// 「保存する文字コードにない文字」に数えず、「?」も入らない。
+				assert.equal(item.unsupportedCount, 0, `${label} ${item.id}`);
+				assert.ok(!item.text.includes('?'), `${label} ${item.id}`);
+			}
+		}
+	});
+
+	test('「—」（U+2014）は、いままでどおり「?」に置き換えて数える', () => {
+		for (const id of ['shift_jis@windows-1252', 'euc-jp@windows-1252']) {
+			const item = garbled('あ\u2014い', id);
+			assert.equal(item.unsupportedCount, 1, id);
+			assert.equal(item.text.split('?').length - 1, 1, id);
+			assert.deepEqual(item.altered, [], id);
+			assert.equal(garbleRestoreLabel(item), '一部が欠けます', id);
+		}
+	});
+
+	test('別の文字になるだけの結果は、「元に戻せます」ではなく「一部が別の文字になります」', () => {
+		for (const { char, readBack } of SPECIAL_SAVE_CHARS) {
+			const source = `あ${char}い`;
+			// Windows-1252 として読んだ表示は、欠けなく元のデータに戻せる。
+			for (const id of ['shift_jis@windows-1252', 'euc-jp@windows-1252']) {
+				const label = `${codePoint(char)} ${id}`;
+				const item = garbled(source, id);
+				assert.deepEqual(item.altered, [{ from: char, to: readBack }], label);
+				// 元に戻した結果は、対象の文字だけが別の文字になった文章。
+				const same = analyzeMojibake(item.text).candidates.find(
+					(candidate) => candidate.id === id,
+				);
+				assert.equal(same?.text, `あ${readBack}い`, label);
+				assert.equal(same?.lostCount, 0, label);
+				assert.equal(item.restore, 'partial', label);
+				assert.equal(item.lostCount, 0, label);
+				assert.equal(
+					garbleRestoreLabel(item),
+					'一部が別の文字になります',
+					label,
+				);
+			}
+			// UTF-8 で保存する組み合わせは、どの文字もそのまま保存できる。
+			for (const id of ['utf-8@shift_jis', 'utf-8@windows-1252']) {
+				assert.deepEqual(
+					garbled(source, id).altered,
+					[],
+					`${codePoint(char)} ${id}`,
+				);
+			}
+		}
+	});
+
+	test('注意書きに、どの文字がどの文字と同じデータになるかを出す', () => {
+		const tilde = garbled('10時\u301c12時', 'shift_jis@windows-1252');
+		assert.ok(
+			garbleNotes(tilde).includes(WAVE_DASH_NOTE_SJIS),
+			garbleNotes(tilde).join('\n'),
+		);
+		// 同じ文字が何度出ても1回だけ、文章に出てきた順に並べる。
+		const price = garbled(
+			'料金は\u00a5100\u301c\u00a5200です',
+			'euc-jp@windows-1252',
+		);
+		assert.deepEqual(price.altered, [
+			{ from: '\u00a5', to: '\\' },
+			{ from: '\u301c', to: '\uff5e' },
+		]);
+		const notes = garbleNotes(price);
+		assert.ok(
+			notes.includes(
+				'EUC-JP で保存すると、「\u00a5」（U+00A5）は「\\」（U+005C）、「\u301c」（U+301C）は「\uff5e」（U+FF5E）と同じデータになります。元に戻しても、元の文字にはなりません。',
+			),
+			notes.join('\n'),
+		);
+		// 「?」に置き換えた文字はないので、その注意書きは出ない。
+		assert.equal(price.unsupportedCount, 0);
+		assert.ok(!notes.some((note) => note.includes('「?」')), notes.join('\n'));
+		// 8文字すべて: 対応を、コードポイントを添えて出す。
+		for (const { char, readBack } of SPECIAL_SAVE_CHARS) {
+			const item = garbled(`あ${char}い`, 'shift_jis@windows-1252');
+			const expected = `Shift_JIS で保存すると、「${char}」（${codePoint(char)}）は「${readBack}」（${codePoint(readBack)}）と同じデータになります。元に戻しても、元の文字にはなりません。`;
+			assert.ok(garbleNotes(item).includes(expected), codePoint(char));
+		}
+	});
+
+	test('「?」になる文字や欠けもあるときは、いままでの表示のまま、注意書きを足す', () => {
+		// 「😀」は Shift_JIS にないので「?」になる。「〜」は「～」と同じデータになる。
+		const replaced = garbled('😀\u301cメモ', 'shift_jis@windows-1252');
+		assert.equal(replaced.unsupportedCount, 1);
+		assert.deepEqual(replaced.altered, [{ from: '\u301c', to: '\uff5e' }]);
+		assert.equal(replaced.restore, 'partial');
+		assert.equal(replaced.lostCount, 0);
+		assert.equal(garbleRestoreLabel(replaced), '一部が欠けます');
+		const replacedNotes = garbleNotes(replaced);
+		assert.ok(
+			replacedNotes.includes(
+				'Shift_JIS にない文字が1文字あり、「?」に置き換えました。この文字は元に戻せません。',
+			),
+			replacedNotes.join('\n'),
+		);
+		assert.ok(
+			replacedNotes.includes(WAVE_DASH_NOTE_SJIS),
+			replacedNotes.join('\n'),
+		);
+
+		// 欠けもあるとき（表示の関数だけを確かめる。欠けの数は、実際の結果を書き換えて作る）。
+		const base = garbled('あ\u301cい', 'shift_jis@windows-1252');
+		assert.equal(garbleRestoreLabel(base), '一部が別の文字になります');
+		const withLost: GarbledText = { ...base, lostCount: 2 };
+		assert.equal(garbleRestoreLabel(withLost), '一部が欠けます（2か所）');
+		const lostNotes = garbleNotes(withLost);
+		assert.ok(
+			lostNotes.includes(
+				'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
+			),
+			lostNotes.join('\n'),
+		);
+		assert.ok(lostNotes.includes(WAVE_DASH_NOTE_SJIS), lostNotes.join('\n'));
+
+		// 元に戻せない結果（UTF-8 として読んだ表示）でも、保存のしかたの注意書きは出す。
+		const none = garbled('あ\u301cい', 'shift_jis@utf-8');
+		assert.equal(none.restore, 'none');
+		assert.deepEqual(none.altered, [{ from: '\u301c', to: '\uff5e' }]);
+		assert.equal(garbleRestoreLabel(none), '元に戻せません');
+		assert.ok(
+			garbleNotes(none).includes(WAVE_DASH_NOTE_SJIS),
+			garbleNotes(none).join('\n'),
+		);
+	});
+
+	test('対象の文字がなければ altered は空で、表示も注意書きも変わらない（全文例）', () => {
+		const special = new Set(SPECIAL_SAVE_CHARS.map(({ char }) => char));
+		let withAltered = 0;
+		for (const source of GARBLE_CORPUS) {
+			const expected = [
+				...new Set([...source].filter((char) => special.has(char))),
+			];
+			for (const item of garbleText(source).results) {
+				const label = `${source} ${item.id}`;
+				assert.deepEqual(
+					item.altered.map(({ from }) => from),
+					item.actual === 'utf-8' ? [] : expected,
+					label,
+				);
+				if (item.altered.length > 0) withAltered++;
+				const notes = garbleNotes(item);
+				assert.equal(
+					notes.some((note) => note.includes('と同じデータになります')),
+					item.altered.length > 0,
+					label,
+				);
+				// 「一部が別の文字になります」は、欠けも「?」もなく、別の文字になるだけのとき。
+				assert.equal(
+					garbleRestoreLabel(item) === '一部が別の文字になります',
+					item.restore === 'partial' &&
+						item.lostCount === 0 &&
+						item.unsupportedCount === 0,
+					label,
+				);
+			}
+		}
+		// 文例のうち対象の文字を含むのは「①㈱髙﨑 〜～−－😀」だけ（Shift_JIS・EUC-JP で保存する5通り）。
+		assert.equal(withAltered, 5);
+		assert.deepEqual(
+			garbled('①㈱髙﨑 〜～−－😀', 'shift_jis@windows-1252').altered,
+			[
+				{ from: '\u301c', to: '\uff5e' },
+				{ from: '\u2212', to: '\uff0d' },
+			],
+		);
+	});
+
+	test('garbleSkippedNote: 一部の組み合わせしか作れないときに、残りが作れない理由を返す', () => {
+		// 7通りすべて作れたときは、何も足さない。
+		assert.equal(garbleSkippedNote(garbleText('こんにちは、世界')), '');
+		// ハングル・絵文字・「—」は、Shift_JIS にも EUC-JP にもない。保存すると「?」と英数字だけになる。
+		for (const source of ['한국어', '😀', 'A\u2014B']) {
+			const result = garbleText(source);
+			assert.deepEqual(
+				result.results.map((item) => item.id),
+				['utf-8@shift_jis', 'utf-8@windows-1252'],
+				source,
+			);
+			assert.equal(garbleSkippedNote(result), SKIPPED_BOTH, source);
+		}
+		// 「¥」は「\」と同じ 5C で保存するので、「¥100」は英数字と記号だけのデータになる。
+		const yen = garbleText('\u00a5100');
+		assert.equal(yen.reason, null);
+		assert.deepEqual(
+			yen.results.map((item) => item.id),
+			['utf-8@shift_jis', 'utf-8@windows-1252'],
+		);
+		assert.equal(garbleSkippedNote(yen), SKIPPED_BOTH);
+		// 「é」は EUC-JP では保存できるが、Shift_JIS にはない。
+		const cafe = garbleText('café');
+		assert.deepEqual(
+			cafe.results.map((item) => item.id),
+			[
+				'utf-8@shift_jis',
+				'utf-8@windows-1252',
+				'euc-jp@windows-1252',
+				'euc-jp@shift_jis',
+				'euc-jp@utf-8',
+			],
+		);
+		assert.equal(garbleSkippedNote(cafe), SKIPPED_SJIS);
+		// 作らなかったとき（空・英数字だけ・長すぎる）は、理由を別の文で出すので、ここでは返さない。
+		for (const input of [
+			'',
+			'Hello, World! 123',
+			'あ'.repeat(MAX_GARBLE_INPUT_LENGTH + 1),
+		]) {
+			const result = garbleText(input);
+			assert.notEqual(result.reason, null);
+			assert.equal(garbleSkippedNote(result), '');
+		}
+		// 文例すべて: 件数と、作れなかった文字コードが、結果と合う。
+		let skipped = 0;
+		for (const source of GARBLE_CORPUS) {
+			const result = garbleText(source);
+			const note = garbleSkippedNote(result);
+			const missing = GARBLE_IDS.length - result.results.length;
+			if (missing === 0) {
+				assert.equal(note, '', source);
+				continue;
+			}
+			skipped++;
+			assert.ok(
+				note.startsWith(`残りの${missing}通り（`),
+				`${source}: ${note}`,
+			);
+			for (const [actual, name] of [
+				['shift_jis', 'Shift_JIS'],
+				['euc-jp', 'EUC-JP'],
+			]) {
+				assert.equal(
+					note.includes(name),
+					!result.results.some((item) => item.actual === actual),
+					`${source} ${name}`,
+				);
+			}
+		}
+		assert.ok(skipped >= 1, `一部しか作れない文例 ${skipped}`);
+	});
+
+	test('garbleSkippedNote: EUC-JP だけ作れないときは、EUC-JP の3通りを挙げる', () => {
+		// 外字（U+E000）は、Shift_JIS では F0 40 で保存できるが、EUC-JP にはない（「?」になる）。
+		const gaiji = garbleText('\ue000');
+		assert.equal(gaiji.reason, null);
+		assert.deepEqual(
+			gaiji.results.map((item) => item.id),
+			[
+				'utf-8@shift_jis',
+				'utf-8@windows-1252',
+				'shift_jis@windows-1252',
+				'shift_jis@utf-8',
+			],
+		);
+		assert.equal(
+			garbleSkippedNote(gaiji),
+			'残りの3通り（EUC-JP で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。',
+		);
 	});
 });
