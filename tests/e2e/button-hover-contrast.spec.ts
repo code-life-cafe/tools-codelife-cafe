@@ -121,9 +121,6 @@ test.describe('ボタンに乗せたときの文字の濃さ（#972）', () => {
 			page,
 		}) => {
 			await openIn(page, 'light', path);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
 			await page.getByRole('textbox').first().fill('graph TD; A-->B');
 			const clear = page.getByRole('main').getByRole('button', {
 				name: 'クリア',

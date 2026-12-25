@@ -1083,6 +1083,71 @@ test.describe('QRコード読み取りツール: カメラ計測（tool_run連�
 		await expect.poll(() => runEvents.length).toBe(2);
 	});
 
+	test('Workerを読み込めない状態が続くと、作り直しを止めて理由を伝え、再試行で読み取れる（#1045）', async ({
+		page,
+		createToolPage,
+	}) => {
+		let broken = true;
+		await page.context().route('**/qr-reader.worker*.js', (route) =>
+			broken
+				? route.fulfill({
+						contentType: 'text/javascript',
+						body: "throw new Error('e2e: worker load failure');",
+					})
+				: route.continue(),
+		);
+		// 作った Worker の数と、カメラの映像を記録する
+		await page.addInitScript(() => {
+			const state = { workers: 0, streams: [] as MediaStream[] };
+			Object.assign(window, { __qrTest: state });
+			const Original = window.Worker;
+			window.Worker = class extends Original {
+				constructor(url: string | URL, options?: WorkerOptions) {
+					super(url, options);
+					if (String(url).includes('qr-reader.worker')) state.workers++;
+				}
+			};
+			const original = navigator.mediaDevices.getUserMedia;
+			navigator.mediaDevices.getUserMedia = async (constraints) => {
+				const stream = await original(constraints);
+				state.streams.push(stream);
+				return stream;
+			};
+		});
+		const readState = () =>
+			page.evaluate(() => {
+				const { workers, streams } = (
+					window as unknown as {
+						__qrTest: { workers: number; streams: MediaStream[] };
+					}
+				).__qrTest;
+				return {
+					workers,
+					tracks: streams.flatMap((s) =>
+						s.getTracks().map((t) => t.readyState),
+					),
+				};
+			});
+
+		await createToolPage('qr-reader').goto();
+		const alert = page.getByRole('alert').filter({
+			hasText: '処理の準備に失敗しました',
+		});
+		await expect(alert).toBeVisible({ timeout: 15000 });
+		await expect(page.getByTestId('qr-viewfinder')).toHaveCount(0);
+		expect(await readState()).toEqual({ workers: 3, tracks: ['ended'] });
+
+		broken = false;
+		await alert.getByRole('button', { name: '再試行' }).click();
+		await expect(
+			page
+				.getByRole('list', { name: 'QRコード読み取り結果一覧' })
+				.getByRole('listitem'),
+		).toHaveCount(1, { timeout: 15000 });
+		// 止まっている間は作り直さず、再試行の1回だけ増える
+		expect((await readState()).workers).toBe(4);
+	});
+
 	test('カメラの起動中に画像を貼り付けると、カメラを止めて貼り付けた画像を読み取る（#1005）', async ({
 		page,
 		createToolPage,

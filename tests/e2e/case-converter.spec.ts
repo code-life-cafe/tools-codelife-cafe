@@ -110,9 +110,6 @@ test.describe('ケース変換・slug生成', () => {
 		expect(JSON.stringify(stored).toLowerCase()).not.toContain('secret');
 
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('button', { name: 'アンダースコア（_）' }),
 		).toHaveAttribute('aria-pressed', 'true');
@@ -130,9 +127,6 @@ test.describe('ケース変換・slug生成', () => {
 			),
 		);
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await page.getByLabel('入力テキスト').fill('a b 日本');
 		await expect(page.getByLabel('slug', { exact: true })).toHaveValue(
 			'a-b-日本',

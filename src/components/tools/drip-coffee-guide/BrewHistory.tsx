@@ -102,13 +102,17 @@ export function BrewHistory({ brews, onEdit, onDelete }: BrewHistoryProps) {
 										{brew.recipe_name && (
 											<>
 												<span>・</span>
-												<span>{brew.recipe_name}</span>
+												<span className="wrap-anywhere">
+													{brew.recipe_name}
+												</span>
 											</>
 										)}
 										{brew.grind_note && (
 											<>
 												<span>・</span>
-												<span>挽き目: {brew.grind_note}</span>
+												<span className="wrap-anywhere">
+													挽き目: {brew.grind_note}
+												</span>
 											</>
 										)}
 										{brew.water_temp_c !== undefined && (
@@ -156,7 +160,9 @@ export function BrewHistory({ brews, onEdit, onDelete }: BrewHistoryProps) {
 				{selected && (
 					<DialogContent className="max-h-[85vh] overflow-y-auto">
 						<DialogHeader>
-							<DialogTitle>{selected.bean_name}</DialogTitle>
+							<DialogTitle className="wrap-anywhere">
+								{selected.bean_name}
+							</DialogTitle>
 						</DialogHeader>
 						<dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
 							<DetailRow label="日時" value={formatDate(selected.brewed_at)} />
@@ -228,7 +234,7 @@ export function BrewHistory({ brews, onEdit, onDelete }: BrewHistoryProps) {
 							/>
 						</dl>
 						{selected.notes && (
-							<div className="rounded-lg border border-border bg-muted/20 p-3 text-sm">
+							<div className="rounded-lg border border-border bg-muted/20 p-3 text-sm wrap-anywhere">
 								{selected.notes}
 							</div>
 						)}
@@ -287,7 +293,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 	return (
 		<>
 			<dt className="text-muted-foreground">{label}</dt>
-			<dd className="text-right">{value}</dd>
+			<dd className="text-right wrap-anywhere">{value}</dd>
 		</>
 	);
 }

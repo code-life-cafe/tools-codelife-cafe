@@ -231,6 +231,8 @@ test.describe('サイト内検索の細かな動き（#1017）', () => {
 		const dialog = await openSearch(page, isMobile);
 		const options = dialog.getByTestId('search-result');
 		await options.nth(2).hover();
+		// 選択が画面に出る前に矢印を押すと、前の選択から動く
+		await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
 		// 矢印で動かした後でも、ホイールを使えばマウスの下が優先になる
 		await page.keyboard.press('ArrowDown');
 		await expect(options.nth(3)).toHaveAttribute('aria-selected', 'true');

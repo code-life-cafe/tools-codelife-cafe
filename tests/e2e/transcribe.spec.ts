@@ -9,7 +9,7 @@
 
 import { listModelFileUrls } from '../../src/lib/transcribe/cache';
 import { getModelArtifact } from '../../src/lib/transcribe/model-manifest';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 import { installMock } from './helpers/transcribe-mock-worker';
 
 declare global {
@@ -22,8 +22,7 @@ declare global {
  * モデルの必須ファイル URL 全件に、実 Cache Storage 上でダミーレスポンスを書き込む。
  * `isModelCached()` は `caches.match(url)` を見るだけなので、内容は問わない。
  * `page.goto` 済みのドキュメントコンテキストで呼び、その後もう一度 `page.goto` して
- * 「キャッシュ済みモデルの確認」useEffect に再スキャンさせる
- * （`page.reload()` は fixtures/base.ts の client:load ハイドレーション待ちを通らないため使わない）。
+ * 「キャッシュ済みモデルの確認」useEffect に再スキャンさせる。
  */
 async function seedModelCache(
 	page: import('@playwright/test').Page,
@@ -285,8 +284,6 @@ test('キャッシュヒット時は「キャッシュ済みモデルを準備�
 	await installMock(page);
 	await page.goto('/transcribe');
 	await seedModelCache(page, 'tiny', 'wasm');
-	// page.reload() は fixtures/base.ts の client:load ハイドレーション待ちを
-	// 通らないため使わない。同一URLへの page.goto はパッチ済みの待機を通る
 	await page.goto('/transcribe');
 
 	await page.locator('input[type=file]').setInputFiles(FIXTURE);
@@ -329,8 +326,6 @@ test('キャッシュ起点のロード失敗は、ユーザー操作なしに�
 	await installMock(page, 'load-error-once');
 	await page.goto('/transcribe');
 	await seedModelCache(page, 'tiny', 'wasm');
-	// page.reload() は fixtures/base.ts の client:load ハイドレーション待ちを
-	// 通らないため使わない。同一URLへの page.goto はパッチ済みの待機を通る
 	await page.goto('/transcribe');
 
 	await page.locator('input[type=file]').setInputFiles(FIXTURE);
@@ -412,6 +407,7 @@ test('smallの「推奨」表示は WebGPU とメモリ安全判定の両方を�
 	const risky = await page.context().newPage();
 	await installMock(risky, 'ok', [stub(true, 4)]);
 	await risky.goto('/transcribe');
+	await waitForClientLoadIslands(risky);
 	await risky.locator('input[type=file]').setInputFiles(FIXTURE);
 	await expect(risky.getByTestId('transcribe-small-recommended')).toHaveCount(
 		0,
@@ -422,6 +418,7 @@ test('smallの「推奨」表示は WebGPU とメモリ安全判定の両方を�
 	const unknown = await page.context().newPage();
 	await installMock(unknown, 'ok', [stub(true, undefined)]);
 	await unknown.goto('/transcribe');
+	await waitForClientLoadIslands(unknown);
 	await unknown.locator('input[type=file]').setInputFiles(FIXTURE);
 	await expect(unknown.getByTestId('transcribe-small-recommended')).toHaveCount(
 		0,
@@ -432,6 +429,7 @@ test('smallの「推奨」表示は WebGPU とメモリ安全判定の両方を�
 	const wasm = await page.context().newPage();
 	await installMock(wasm, 'ok', [stub(false, 32)]);
 	await wasm.goto('/transcribe');
+	await waitForClientLoadIslands(wasm);
 	await wasm.locator('input[type=file]').setInputFiles(FIXTURE);
 	await expect(wasm.getByTestId('transcribe-small-recommended')).toHaveCount(0);
 	await wasm.close();

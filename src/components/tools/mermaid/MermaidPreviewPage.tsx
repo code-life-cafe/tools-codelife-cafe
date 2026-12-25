@@ -1,7 +1,6 @@
 import {
 	AlertCircle,
 	AlertTriangle,
-	Check,
 	ChevronDown,
 	ChevronRight,
 	Download,
@@ -12,7 +11,6 @@ import {
 	Maximize2,
 	Minimize2,
 	RotateCcw,
-	Share2,
 	Shrink,
 	Sparkles,
 	Trash2,
@@ -24,6 +22,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { BusyButton } from '@/components/common/BusyButton';
 import CopyButton from '@/components/common/CopyButton';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { Button } from '@/components/ui/button';
 import {
 	Select,
@@ -41,7 +40,9 @@ import {
 } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { downloadBlob } from '@/lib/download';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { useToolLayoutWidth } from '@/lib/hooks/useToolLayoutWidth';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import { PNG_EXPORT_ERROR_MESSAGE, toSvgBlob } from '@/lib/svg-export';
 import {
@@ -58,7 +59,6 @@ import {
 	type MermaidRepairResult,
 	repairMermaidCode,
 } from '@/lib/tools/mermaid-repair';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
@@ -172,8 +172,6 @@ export function MermaidPreviewPage() {
 			DEFAULT_SETTINGS,
 			validateMermaidSettings,
 		);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const isCopied = shareState === 'copied';
 
 	const [input, setInput] = useState<string>(
 		SAMPLE_MERMAID_CODES.flowchart.code,
@@ -220,15 +218,7 @@ export function MermaidPreviewPage() {
 	// 構文エラーの間は、前の図が隠れて残っている
 	const isDiagramVisible = !!svgHtml && !renderError;
 
-	// URLクエリパラメータから設定共有URLが開かれたかを検知して追跡
-	useEffect(() => {
-		if (
-			typeof window !== 'undefined' &&
-			window.location.search.includes('settings=')
-		) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	// モノクロテーマはサイトのライト/ダークモードに追従させるため 'base' テーマへ切り替える
 	const mermaidTheme = settings.theme === 'mono' ? 'base' : settings.theme;
@@ -318,12 +308,21 @@ export function MermaidPreviewPage() {
 		suitsDark ??
 		(settings.theme === 'dark' || (settings.theme === 'mono' && isSiteDark));
 
+	// 保存する図の背景。プレビューの背景（bg-neutral-900 / bg-white）と同じ色にする
+	const exportBackground = isDarkDiagramTheme ? '#171717' : '#ffffff';
+
 	// SVGエクスポート
 	const handleDownloadSvg = useCallback(() => {
 		const svgEl = previewContainerRef.current?.querySelector('svg');
 		if (!svgEl) return;
-		downloadBlob(toSvgBlob(serializeMermaidSvg(svgEl)), 'mermaid-diagram.svg');
-	}, []);
+		// 暗い図は、背景がないと、白い画面や資料の上で文字が見えない。
+		// 明るい図は、色のついた資料にも貼れるよう、透明のままにする
+		const svg = serializeMermaidSvg(
+			svgEl,
+			isDarkDiagramTheme ? exportBackground : undefined,
+		);
+		downloadBlob(toSvgBlob(svg), 'mermaid-diagram.svg');
+	}, [isDarkDiagramTheme, exportBackground]);
 
 	// PNGエクスポート
 	const handleDownloadPng = useCallback(async () => {
@@ -332,14 +331,12 @@ export function MermaidPreviewPage() {
 
 		setPngFailedSvg(null);
 		try {
-			// プレビューの背景（bg-neutral-900 / bg-white）と同じ色で塗る
-			const background = isDarkDiagramTheme ? '#171717' : '#ffffff';
-			const png = await mermaidSvgToPng(svgEl, background);
+			const png = await mermaidSvgToPng(svgEl, exportBackground);
 			downloadBlob(png, 'mermaid-diagram.png');
 		} catch {
 			setPngFailedSvg(svgHtml);
 		}
-	}, [svgHtml, isDarkDiagramTheme]);
+	}, [svgHtml, exportBackground]);
 
 	// サンプル読み込み
 	const handleSelectSample = (sampleKey: string) => {
@@ -523,18 +520,7 @@ export function MermaidPreviewPage() {
 		return () => window.removeEventListener('keydown', handleFocusTrap);
 	}, [isFullscreen]);
 
-	// フルサイズモード切替時にツールレイアウトの最大幅を調整する
-	const applyLayoutWidth = useCallback((expanded: boolean) => {
-		const container = document.getElementById('tool-layout-container');
-		if (!container) return;
-		if (expanded) {
-			container.classList.remove('max-w-[800px]', 'xl:max-w-5xl');
-			container.classList.add('max-w-full');
-		} else {
-			container.classList.remove('max-w-full');
-			container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-		}
-	}, []);
+	useToolLayoutWidth(settings.isExpanded);
 
 	const toggleExpand = () => {
 		// 初回復元ではアニメーションせず、ユーザー操作から有効にする。
@@ -543,25 +529,6 @@ export function MermaidPreviewPage() {
 			?.classList.add('transition-all', 'duration-300');
 		updateSettings({ isExpanded: !settings.isExpanded });
 	};
-
-	useEffect(() => {
-		applyLayoutWidth(settings.isExpanded);
-	}, [settings.isExpanded, applyLayoutWidth]);
-
-	useEffect(() => {
-		return () => {
-			const container = document.getElementById('tool-layout-container');
-			if (container) {
-				container.classList.remove('max-w-full');
-				container.classList.add(
-					'max-w-[800px]',
-					'xl:max-w-5xl',
-					'transition-all',
-					'duration-300',
-				);
-			}
-		};
-	}, []);
 
 	return (
 		<div
@@ -649,24 +616,13 @@ export function MermaidPreviewPage() {
 				{/* 共有・エクスポートボタン群
 				    描き直しが終わるまで、プレビューは変更前の図のまま。その間は保存させない */}
 				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-					<Button
-						variant="outline"
+					<ShareSettingsButton
+						getShareUrl={generateShareUrl}
 						size="sm"
-						onClick={() => void copyShareUrl(generateShareUrl())}
 						className="h-8 gap-1 text-xs"
-					>
-						{isCopied ? (
-							<>
-								<Check className="size-3.5 text-green-600" />
-								コピー完了！
-							</>
-						) : (
-							<>
-								<Share2 className="size-3.5" />
-								設定を共有
-							</>
-						)}
-					</Button>
+						iconClassName="size-3.5"
+						bareLabel
+					/>
 					<BusyButton
 						variant="outline"
 						size="sm"

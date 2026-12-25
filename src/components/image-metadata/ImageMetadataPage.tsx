@@ -271,7 +271,7 @@ export function ImageMetadataPage() {
 				data-testid="metadata-completion"
 			/>
 
-			<div className="grid gap-4 md:grid-cols-2">
+			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 				{items.map((item) => (
 					<div
 						key={item.id}

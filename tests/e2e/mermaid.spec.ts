@@ -695,6 +695,116 @@ flowchart TD
 		}
 	});
 
+	test('かっこを含む文字・見出し・線の文字と、全角の二重のかっこも、文字を欠かさずに描いて知らせる（#1028）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		for (const [code, ...labels] of [
+			[
+				'flowchart LR\n  受付[受付(窓口)] -->|確認(目視)| B{本社(東京)か}\n  B --> C>控え(写し)]',
+				'受付(窓口)',
+				'確認(目視)',
+				'本社(東京)か',
+				'控え(写し)',
+			],
+			[
+				'flowchart LR\n  subgraph 営業部(東京)\n    営業(山田) --> 営業(佐藤)\n  end\n  営業(佐藤) --> Google 広告(50万円) %% 仮(案)',
+				'営業部(東京)',
+				'営業(山田)',
+				'営業(佐藤)',
+				'Google 広告(50万円)',
+			],
+			[
+				'flowchart LR\n  A（（中心）） → 設計・図(5" 版)',
+				'中心',
+				'設計・図(5" 版)',
+			],
+			['sequenceDiagram\n  客ー＞＞店：注文(1個)', '注文(1個)'],
+		]) {
+			await enterCode(page, code);
+			for (const label of labels) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }).first(), code)
+					.toBeVisible();
+			}
+			await expect.soft(page.getByText(/自動修復しました/), code).toBeVisible();
+		}
+	});
+
+	test('日本語の文字だけで書いた箱を、書いたとおりに描き、反映して続きを書いても同じ箱につなぐ（#1033）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		const notice = page.getByText(/自動修復しました/);
+		for (const [code, ...labels] of [
+			[
+				'flowchart LR\n  受付（申請書） --> 在庫あり？ -->|はい（即日）| 確認、承認',
+				'受付（申請書）',
+				'在庫あり？',
+				'はい（即日）',
+				'確認、承認',
+			],
+			[
+				'flowchart LR\n  Step 1 & 「受付」 → 受付：確認 → 売上～利益\n  受付［申請書］ → SNS（広告）運用',
+				'Step 1',
+				'「受付」',
+				'受付：確認',
+				'売上～利益',
+				'申請書',
+				'SNS（広告）運用',
+			],
+		]) {
+			await enterCode(page, code);
+			for (const label of labels) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }).first(), code)
+					.toBeVisible();
+			}
+			await expect.soft(notice, code).toBeVisible();
+		}
+
+		await enterCode(page, 'flowchart LR\n  在庫あり？ --> 出荷');
+		await expect(frame.getByText('在庫あり？', { exact: true })).toBeVisible();
+		await page
+			.getByRole('button', { name: '修復コードをエディタに反映' })
+			.click();
+		const textarea = page.locator('textarea');
+		await expect(textarea).toHaveValue(/\["在庫あり？"\] --> 出荷$/);
+		await enterCode(
+			page,
+			`${await textarea.inputValue()}\n  在庫あり？ --> 入荷、待ち`,
+		);
+		await expect(frame.getByText('入荷、待ち', { exact: true })).toBeVisible();
+		await expect(notice).toBeVisible();
+		await expect(frame.locator('g.node')).toHaveCount(3);
+	});
+
+	test('全角の混ざった線のあとに、同じ行で別の線があっても、箱を欠かさずに描く（#1028）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		for (const code of [
+			'flowchart LR\n  A[受付(窓口)] --＞ B[確認] --> C[出荷]',
+			'flowchart LR\n  A[受付(窓口)] --＞|はい| B[確認] -->|OK| C[出荷]',
+			'graph LR;A[受付(窓口)]--＞B[確認];B-->C[出荷];',
+		]) {
+			await enterCode(page, code);
+			for (const label of ['受付(窓口)', '確認', '出荷']) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }), code)
+					.toBeVisible();
+			}
+			await expect.soft(frame.locator('g.node'), code).toHaveCount(3);
+			await expect.soft(page.getByText(/自動修復しました/), code).toBeVisible();
+		}
+	});
+
 	test('コードの囲みだけの入力は、空の入力と同じに扱う（#1011）', async ({
 		page,
 		createToolPage,

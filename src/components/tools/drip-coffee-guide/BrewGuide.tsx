@@ -458,7 +458,7 @@ export function BrewGuide({
 		>
 			{/* ヘッダー: 画面上部に固定 */}
 			<header className="shrink-0 flex items-center justify-between border-b border-border px-4 py-2 sm:py-3 sm:px-6 bg-background/95 backdrop-blur">
-				<div>
+				<div className="min-w-0">
 					<p className="text-xs font-semibold tracking-wider text-accent">
 						LIVE GUIDE
 					</p>
@@ -485,7 +485,7 @@ export function BrewGuide({
 						<p className="text-xs sm:text-sm font-bold text-accent tracking-wide">
 							STEP {stepIndex + 1} / {steps.length}
 						</p>
-						<h3 className="mt-0.5 text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-foreground">
+						<h3 className="mt-0.5 text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-foreground wrap-anywhere">
 							{currentStep?.label}
 						</h3>
 					</div>
@@ -596,7 +596,7 @@ export function BrewGuide({
 										お湯が落ちきったら「抽出完了」
 									</p>
 								) : (
-									<p className="text-sm sm:text-base lg:text-lg font-medium text-muted-foreground">
+									<p className="text-sm sm:text-base lg:text-lg font-medium text-muted-foreground wrap-anywhere">
 										{currentStep.label}
 									</p>
 								)}
@@ -610,7 +610,7 @@ export function BrewGuide({
 						)}
 
 						{steps[stepIndex + 1] && (
-							<p className="text-xs sm:text-sm font-medium text-muted-foreground">
+							<p className="text-xs sm:text-sm font-medium text-muted-foreground wrap-anywhere">
 								次: {steps[stepIndex + 1].label}（
 								{formatClock(steps[stepIndex + 1].time_sec)}〜）
 							</p>
@@ -673,7 +673,7 @@ export function BrewGuide({
 											</span>
 											<div>
 												<p
-													className={`text-sm sm:text-base font-bold ${
+													className={`text-sm sm:text-base font-bold wrap-anywhere ${
 														isActive
 															? 'text-foreground'
 															: isPassed
@@ -849,7 +849,7 @@ export function BrewGuide({
 				{pendingJumpStepIndex !== null && steps[pendingJumpStepIndex] && (
 					<DialogContent>
 						<DialogHeader>
-							<DialogTitle>
+							<DialogTitle className="wrap-anywhere">
 								STEP {pendingJumpStepIndex + 1}:{' '}
 								{steps[pendingJumpStepIndex].label} に移動しますか？
 							</DialogTitle>

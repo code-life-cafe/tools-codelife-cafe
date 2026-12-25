@@ -3,9 +3,6 @@ import { expect, test } from './fixtures/base';
 test.describe('営業日計算', () => {
 	test.beforeEach(async ({ page, createToolPage }) => {
 		await createToolPage('business-days').goto();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 	});
 
 	test('ページ表示と、祝日をはさむ期間の営業日数', async ({
@@ -170,9 +167,6 @@ test.describe('営業日計算', () => {
 		);
 		await page.clock.install();
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(page.getByTestId('business-days-result')).toContainText('年');
 		// デバウンス（500ms）が確定する時間を進めても、実行・利用開始のイベントは送られない
 		await page.clock.runFor(3000);
@@ -224,9 +218,6 @@ test.describe('営業日計算', () => {
 		expect(stored).not.toContain('2031');
 
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('button', { name: 'N営業日後の日付を求める' }),
 		).toHaveAttribute('aria-pressed', 'true');
@@ -250,9 +241,6 @@ test.describe('営業日計算', () => {
 			),
 		);
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('button', { name: '期間の営業日数を数える' }),
 		).toHaveAttribute('aria-pressed', 'true');

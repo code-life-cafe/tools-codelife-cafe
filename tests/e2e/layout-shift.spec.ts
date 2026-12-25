@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
 import { serveUpscaleOrtFromNodeModules } from './helpers/upscale-ort.ts';
@@ -178,6 +179,390 @@ for (const width of [375, 1440]) {
 			)
 			.toBe(true);
 	});
+}
+
+for (const { path, input, result, shown = result, widths } of [
+	{
+		path: '/mermaid/',
+		input: 'textarea',
+		result: '[aria-label^="Mermaidダイアグラムのプレビュー"]',
+		widths: [1024, 1280, 1536],
+	},
+	{
+		path: '/ogp/',
+		input: '#ogp-title',
+		result: '[data-testid="ogp-preview"]',
+		// 結果は画像で、中の文字を読めない
+		shown: '#ogp-title',
+		widths: [390, 1280],
+	},
+	{
+		path: '/markdown/',
+		input: '[aria-label="Markdown入力"]',
+		result: '[data-testid="markdown-preview"]',
+		widths: [390],
+	},
+	{
+		path: '/ai-spreadsheet-prompt/',
+		input: '#spreadsheetInput',
+		result: '#promptOutput',
+		widths: [390],
+	},
+	{
+		path: '/business-days/',
+		input: 'textarea',
+		// 日付として読めない行を、そのまま載せるエラーの文
+		result: '[role="alert"]',
+		widths: [390, 1280],
+	},
+]) {
+	for (const width of widths) {
+		test(`空白のない長い1行を入れても、入力欄・結果・ページの幅が変わらない（${path} ${width}px、#1030）`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.goto(path);
+			const editor = page.locator(input);
+			const measure = () =>
+				page.evaluate(
+					(selectors) => ({
+						widths: selectors.map(
+							(selector) =>
+								document.querySelector(selector)?.getBoundingClientRect().width,
+						),
+						overflow:
+							document.documentElement.scrollWidth -
+							document.documentElement.clientWidth,
+					}),
+					[input, result],
+				);
+			const enter = async (label: string) => {
+				await editor.fill(`flowchart LR\n  A["${label}"] --> B`);
+				// 入力が結果に反映されてから測る
+				await expect(page.locator(shown)).toContainText(label);
+			};
+
+			await enter('短い文字');
+			const before = await measure();
+			expect(before.widths[0]).toBeGreaterThan(0);
+			// 結果の要素が見つからないまま、比べて通ることがないようにする
+			expect(before.widths[1]).toBeDefined();
+			expect(before.overflow).toBe(0);
+
+			await enter('a'.repeat(300));
+			expect(await measure()).toEqual(before);
+			// 長い1行は、入力欄の中で折り返して読める
+			expect(
+				await editor.evaluate((el) => el.scrollWidth - el.clientWidth),
+			).toBe(0);
+		});
+	}
+}
+
+// 入力した文字やファイル名を、そのまま載せる所。載せる所を書いていない行は、エラーの文を見る
+const LONG_WORD = 'a'.repeat(200);
+const choosePdf = (page: Page) =>
+	page.locator('input[type="file"]').setInputFiles({
+		name: `${LONG_WORD}.pdf`,
+		mimeType: 'application/pdf',
+		buffer: fs.readFileSync('tests/e2e/fixtures/sample-5pages.pdf'),
+	});
+const chooseImage = (page: Page) =>
+	page.locator('input[type="file"]').setInputFiles({
+		name: `${LONG_WORD}.png`,
+		mimeType: 'image/png',
+		buffer: fs.readFileSync('tests/e2e/fixtures/sample-400x300.png'),
+	});
+const openTab = (page: Page, name: string) =>
+	page.getByRole('tab', { name }).click();
+// 長い名前のレシピを作り、抽出のタブで選ぶ
+const chooseLongRecipe = async (page: Page) => {
+	await openTab(page, 'レシピ');
+	await page.getByRole('button', { name: '新しいレシピを作る' }).click();
+	const editor = page.getByRole('dialog');
+	await editor.getByLabel('レシピ名').fill(LONG_WORD);
+	await editor.getByLabel('挽き目').fill(LONG_WORD);
+	for (const label of await editor.getByLabel('ラベル').all()) {
+		await label.fill(LONG_WORD);
+	}
+	await editor.getByRole('button', { name: '保存する' }).click();
+	await openTab(page, '抽出');
+	await page.getByRole('button', { name: LONG_WORD }).click();
+};
+const startLongGuide = async (page: Page) => {
+	await chooseLongRecipe(page);
+	await page.getByRole('button', { name: 'ガイド開始' }).click();
+	await page.getByRole('button', { name: '今すぐ開始' }).first().click();
+};
+// 長い名前の豆とレシピで記録を残し、履歴のタブを開く
+const recordLongBrew = async (page: Page) => {
+	await chooseLongRecipe(page);
+	await page.getByRole('button', { name: 'ガイドなしで記録' }).click();
+	const form = page.getByRole('dialog');
+	for (const [label, value] of [
+		['豆名', LONG_WORD],
+		['豆量', '20'],
+		['抽出量', '280'],
+		['抽出時間', '180'],
+		['挽き目', LONG_WORD],
+		['メモ', LONG_WORD],
+	]) {
+		await form.getByLabel(label, { exact: true }).fill(value);
+	}
+	await form.getByRole('button', { name: '保存する' }).click();
+	await openTab(page, '履歴');
+};
+const openLongChart = async (page: Page) => {
+	await page
+		.locator('textarea')
+		.fill(`${LONG_WORD}1,${LONG_WORD}2\nりんご,120\nみかん,80`);
+	await page.getByRole('button', { name: 'パースして編集へ' }).click();
+	await openTab(page, 'グラフ');
+};
+for (const {
+	path,
+	place = '',
+	enter,
+	shown = '[role="alert"]',
+	text = LONG_WORD,
+	frame = '[role="dialog"]',
+} of [
+	{
+		// 共通の Alert（grid の中）
+		path: '/cron-checker/',
+		enter: (page: Page) =>
+			page.getByLabel('cron式', { exact: true }).fill(`${LONG_WORD} * * * *`),
+	},
+	{
+		// 入力欄の下の段落
+		path: '/xml-formatter/',
+		enter: (page: Page) =>
+			page.locator('textarea').first().fill(`<a><${LONG_WORD}></b></a>`),
+	},
+	{
+		// ファイル名
+		path: '/pdf-merge/',
+		enter: (page: Page) =>
+			page.locator('input[type="file"]').setInputFiles({
+				name: `${LONG_WORD}.txt`,
+				mimeType: 'text/plain',
+				buffer: Buffer.from('x'),
+			}),
+	},
+	{
+		// 横に並ばない幅では、結果をタブで出す
+		path: '/markdown/',
+		enter: async (page: Page) => {
+			await page.getByLabel('Markdown入力').fill(LONG_WORD);
+			const tab = page.getByRole('tab', { name: 'プレビュー' });
+			if (await tab.isVisible()) await tab.click();
+		},
+		shown: '[data-testid="markdown-preview"]',
+	},
+	// 読み込めたファイルの名前
+	{
+		path: '/pdf-split/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-page-count"]',
+	},
+	{
+		path: '/pdf-rotate/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-page-count"]',
+	},
+	{
+		// 抽出した後は、保存するファイルの名前も載る
+		path: '/pdf-to-text/',
+		enter: async (page: Page) => {
+			await choosePdf(page);
+			await page.getByRole('button', { name: 'テキストを抽出' }).click();
+		},
+		shown: 'p:has-text("_text.txt")',
+	},
+	{
+		path: '/pdf-compress/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-compress-info"]',
+	},
+	{
+		path: '/pdf-to-image/',
+		enter: choosePdf,
+		shown: '[data-testid="pdf-to-image-info"]',
+	},
+	{
+		path: '/image-ocr/',
+		enter: chooseImage,
+		shown: '[data-testid="image-ocr-info"]',
+	},
+	{
+		// 1列の grid の中で、名前を「…」で切る
+		path: '/image-metadata/',
+		enter: chooseImage,
+		shown: 'p.truncate',
+	},
+	{
+		// 1列の grid の中の、横にスクロールする枠
+		path: '/jwt-decoder/',
+		enter: (page: Page) =>
+			page
+				.locator('textarea')
+				.fill(
+					['{"alg":"HS256"}', `{"iss":"${LONG_WORD}"}`, 'x']
+						.map((part) => Buffer.from(part).toString('base64url'))
+						.join('.'),
+				),
+		shown: 'pre',
+	},
+	{
+		path: '/qr-reader/',
+		enter: async (page: Page) => {
+			await page.getByRole('tab', { name: '画像から読み取り' }).click();
+			await page.getByLabel('QRコード画像を選択').setInputFiles({
+				name: `${LONG_WORD}.png`,
+				mimeType: 'image/png',
+				buffer: fs.readFileSync('tests/e2e/fixtures/qr-reader/single-qr.png'),
+			});
+		},
+		shown: '[aria-label="QRコード読み取り結果一覧"]',
+	},
+	{
+		path: '/phone-formatter/',
+		enter: async (page: Page) => {
+			await page.getByRole('tab', { name: '一括入力' }).click();
+			await page.getByRole('button', { name: 'CSVアップロード' }).click();
+			await page.locator('input[type="file"]').setInputFiles({
+				name: `${LONG_WORD}.csv`,
+				mimeType: 'text/csv',
+				buffer: fs.readFileSync('tests/e2e/fixtures/phone-numbers.csv'),
+			});
+		},
+		shown: 'button',
+	},
+	{
+		// 入力した型名（64文字まで）
+		path: '/json-to-types/',
+		enter: (page: Page) => page.getByLabel('ルートの型名').fill(LONG_WORD),
+		shown: 'code',
+		text: 'a'.repeat(64),
+	},
+	// レシピ・豆の名前とメモ、列の名前（#1034）
+	{
+		path: '/drip-coffee-guide/',
+		place: 'レシピの選択',
+		enter: chooseLongRecipe,
+		shown: 'h3',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '抽出中',
+		enter: async (page: Page) => {
+			await startLongGuide(page);
+			// 名前の隣のボタンが、画面の外へ押し出されない
+			await expect(page.getByRole('button', { name: '中断' })).toBeInViewport({
+				ratio: 1,
+			});
+		},
+		shown: 'h2',
+		frame: 'main, main section',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: 'ステップの移動の確認',
+		enter: async (page: Page) => {
+			await startLongGuide(page);
+			await page
+				.getByRole('region', { name: 'ステップ一覧' })
+				.getByRole('button')
+				.last()
+				.click();
+		},
+		shown: '[role="dialog"] h2',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '再開の確認',
+		enter: async (page: Page) => {
+			await startLongGuide(page);
+			await expect(
+				page.getByRole('button', { name: '一時停止' }),
+			).toBeVisible();
+			await page.reload();
+		},
+		shown: '[role="dialog"] p',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '履歴の一覧',
+		enter: recordLongBrew,
+		shown: 'li > button',
+		frame: 'li > button',
+	},
+	{
+		// 前に記録した豆の名前の候補
+		path: '/drip-coffee-guide/',
+		place: '豆名の候補',
+		enter: async (page: Page) => {
+			await recordLongBrew(page);
+			await openTab(page, '抽出');
+			await page.getByRole('button', { name: 'ガイドなしで記録' }).click();
+			await page
+				.getByLabel('豆名', { exact: true })
+				.fill(LONG_WORD.slice(0, 5));
+		},
+		shown: '[data-radix-popper-content-wrapper] button',
+		frame: '[data-radix-popper-content-wrapper] button',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '履歴の詳しい表示',
+		enter: async (page: Page) => {
+			await recordLongBrew(page);
+			await page.getByRole('button', { name: LONG_WORD }).click();
+		},
+		shown: '[role="dialog"] h2',
+	},
+	{
+		path: '/csv-editor/',
+		place: 'グラフの設定',
+		enter: openLongChart,
+		shown: 'label',
+		text: `${LONG_WORD}2`,
+	},
+	{
+		path: '/csv-editor/',
+		place: '散布図の設定',
+		enter: async (page: Page) => {
+			await openLongChart(page);
+			await page.getByRole('combobox').filter({ hasText: '棒グラフ' }).click();
+			await page.getByRole('option', { name: '散布図' }).click();
+		},
+		shown: '[role="combobox"]',
+		text: `${LONG_WORD}2`,
+	},
+]) {
+	for (const width of [390, 1280]) {
+		test(`空白のない長い文字をそのまま載せても、ページが横にはみ出さない（${path}${place && ` ${place}`} ${width}px、#1030）`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.goto(path);
+			await enter(page);
+			await expect(page.locator(shown).filter({ hasText: text })).toBeVisible();
+			// ページの上に重ねて出す画面（frame）は、中がはみ出してもページが広がらずに横へ動くので、別に測る
+			expect(
+				await page.evaluate(
+					(selector) =>
+						Math.max(
+							...[
+								document.documentElement,
+								...document.querySelectorAll(selector),
+							].map((el) => el.scrollWidth - el.clientWidth),
+						),
+					frame,
+				),
+			).toBe(0);
+		});
+	}
 }
 
 for (const { width, height } of [

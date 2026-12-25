@@ -94,7 +94,7 @@ export function JwtDecoder() {
 				</Alert>
 			)}
 
-			<div className="grid gap-4 lg:grid-cols-2">
+			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
 				<ResultCard title="ヘッダー" value={result.header?.formatted ?? ''} />
 				<ResultCard
 					title="ペイロード"

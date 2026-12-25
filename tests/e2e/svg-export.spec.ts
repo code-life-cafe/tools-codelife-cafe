@@ -413,6 +413,77 @@ test('Mermaid: 図の中でガントチャートのリンクの色を指定し�
 	).toBe(plain);
 });
 
+// 図の種類ごとの、箱の中の文字と、背景に直接載る文字
+const LABELED_DIAGRAMS = [
+	[
+		'packet-beta\n title PACKET\n 0-15: "FIELD A"\n 16-31: "FIELD B"',
+		['PACKET', '15', '16', 'FIELD A'],
+	],
+	[
+		`C4Container
+ title C4 TITLE
+ System_Boundary(b, "BOUNDARY") {
+  Person(u, "PERSON")
+  Container(c, "CONTAINER", "TECH")
+  ContainerDb(d, "DATABASE", "TECH")
+  Component(p, "COMPONENT", "TECH")
+ }
+ System_Ext(e, "EXTERNAL")`,
+		[
+			'C4 TITLE',
+			'BOUNDARY',
+			'[SYSTEM]',
+			'PERSON',
+			'CONTAINER',
+			'DATABASE',
+			'COMPONENT',
+			'EXTERNAL',
+		],
+	],
+	[
+		'treemap-beta\n"PARENT"\n  "CHILD"\n    "LEAF A": 60\n  "NEXT"\n    "LEAF B": 40',
+		['PARENT', '100', 'CHILD', 'NEXT', 'LEAF A'],
+	],
+	[
+		'timeline\n section FIRST\n  2015 : STARTED\n section SECOND\n  2019 : FUNDED',
+		['FIRST', '2015', 'STARTED', 'SECOND', 'FUNDED'],
+	],
+	[
+		'mindmap\n root((ROOT))\n  ONE\n  TWO\n  THREE\n  FOUR',
+		['ROOT', 'ONE', 'TWO', 'THREE', 'FOUR'],
+	],
+	[
+		'gitGraph\n commit\n branch develop\n commit\n branch feature\n commit\n branch hotfix\n commit',
+		['main', 'develop', 'feature', 'hotfix'],
+	],
+	[
+		'gantt\n title GANTT\n dateFormat YYYY-MM-DD\n section S\n 作業 :a, 2026-01-05, 30d\n 公開 :milestone, crit, m, after a, 0d',
+		['GANTT', '公開'],
+	],
+] as const;
+
+for (const [theme, colorScheme, background] of [
+	['モノクロ（自動）', 'dark', NEAR_BLACK],
+	['モノクロ（自動）', 'light', WHITE],
+	['標準', 'light', WHITE],
+	['フォレスト', 'light', WHITE],
+	['ダーク', 'light', NEAR_BLACK],
+] as const) {
+	test(`Mermaid: パケット図・C4・ツリーマップ・年表・マインドマップ・Gitグラフの文字を読める（${theme}、サイトの表示 ${colorScheme}、#1031）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		for (const [code, labels] of LABELED_DIAGRAMS) {
+			await test.step(labels[0], () =>
+				expectReadableOn(background, page, code, [...labels]),
+			);
+		}
+	});
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
 	test(`Mermaid: 図の先頭でテーマを指定した図は、その配色に合う背景に描かれ、文字を読める（サイトの表示 ${colorScheme}、#990）`, async ({
 		page,
@@ -532,6 +603,116 @@ test('Mermaid: 図の先頭で色を指定した図は、背景に直接載る�
 				[name],
 			),
 		);
+	}
+});
+
+/** 保存した SVG を、ブラウザ以外のソフト（librsvg）で開いたときの、四隅の色（RGBA） */
+async function savedSvgCorners(page: Page) {
+	const { data, info } = await sharp(await save(page, 'SVG保存'))
+		.ensureAlpha()
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	const pixel = (x: number, y: number) => {
+		const start = (y * info.width + x) * 4;
+		return [...data.subarray(start, start + 4)];
+	};
+	const [right, bottom] = [info.width - 1, info.height - 1];
+	return [
+		pixel(1, 1),
+		pixel(right - 1, 1),
+		pixel(1, bottom - 1),
+		pixel(right - 1, bottom - 1),
+	];
+}
+
+for (const [theme, colorScheme, init, background] of [
+	['モノクロ（自動）', 'dark', '', NEAR_BLACK],
+	['ダーク', 'light', '', NEAR_BLACK],
+	// 図の中で暗い配色を指定した図
+	['標準', 'light', "%%{init: {'theme': 'dark'}}%%\n", NEAR_BLACK],
+	// 明るい図は、色のついた資料に貼れるよう、透明のまま
+	['モノクロ（自動）', 'light', '', null],
+	['標準', 'dark', '', null],
+	['ダーク', 'dark', "%%{init: {'theme': 'forest'}}%%\n", null],
+] as const) {
+	test(`Mermaid: 保存したSVGの背景は、${background ? 'プレビューと同じ暗い色になる' : '透明のまま'}（${theme}${init && `・図の中で ${init.split("'")[3]} を指定`}、サイトの表示 ${colorScheme}、#1032）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		// 図の範囲が 0 から始まるものと、負の位置から始まるもの
+		for (const [name, code] of [
+			['FLOW', 'flowchart LR\n A[FLOW] -->|LINE| B[END]'],
+			['MESSAGE', 'sequenceDiagram\n A->>B: MESSAGE'],
+			['main', 'gitGraph\n commit\n branch develop\n commit'],
+		]) {
+			const svg = await drawMermaid(page, `${init}${code}`, name);
+			const drawn = await svg.evaluate((el) => el.outerHTML);
+			const corners = await savedSvgCorners(page);
+			if (background) {
+				expect(await previewColor(page)).toEqual(background);
+				expect(corners, name).toEqual(corners.map(() => background));
+			} else {
+				expect(
+					corners.map(([, , , alpha]) => alpha),
+					name,
+				).toEqual(corners.map(() => 0));
+			}
+			// 画面の図は変わらない
+			expect(await svg.evaluate((el) => el.outerHTML)).toBe(drawn);
+		}
+	});
+}
+
+test('Mermaid: 図の中に暗いテーマの名前だけを書いた図の線が、描かれる背景の上で見える。背景は、線を明るくしても変わらない（#1036）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	const names = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'];
+	const init = "%%{init: {'theme': 'dark'}}%%\n";
+	for (const [label, code, count, background] of [
+		[
+			'BRANCH',
+			`gitGraph\n commit\n${['BRANCH', ...names].map((name) => ` branch ${name}\n commit`).join('\n')}`,
+			7 + 9,
+			NEAR_BLACK,
+		],
+		[
+			'ROOT',
+			`mindmap\n root((ROOT))\n${names.map((name) => `  ${name}`).join('\n')}`,
+			7,
+			NEAR_BLACK,
+		],
+		// 深い枝の細い線は、もとの色では、明るい背景のほうがよく見える
+		[
+			'DEEP',
+			`mindmap\n root((DEEP))\n${names.map((name, i) => `${' '.repeat(i + 2)}${name}`).join('\n')}`,
+			7,
+			WHITE,
+		],
+	] as const) {
+		await test.step(label, async () => {
+			const svg = await drawMermaid(page, init + code, label);
+			expect(await previewColor(page)).toEqual(background);
+			const lines = await svg
+				.locator('path.arrow, path.edge, circle.commit')
+				.evaluateAll((elements) =>
+					elements.map(
+						(el) =>
+							getComputedStyle(el).stroke.match(/\d+/g)?.map(Number) ?? [],
+					),
+				);
+			expect(lines.length).toBeGreaterThanOrEqual(count);
+			const ratios = lines.map((color) =>
+				contrast(color, background.slice(0, 3)),
+			);
+			expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+			// 明るい背景に描かれる図の線は、もとの濃い色のまま
+			if (background === WHITE) expect(Math.min(...ratios)).toBeGreaterThan(15);
+		});
 	}
 });
 

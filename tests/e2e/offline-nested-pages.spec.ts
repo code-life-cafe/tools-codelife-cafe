@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { listAllowedRuntimePaths } from '../../src/lib/transcribe/model-manifest.ts';
-import { expect, test } from './fixtures/base.ts';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base.ts';
 
 test('一括保存後、未訪問の階層下ページ・郵便番号検索をオフラインで利用できる', async ({
 	browser,
@@ -68,9 +68,7 @@ test('一括保存後、未訪問の階層下ページ・郵便番号検索を�
 		});
 		const page = await context.newPage();
 		await page.goto('/');
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
+		await waitForClientLoadIslands(page);
 		await page.evaluate(async () => {
 			await navigator.serviceWorker.ready;
 			if (!navigator.serviceWorker.controller)
@@ -160,9 +158,7 @@ test('一括保存後、未訪問の階層下ページ・郵便番号検索を�
 				redirected: false,
 			});
 			await page.goto('/zipcode/');
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
+			await waitForClientLoadIslands(page);
 			const chunkResponse = page.waitForResponse(
 				(response) =>
 					new URL(response.url()).pathname === '/data/zipcode/10.json',
@@ -186,9 +182,7 @@ test('一括保存後、未訪問の階層下ページ・郵便番号検索を�
 			});
 			await page.goto(shared);
 			await expect(page).toHaveURL(`${origin}${shared}`);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
+			await waitForClientLoadIslands(page);
 			const indent = page.getByLabel('インデント:', { exact: true });
 			await expect(indent).toHaveText('4スペース');
 			await page.locator('#json-input-textarea').fill('{"a":1}');
@@ -202,9 +196,7 @@ test('一括保存後、未訪問の階層下ページ・郵便番号検索を�
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			'ひらがなのシーザー暗号：日本語の変換・解読',
 		);
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
+		await waitForClientLoadIslands(page);
 		await page
 			.getByRole('button', {
 				name: 'ひらがなの例文を試す（こんにちは・シフト3）',
@@ -221,9 +213,7 @@ test('一括保存後、未訪問の階層下ページ・郵便番号検索を�
 		await expect(page).toHaveTitle(/CODE:LIFE Tools/);
 		await expect(page.getByRole('main')).toBeVisible();
 		await test.step('#749: 遅延読み込みの検索モーダルもオフラインで開ける', async () => {
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
+			await waitForClientLoadIslands(page);
 			await page.keyboard.press('Control+k');
 			const searchInput = page.getByPlaceholder(/ツールを検索/);
 			await expect(searchInput).toBeVisible();

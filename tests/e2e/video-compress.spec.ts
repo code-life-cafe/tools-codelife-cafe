@@ -2,12 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
+import { waitForClientLoadIslands } from './fixtures/base';
 
 const landscape = resolve('tests/e2e/fixtures/video-compress.mp4');
 const portrait = resolve('tests/e2e/fixtures/video-compress-portrait.mp4');
 async function open(page: Page) {
 	await page.goto('/video-compress');
-	await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(0);
+	await waitForClientLoadIslands(page);
 }
 async function load(page: Page, file = landscape) {
 	await page.getByLabel('動画を選択、またはここにドロップ').setInputFiles(file);

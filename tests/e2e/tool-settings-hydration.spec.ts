@@ -13,14 +13,6 @@ function collectPageErrors(page: Page) {
 	return errors;
 }
 
-async function reloadAndHydrate(page: Page) {
-	await page.reload();
-	await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-		0,
-		{ timeout: 25_000 },
-	);
-}
-
 test.describe('保存した設定でのリロード（ハイドレーション）', () => {
 	test('UUID: 大文字・ハイフンなしの設定がリロード後もスイッチ表示と出力に一致する', async ({
 		page,
@@ -38,7 +30,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		const hyphensAfter = hyphensBefore === 'true' ? 'false' : 'true';
 		await expect(hyphens).toHaveAttribute('aria-checked', hyphensAfter);
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(upper).toHaveAttribute('aria-checked', 'true');
 		await expect(hyphens).toHaveAttribute('aria-checked', hyphensAfter);
@@ -75,7 +67,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		await header.click();
 		await expect(header).toHaveAttribute('aria-checked', 'false');
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(header).toHaveAttribute('aria-checked', 'false');
 		expect(errors).toEqual([]);
@@ -95,7 +87,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		await romaji.click();
 		await expect(romaji).toHaveAttribute('aria-pressed', 'true');
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(romaji).toHaveAttribute('aria-pressed', 'true');
 		await page.getByLabel('入力テキスト').fill('しんぶん');
@@ -116,7 +108,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		const after = before === 'true' ? 'false' : 'true';
 		await expect(symbols).toHaveAttribute('aria-checked', after);
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(symbols).toHaveAttribute('aria-checked', after);
 		expect(errors).toEqual([]);
@@ -133,7 +125,7 @@ test.describe('保存した設定でのリロード（ハイドレーション�
 		await bulkTab.click();
 		await expect(bulkTab).toHaveAttribute('aria-selected', 'true');
 
-		await reloadAndHydrate(page);
+		await page.reload();
 
 		await expect(bulkTab).toHaveAttribute('aria-selected', 'true');
 		expect(errors).toEqual([]);

@@ -158,9 +158,6 @@ test.describe('JSON diff（構造比較）', () => {
 		expect(JSON.stringify(stored)).not.toContain('secretKey');
 
 		await page.reload();
-		await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-			0,
-		);
 		await expect(
 			page.getByRole('checkbox', { name: /配列の並び順の違いを無視/ }),
 		).toBeChecked();

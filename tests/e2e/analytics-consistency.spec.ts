@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 
 type Payload = {
 	event: string;
@@ -200,9 +200,7 @@ for (const pathname of [
 		if (pathname === '/tools/video-compress/') {
 			// 旧Astroの静的meta転送はgotoの後に完了するため移動先のhydrationまで待つ。
 			await page.waitForURL(/\/video-compress\/?$/);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
+			await waitForClientLoadIslands(page);
 		}
 		expect(
 			await page.evaluate(
