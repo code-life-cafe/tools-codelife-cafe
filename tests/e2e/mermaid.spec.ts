@@ -153,6 +153,37 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(svg.first()).toBeVisible({ timeout: 10000 });
 	});
 
+	test('$$…$$ を式に組んで描き、組む部品は式のある図のときだけ読み込む（#1001）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const origins = new Set<string>();
+		const mathFiles: string[] = [];
+		page.on('response', async (response) => {
+			const { origin, pathname } = new URL(response.url());
+			origins.add(origin);
+			if (!pathname.endsWith('.js')) return;
+			if ((await response.text()).includes('MathJax')) mathFiles.push(pathname);
+		});
+		await createToolPage('mermaid').goto();
+		await drawDiagram(page, 'flowchart LR\n  A["予算 $$100"]', '予算 $$100');
+		expect(mathFiles).toEqual([]);
+
+		const svg = await drawDiagram(
+			page,
+			'flowchart LR\n  A["面積 $$S = \\pi r^2$$"] --> B["割合 $$\\frac{a}{b}$$"]',
+			'割合',
+		);
+		const formulas = svg.getByRole('math');
+		await expect(formulas).toHaveCount(2);
+		for (const formula of await formulas.all()) {
+			await expect(formula).toBeVisible();
+		}
+		await expect(svg).not.toContainText('$$');
+		await expect.poll(() => mathFiles).toHaveLength(1);
+		expect([...origins]).toEqual([new URL(page.url()).origin]);
+	});
+
 	test('AIコードフェンス混入・全角記号が自動修復されて描画されること', async ({
 		page,
 		createToolPage,
