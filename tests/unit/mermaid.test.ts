@@ -434,46 +434,44 @@ const numbers = (count: number) => Array.from({ length: count }, (_, i) => i);
 const GIT_CODE = `gitGraph\n commit\n${numbers(7)
 	.map((i) => ` branch b${i}\n commit`)
 	.join('\n')}`;
-const TREEMAP_CODE = `treemap-beta\n"a"\n  "b"\n    "x": 5\n  "c"\n    "y": 5\n"d"\n  "e"\n    "z": 5`;
-const MINDMAP_CODE = `mindmap\n root((中心))\n${numbers(5)
+const TREEMAP_CODE = `treemap-beta\n${numbers(6)
+	.map((i) => `"親${i}"\n  "子${i}"\n    "葉${i}": 5`)
+	.join('\n')}`;
+const MINDMAP_CODE = `mindmap\n root((中心))\n${numbers(12)
 	.map((i) => `  枝${i}`)
 	.join('\n')}`;
-const TIMELINE_CODE = `timeline\n${numbers(5)
+const TIMELINE_CODE = `timeline\n${numbers(12)
 	.map((i) => ` section 時期${i}\n  年${i} : 出来事${i}`)
 	.join('\n')}`;
+const { dark: MONO_DARK, light: MONO_LIGHT } = MONO_THEME_VARIABLES;
+const SCREEN_THEMES = {
+	標準: ['default'],
+	フォレスト: ['forest'],
+	ダーク: ['dark', undefined, '#171717'],
+	'モノクロ（明るい画面）': ['base', MONO_LIGHT],
+	'モノクロ（暗い画面）': ['base', MONO_DARK, '#171717'],
+} as const;
 
-for (const [name, code, textClass, themes, count] of [
-	[
-		'Gitグラフのブランチの名前',
-		GIT_CODE,
-		/branch-label/,
-		['default', 'forest', 'dark'],
-		8,
-	],
-	[
-		'マインドマップの中心と枝の名前',
-		MINDMAP_CODE,
-		/mindmap-node-label/,
-		['default', 'forest', 'dark'],
-		6,
-	],
-	['年表の時期の名前と出来事', TIMELINE_CODE, /^$/, ['default', 'forest'], 15],
-	[
-		'ツリーマップの分類の名前と数',
-		TREEMAP_CODE,
-		/treemapSection/,
-		['default', 'forest'],
-		10,
-	],
+for (const [name, code, textClass, count] of [
+	['Gitグラフのブランチの名前', GIT_CODE, /branch-label/, 8],
+	['マインドマップの中心と枝の名前', MINDMAP_CODE, /mindmap-node-label/, 13],
+	['年表の時期の名前と出来事', TIMELINE_CODE, /^$/, 36],
+	['ツリーマップの分類の名前と数', TREEMAP_CODE, /treemapSection/, 24],
 ] as const) {
 	test(`${name}を、箱の色の上で読める色で描く（#1031）`, async () => {
-		for (const theme of themes) {
-			const labels = readLabels(await drawIn(code, theme), textClass);
-			assert.equal(labels.length, count, theme);
+		for (const [screen, [theme, colors, background]] of Object.entries(
+			SCREEN_THEMES,
+		)) {
+			const svg = await drawIn(code, theme, colors);
+			const labels = readLabels(svg, textClass, background);
+			assert.equal(labels.length, count, screen);
+			// 時期と出来事は、文字の色が同じで、箱の明るさが違う。ダークの8番目は、白でも黒でも、どちらかが 4.5 に届かない
+			const limit = (text: string) =>
+				screen === 'ダーク' && text === '出来事7' ? 4 : 4.5;
 			assert.deepEqual(
-				labels.filter(({ ratio }) => ratio < 4.5),
+				labels.filter(({ text, ratio }) => ratio < limit(text)),
 				[],
-				theme,
+				screen,
 			);
 		}
 	});
@@ -490,23 +488,18 @@ const C4_CODE = `C4Component
  Boundary(b, "境界", "種類") {
 ${['Person', 'Person_Ext', ...C4_KINDS].map((kind) => `  ${kind}(${kind}, "${kind}", "説明", "説明")`).join('\n')}
  }`;
-const { dark: MONO_DARK, light: MONO_LIGHT } = MONO_THEME_VARIABLES;
 
 test('C4 の箱の中の文字を、どの配色でも、箱の色の上で読める色で描く（#1031）', async () => {
-	for (const [theme, themeVariables] of [
-		['default', undefined],
-		['forest', undefined],
-		['dark', undefined],
-		['base', MONO_LIGHT],
-		['base', MONO_DARK],
-	] as const) {
+	for (const [screen, [theme, themeVariables]] of Object.entries(
+		SCREEN_THEMES,
+	)) {
 		const svg = await drawIn(C4_CODE, theme, themeVariables);
 		const labels = readLabels(svg, /^c4-(?:name|type|descr)$/);
-		assert.ok(labels.length >= 20 * 2, theme);
+		assert.ok(labels.length >= 20 * 2, screen);
 		assert.deepEqual(
 			labels.filter(({ ratio }) => ratio < 4.5),
 			[],
-			theme,
+			screen,
 		);
 		// 箱の色は、v12 までと同じ。白い文字で読める箱の文字は、白のまま
 		const colors = Object.fromEntries(
