@@ -536,6 +536,17 @@ export async function renderMermaidSvg(
 		// v13 の既定は、角ばった線と、左右に広がるマインドマップ。v12 までの見た目に合わせる
 		curve: 'basis',
 		mindmap: { layout: 'dagre' },
+		// v12 までの C4 の図は、画面の幅で折り返した。v13 は幅を見ないので、入る数を渡す。
+		// 箱1つは、余白を入れて幅316。4つは、もともとの上限
+		c4: {
+			c4ShapeInRow: Math.min(
+				4,
+				Math.max(
+					1,
+					Math.floor((globalThis.screen?.availWidth ?? Infinity) / 316),
+				),
+			),
+		},
 		// 領域の境目の波は、描くたびに変わる id から形が決まる。同じ図はいつも同じ絵にして、
 		// 自動修復の前後を比べられるようにする
 		cynefin: { seed: 1 },
