@@ -339,6 +339,18 @@ test('知らないテーマ名を書いた図は、v12 までと同じく「標�
 	}
 });
 
+test('描いた図に、読み上げに使う名前を付ける（#1001）', async () => {
+	const root = async (code: string) =>
+		(await renderMermaidSvg(code, 'name')).svg.match(/^<svg [^>]*>/)?.[0] ?? '';
+	const plain = await root('flowchart TD\n A --> B');
+	assert.match(plain, / role="img"/);
+	assert.match(plain, / aria-label="Mermaidの図"/);
+	// 図の中で名前を付けた図は、その名前のまま
+	const named = await root('flowchart TD\n accTitle: 受付の流れ\n A --> B');
+	assert.match(named, / aria-labelledby="[^"]+"/);
+	assert.doesNotMatch(named, / aria-label=/);
+});
+
 test('同時に描いても、設定が混ざらない', async () => {
 	const draw = (theme: 'default' | 'dark', code: string) =>
 		renderMermaidSvg(code, 'parallel', theme).then(({ svg }) =>
