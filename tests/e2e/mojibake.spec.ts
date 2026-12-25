@@ -476,6 +476,53 @@ test.describe('文字化け変換: EUC-JP の文章を Shift_JIS として読ん
 			await input.fill('');
 		}
 	});
+
+	test('「�」が1つだけの表示は「�」のとなりだけが欠け、決められない並びでは逆向きの候補だけを出さない', async ({
+		page,
+	}) => {
+		const shownAs = (bytes: number[]) =>
+			page.evaluate((list) => {
+				const data = Uint8Array.from(list);
+				return {
+					source: new TextDecoder('euc-jp').decode(data),
+					display: new TextDecoder('shift_jis').decode(data),
+				};
+			}, bytes);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const panel = page.getByRole('tabpanel', { name: '文字化けを元に戻す' });
+
+		// 「京都の逞しい職人」の EUC-JP のバイト列（文字コード表から書き起こした固定値）。「京」の2バイト目（FE）が
+		// 「�」になる。「逞」（ED F7）は、前後のバイトと組になって IBM拡張漢字として表示され、その文字は
+		// 「2バイト目が FB の文字＋英字」とも読めるが、そう読むと「の」が別の文字になる。
+		const craftsman = await shownAs([
+			0xb5, 0xfe, 0xc5, 0xd4, 0xa4, 0xce, 0xed, 0xf7, 0xa4, 0xb7, 0xa4, 0xa4,
+			0xbf, 0xa6, 0xbf, 0xcd,
+		]);
+		expect(craftsman.source).toBe('京都の逞しい職人');
+		expect(craftsman.display.split('\ufffd')).toHaveLength(2);
+		await input.fill(craftsman.display);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'\ufffd都の逞しい職人',
+		);
+		await expect(
+			panel.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('EUC-JP の文章を Shift_JIS として読み込んだ文字化け');
+		await expect(panel.getByLabel(/^候補\d$/)).toHaveCount(1);
+
+		// 「10月AM」（31 30 B7 EE 41 4D）。「月」の2バイト目と「A」（EE 41）が1文字として表示され、その文字は
+		// 「2バイト目が FA の文字＋]」とも読めるので、決められない。半角カタカナから作った漢字の候補
+		// （Shift_JIS の文章を EUC-JP として読んだもの）だけを出さず、理由を知らせる。
+		const october = await shownAs([0x31, 0x30, 0xb7, 0xee, 0x41, 0x4d]);
+		expect(october.source).toBe('10月AM');
+		await input.fill(october.display);
+		await expect(
+			page.getByText('復元の候補は見つかりませんでした。'),
+		).toBeVisible();
+		await expect(panel.getByLabel(/^候補\d$/)).toHaveCount(0);
+		await expect(
+			page.locator('[data-reason="ambiguous-reading"]'),
+		).toBeVisible();
+	});
 });
 
 // 「文字化けを作る」の結果の並び（保存した文字コード@読み違えた文字コード）と、説明の文言。
