@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { drawWithRepair } from '../../src/lib/tools/mermaid-auto-repair.ts';
+
+/** コードごとに決めた図を返す。決めていないコードは描けない */
+function createCanvas(diagrams: Record<string, string>) {
+	const drawn: string[] = [];
+	const draw = async (code: string) => {
+		drawn.push(code);
+		if (!(code in diagrams)) throw new Error(`描けません: ${code}`);
+		const id = `diagram-${drawn.length}`;
+		return {
+			svg: `<svg id="${id}"><style>#${id} { fill: red }</style>${diagrams[code]}</svg>`,
+		};
+	};
+	return { drawn, draw };
+}
+
+const text = (...labels: string[]) =>
+	labels.map((label) => `<g class="→"><text>${label}</text></g>`).join('\n ');
+
+describe('描いてみて、必要なときだけ直す（#1011）', () => {
+	test('直すところのない図は、1回だけ描く', async () => {
+		const code = 'flowchart TD\n  A[甲] --> B[乙]';
+		const { drawn, draw } = createCanvas({ [code]: text('甲', '乙') });
+		const { repair, drawing } = await drawWithRepair(code, true, draw);
+		assert.deepEqual(drawn, [code]);
+		assert.equal(repair.isModified, false);
+		assert.match(drawing?.svg ?? '', /甲/);
+	});
+
+	test('そのまま描けて、直しても文字の中の記号しか変わらない図は、直さない', async () => {
+		for (const [label, repaired] of [
+			['東京：大阪', '東京: 大阪'],
+			['東京 → 大阪', '東京 --&gt; 大阪'],
+			['りんご，みかん', 'りんご, みかん'],
+			['OK（良い）', 'OK(良い)'],
+			['It’s', "It's"],
+		]) {
+			const code = `stateDiagram-v2\n  a : ${label}`;
+			const fixed = `stateDiagram-v2\n  a : ${repaired.replace('&gt;', '>')}`;
+			const { drawn, draw } = createCanvas({
+				[code]: text('a', label),
+				[fixed]: text('a', repaired),
+			});
+			const { repair, drawing } = await drawWithRepair(code, true, draw);
+			assert.deepEqual(drawn, [code, fixed]);
+			assert.equal(repair.repairedCode, code);
+			assert.deepEqual(repair.changes, []);
+			assert.ok(drawing?.svg.includes(label));
+		}
+	});
+
+	test('そのまま描けても、直すと線や箱に変わる図は直す', async () => {
+		for (const [code, before, fixed, after] of [
+			[
+				'stateDiagram-v2\n  待機 → 処理中',
+				text('待機', '→', '処理中'),
+				'stateDiagram-v2\n  待機 --> 処理中',
+				text('待機', '処理中'),
+			],
+			[
+				'mindmap\n  root\n　　a\n    b',
+				text('root', 'a', 'b'),
+				'mindmap\n  root\n    a\n    b',
+				`${text('root', 'a', 'b')}<path d="M0 0"/>`,
+			],
+		]) {
+			const { draw } = createCanvas({ [code]: before, [fixed]: after });
+			const { repair, drawing } = await drawWithRepair(code, true, draw);
+			assert.equal(repair.repairedCode, fixed);
+			assert.equal(repair.isModified, true);
+			assert.ok(drawing?.svg.includes(after));
+		}
+	});
+
+	test('そのまま描けて、直すと描けなくなる図は、直さない', async () => {
+		const code = 'stateDiagram-v2\n  a : 東京：大阪';
+		const { draw } = createCanvas({ [code]: text('a', '東京：大阪') });
+		const { repair, drawing } = await drawWithRepair(code, true, draw);
+		assert.equal(repair.isModified, false);
+		assert.ok(drawing);
+	});
+
+	test('会話文と囲みは、そのまま描ける図でも取り除いて知らせる', async () => {
+		const code = 'flowchart TD\n  A[甲] --> B[乙]';
+		const { drawn, draw } = createCanvas({ [code]: text('甲', '乙') });
+		const input = `こちらです。\n\`\`\`mermaid\n${code}\n\`\`\``;
+		const { repair } = await drawWithRepair(input, true, draw);
+		assert.deepEqual(drawn, [code]);
+		assert.equal(repair.originalCode, input);
+		assert.equal(repair.isModified, true);
+		assert.deepEqual(
+			repair.changes.map(({ rule }) => rule),
+			['extract-diagram'],
+		);
+	});
+
+	test('記号を直せば描ける図は、ラベルを引用符で囲まない', async () => {
+		const fixed = 'flowchart TD\n  A[東京/大阪] --> B';
+		const { draw } = createCanvas({ [fixed]: text('東京/大阪', 'B') });
+		const { repair } = await drawWithRepair(
+			'flowchart TD\n  A[東京/大阪] → B',
+			true,
+			draw,
+		);
+		assert.equal(repair.repairedCode, fixed);
+		assert.deepEqual(
+			repair.changes.map(({ rule }) => rule),
+			['zenkaku-syntax'],
+		);
+	});
+
+	test('記号を直しても描けない図は、ラベルも引用符で囲む', async () => {
+		const quoted = 'flowchart TD\n  A["東京(本社)"] --> B';
+		const { drawn, draw } = createCanvas({ [quoted]: text('東京(本社)', 'B') });
+		const { repair, drawing } = await drawWithRepair(
+			'flowchart TD\n  A[東京(本社)] → B',
+			true,
+			draw,
+		);
+		assert.equal(drawn.length, 3);
+		assert.equal(repair.repairedCode, quoted);
+		assert.ok(drawing);
+	});
+
+	test('どれも描けないときは、すべて直したコードと、そのエラーを返す', async () => {
+		const { draw } = createCanvas({});
+		const { repair, drawing, error } = await drawWithRepair(
+			'flowchart TD\n  A[東京(本社)] → B',
+			true,
+			draw,
+		);
+		assert.equal(drawing, undefined);
+		assert.equal(repair.repairedCode, 'flowchart TD\n  A["東京(本社)"] --> B');
+		assert.match(String(error), /A\["東京\(本社\)"\] --> B/);
+	});
+
+	test('自動修復がオフなら、入力をそのまま描く', async () => {
+		const input = '```mermaid\nflowchart TD\n  A → B\n```';
+		const { drawn, draw } = createCanvas({});
+		const { repair, drawing } = await drawWithRepair(input, false, draw);
+		assert.deepEqual(drawn, [input]);
+		assert.equal(repair.repairedCode, input);
+		assert.equal(repair.isModified, false);
+		assert.equal(drawing, undefined);
+	});
+});

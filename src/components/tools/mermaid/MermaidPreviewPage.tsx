@@ -20,14 +20,7 @@ import {
 	ZoomIn,
 	ZoomOut,
 } from 'lucide-react';
-import {
-	useCallback,
-	useEffect,
-	useId,
-	useMemo,
-	useRef,
-	useState,
-} from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { BusyButton } from '@/components/common/BusyButton';
 import CopyButton from '@/components/common/CopyButton';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
@@ -59,11 +52,9 @@ import {
 	serializeMermaidSvg,
 } from '@/lib/tools/mermaid';
 import { mermaidMcpTool, mermaidRenderMcpTool } from '@/lib/tools/mermaid.mcp';
+import { drawWithRepair } from '@/lib/tools/mermaid-auto-repair';
 import { suitsDarkBackground } from '@/lib/tools/mermaid-background';
-import {
-	type MermaidRepairResult,
-	repairMermaidCode,
-} from '@/lib/tools/mermaid-repair';
+import type { MermaidRepairResult } from '@/lib/tools/mermaid-repair';
 import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
 import { provideToolsFromFactory } from '@/lib/webmcp';
@@ -190,6 +181,9 @@ export function MermaidPreviewPage() {
 		suitsDark?: boolean;
 	}>({ svg: '' });
 	const [renderError, setRenderError] = useState<string | null>(null);
+	const [repair, setRepair] = useState<MermaidRepairResult | null>(null);
+	// 入力を変えてから描き終わるまでの repair は、前の入力のもの
+	const currentRepair = repair?.originalCode === input ? repair : null;
 	// PNGにできなかった図。今の図と同じ間だけエラーを出し、図が変われば消える
 	const [pngFailedSvg, setPngFailedSvg] = useState<string | null>(null);
 	const [zoom, setZoom] = useState<number>(1);
@@ -232,21 +226,6 @@ export function MermaidPreviewPage() {
 		}
 	}, [trackSharedUrlOpen]);
 
-	// 自動修復の適用
-	const repairResult: MermaidRepairResult = useMemo(() => {
-		if (!settings.autoRepair) {
-			return {
-				originalCode: input,
-				repairedCode: input,
-				isModified: false,
-				changes: [],
-			};
-		}
-		return repairMermaidCode(input);
-	}, [input, settings.autoRepair]);
-
-	const effectiveCode = repairResult.repairedCode;
-
 	// モノクロテーマはサイトのライト/ダークモードに追従させるため 'base' テーマへ切り替える
 	const mermaidTheme = settings.theme === 'mono' ? 'base' : settings.theme;
 	const mermaidThemeVariables =
@@ -258,9 +237,10 @@ export function MermaidPreviewPage() {
 
 	// レンダリング実行
 	useEffect(() => {
-		if (!effectiveCode.trim()) {
+		if (!input.trim()) {
 			setDrawing({ svg: '' });
 			setRenderError(null);
+			setRepair(null);
 			setIsRendering(false);
 			return;
 		}
@@ -270,33 +250,41 @@ export function MermaidPreviewPage() {
 		setIsRendering(true);
 
 		const timer = setTimeout(async () => {
-			try {
-				const { svg, ownBackground } = await renderMermaidSvg(
-					effectiveCode,
-					containerId,
-					mermaidTheme,
-					mermaidThemeVariables,
+			const result = await drawWithRepair(
+				input,
+				settings.autoRepair,
+				(code) => {
+					// 次の入力を待たせないよう、残りの候補は描かない
+					if (cancelled) throw new Error('入力が変わりました。');
+					return renderMermaidSvg(
+						code,
+						containerId,
+						mermaidTheme,
+						mermaidThemeVariables,
+					);
+				},
+			);
+			if (cancelled) return;
+			setIsRendering(false);
+			setRepair(result.repair);
+			if (!result.drawing) {
+				setRenderError(
+					result.error instanceof Error
+						? result.error.message
+						: '構文エラーが発生しました。',
 				);
-				if (cancelled) return;
-				setDrawing({
-					svg,
-					suitsDark:
-						ownBackground === undefined
-							? undefined
-							: suitsDarkBackground(svg, ownBackground),
-				});
-				setRenderError(null);
-				if (shouldTrackRun) trackRunDebounced();
-			} catch (err: unknown) {
-				if (cancelled) return;
-				const message =
-					err instanceof Error ? err.message : '構文エラーが発生しました。';
-				setRenderError(message);
-			} finally {
-				if (!cancelled) {
-					setIsRendering(false);
-				}
+				return;
 			}
+			const { svg, ownBackground } = result.drawing;
+			setDrawing({
+				svg,
+				suitsDark:
+					ownBackground === undefined
+						? undefined
+						: suitsDarkBackground(svg, ownBackground),
+			});
+			setRenderError(null);
+			if (shouldTrackRun) trackRunDebounced();
 		}, DEBOUNCE_MS);
 
 		return () => {
@@ -304,7 +292,8 @@ export function MermaidPreviewPage() {
 			clearTimeout(timer);
 		};
 	}, [
-		effectiveCode,
+		input,
+		settings.autoRepair,
 		containerId,
 		mermaidTheme,
 		mermaidThemeVariables,
@@ -356,9 +345,9 @@ export function MermaidPreviewPage() {
 
 	// 修復結果を入力に明示反映
 	const handleApplyRepairToInput = () => {
-		if (repairResult.isModified) {
-			setInput(repairResult.repairedCode);
-		}
+		if (!currentRepair) return;
+		setInput(currentRepair.repairedCode);
+		setRepair(null);
 	};
 
 	// 倍率・位置のリセット
@@ -716,14 +705,14 @@ export function MermaidPreviewPage() {
 			)}
 
 			{/* 自動修復の通知バナー */}
-			{settings.autoRepair && repairResult.isModified && (
+			{settings.autoRepair && repair?.isModified && (
 				<div className="rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
 					<div className="flex flex-wrap items-center justify-between gap-y-2 sm:flex-nowrap">
 						<div className="flex items-center gap-2">
 							<Sparkles className="size-4 text-amber-600 shrink-0" />
 							<span className="font-semibold">
 								AI構文・日本語全角記号エラーを自動修復しました（
-								{repairResult.changes.length}件）
+								{repair.changes.length}件）
 							</span>
 						</div>
 						<div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
@@ -757,7 +746,7 @@ export function MermaidPreviewPage() {
 					{/* 修復内訳リスト */}
 					{showChangesDetail && (
 						<ul className="mt-2.5 flex flex-col gap-1.5 border-t border-amber-200/80 pt-2 text-[11px] dark:border-amber-800">
-							{repairResult.changes.map((c) => (
+							{repair.changes.map((c) => (
 								<li
 									key={`${c.lineNumber}-${c.rule}-${c.description}`}
 									className="flex items-start gap-1.5"
@@ -812,7 +801,10 @@ export function MermaidPreviewPage() {
 							Mermaid コード
 						</div>
 						<div className="flex items-center gap-1">
-							<CopyButton text={effectiveCode} label="コピー" />
+							<CopyButton
+								text={currentRepair?.repairedCode ?? input}
+								label="コピー"
+							/>
 							<Button
 								variant="ghost"
 								size="sm"
