@@ -481,6 +481,29 @@ test('C4 の図は、画面の幅に入る数だけ箱を横に並べる（#1001
 	);
 });
 
+test('ブロック図の円柱の文字が、ふたの線に重ならない（#1001）', async () => {
+	const { svg } = await renderMermaidSvg(
+		// 円柱は、列のいちばん長い名前の幅まで広がり、ふたも深くなる
+		'block-beta\n columns 1\n a["認証サービス"]\n db[("会員DB")]',
+		'block',
+	);
+	// ふたの手前の線は、左右の端の高さから、楕円の縦の半径だけ下がる
+	const lid = svg.match(/ d="M\S+?,(\S+?)A\S+?,(\S+) 0 0,0 /);
+	const baseline = svg.match(/ y="(\S+)" text-anchor="middle">会員/);
+	assert.ok(lid && baseline);
+	const fontSize = 16;
+	assert.ok(Number(baseline[1]) - fontSize >= Number(lid[1]) + Number(lid[2]));
+});
+
+test('「フォレスト」のパケット図の箱は、緑で塗る（#1001）', async () => {
+	const { svg } = await renderMermaidSvg(
+		'packet-beta\n 0-15: "送信元"',
+		'packet',
+		'forest',
+	);
+	assert.match(svg, /class="packetBlock"[^>]* fill="#cde498"/);
+});
+
 test('同じ図は、何度描いても同じ絵になる（#1001）', async () => {
 	for (const code of [
 		'flowchart TD\n A(受付) --> B([確認])',
