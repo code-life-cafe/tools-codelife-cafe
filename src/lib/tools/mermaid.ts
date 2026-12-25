@@ -531,6 +531,9 @@ export async function renderMermaidSvg(
 		// v13 の既定は、角ばった線と、左右に広がるマインドマップ。v12 までの見た目に合わせる
 		curve: 'basis',
 		mindmap: { layout: 'dagre' },
+		// 領域の境目の波は、描くたびに変わる id から形が決まる。同じ図はいつも同じ絵にして、
+		// 自動修復の前後を比べられるようにする
+		cynefin: { seed: 1 },
 		fontFamily:
 			'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',
 		// 保存した図をブラウザ以外で開いても色が出るよう、CSS の変数ではなく実際の色で書き出す
