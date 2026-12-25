@@ -8,6 +8,7 @@ import ImageUploader from '@/components/qr-reader/ImageUploader';
 import ModeTabs, { type ScanMode } from '@/components/qr-reader/ModeTabs';
 import ResultsList from '@/components/qr-reader/ResultsList';
 import ScanToast from '@/components/qr-reader/ScanToast';
+import { useSwitchToImageMode } from '@/components/qr-reader/useSwitchToImageMode';
 import { Button } from '@/components/ui/button';
 import {
 	Dialog,
@@ -53,6 +54,7 @@ export default function QrReader() {
 	const [mode, setMode] = useState<ScanMode>('camera');
 	const modeTabsId = useId();
 	const panelRef = useRef<HTMLDivElement>(null);
+	const { dropzoneRef, switchToImageMode } = useSwitchToImageMode(setMode);
 	const [pastedFiles, setPastedFiles] = useState<File[] | null>(null);
 	const [results, setResults] = useState<ScanResult[]>([]);
 	const [autosave, setAutosave] = useState(false);
@@ -104,14 +106,14 @@ export default function QrReader() {
 			}
 			if (document.querySelector(OPEN_MODAL_SELECTOR)) return;
 			event.preventDefault();
-			setMode('image');
+			switchToImageMode();
 			setPastedFiles(images);
 			// 結果は下に出る。低い画面では何も起きていないように見えるので、見える位置まで動かす
 			panelRef.current?.scrollIntoView({ block: 'start' });
 		};
 		document.addEventListener('paste', onPaste);
 		return () => document.removeEventListener('paste', onPaste);
-	}, []);
+	}, [switchToImageMode]);
 
 	const clearPastedFiles = useCallback(() => setPastedFiles(null), []);
 
@@ -235,19 +237,21 @@ export default function QrReader() {
 				ref={panelRef}
 				className="relative scroll-mt-20"
 			>
-				{mode === 'camera' ? (
+				{mode === 'camera' && (
 					<CameraScanner
-						key="camera"
 						onDetected={handleCameraDetected}
-						onSwitchToImageMode={() => setMode('image')}
+						onSwitchToImageMode={switchToImageMode}
 					/>
-				) : (
+				)}
+				{/* カメラのタブへ移っても読み取りの続きと進み具合を失わないよう、隠すだけにする */}
+				<div hidden={mode !== 'image'}>
 					<ImageUploader
 						onDecoded={handleImageDecoded}
 						pastedFiles={pastedFiles}
 						onPastedFilesTaken={clearPastedFiles}
+						dropzoneRef={dropzoneRef}
 					/>
-				)}
+				</div>
 				<ScanToast message={toastMessage} reducedMotion={reducedMotion} />
 			</div>
 

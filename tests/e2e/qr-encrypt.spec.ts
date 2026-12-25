@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures/base';
 
 // deflate-raw圧縮が効きにくいランダム文字列を生成し、
@@ -225,5 +226,180 @@ test.describe('QR Encrypt Tool', () => {
 
 		await page.keyboard.press('Escape');
 		await expect(dialog).not.toBeVisible();
+	});
+
+	test('復号タブの「画像から読み取りに切り替える」を押すと、画像を選ぶ欄へフォーカスを移す（#1008）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.addInitScript(() => {
+			navigator.mediaDevices.getUserMedia = () =>
+				Promise.reject(
+					new DOMException('Permission denied', 'NotAllowedError'),
+				);
+		});
+		await createToolPage('qr-encrypt').goto();
+		await page.getByRole('tab', { name: '復号' }).click();
+		await page
+			.getByRole('button', { name: '画像から読み取りに切り替える' })
+			.focus();
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByRole('button', { name: /画像をドラッグ＆ドロップ/ }),
+		).toBeFocused();
+	});
+});
+
+// 復号タブは結果を1つしか持たない。あとから読み終えた画像で、使っている結果を入れ替えない（#1008）
+test.describe('暗号化QRの復号: 読み取り中の画像の扱い（#1008）', () => {
+	const SECRET = '秘密のメッセージ';
+	const PASSPHRASE = 'correct horse battery staple';
+
+	type HeldWindow = {
+		releaseHeldImages: () => Promise<void>;
+		cameraImageUrl?: string;
+	};
+
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await page.addInitScript(() => {
+			// 名前が held で始まる画像は、releaseHeldImages を呼ぶまで Worker へ渡さない
+			const w = window as unknown as HeldWindow;
+			const held: (() => Promise<void>)[] = [];
+			const post = Worker.prototype.postMessage;
+			Worker.prototype.postMessage = function (
+				this: Worker,
+				...args: unknown[]
+			) {
+				const message = args[0] as { id?: string; fileName?: string };
+				if (!message?.fileName?.startsWith('held')) {
+					Reflect.apply(post, this, args);
+					return;
+				}
+				held.push(
+					() =>
+						new Promise((resolve) => {
+							this.addEventListener('message', (event) => {
+								// 画面への反映を待ってから、読み終えたことにする
+								if (event.data.id === message.id) setTimeout(resolve, 100);
+							});
+							Reflect.apply(post, this, args);
+						}),
+				);
+			};
+			w.releaseHeldImages = async () => {
+				await Promise.all(held.splice(0).map((release) => release()));
+			};
+
+			navigator.mediaDevices.getUserMedia = async () => {
+				if (!w.cameraImageUrl) {
+					throw new DOMException('Permission denied', 'NotAllowedError');
+				}
+				const image = new Image();
+				image.src = w.cameraImageUrl;
+				await image.decode();
+				const canvas = document.createElement('canvas');
+				canvas.width = image.width + 80;
+				canvas.height = image.height + 80;
+				const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+				setInterval(() => {
+					ctx.fillStyle = '#fff';
+					ctx.fillRect(0, 0, canvas.width, canvas.height);
+					ctx.drawImage(image, 40, 40);
+				}, 50);
+				return canvas.captureStream(10);
+			};
+		});
+		await createToolPage('qr-encrypt').goto();
+	});
+
+	type Page = import('@playwright/test').Page;
+
+	const createSecretQr = async (page: Page) => {
+		await page
+			.getByPlaceholder(
+				'QRコードにして共有したい秘密のメッセージを入力してください',
+			)
+			.fill(SECRET);
+		await page.getByPlaceholder('共有するパスフレーズ').fill(PASSPHRASE);
+		await page.getByRole('button', { name: '暗号化してQR生成' }).click();
+		const image = page.getByRole('img', { name: '暗号化QRコード' });
+		await expect(image).toBeVisible({ timeout: 15_000 });
+		const url = (await image.getAttribute('src')) as string;
+		await page.getByRole('tab', { name: 'QRを読み取って復号' }).click();
+		return {
+			url,
+			file: {
+				name: 'secret.png',
+				mimeType: 'image/png',
+				buffer: Buffer.from(url.split(',')[1], 'base64'),
+			},
+		};
+	};
+
+	const otherQr = (name: string) => ({
+		name,
+		mimeType: 'image/png',
+		buffer: readFileSync('tests/e2e/fixtures/qr-reader/single-qr.png'),
+	});
+
+	const addImages = (
+		page: Page,
+		files: { name: string; mimeType: string; buffer: Buffer }[],
+	) => page.getByLabel('QRコード画像を選択').setInputFiles(files);
+
+	const decryptAndReleaseHeld = async (page: Page) => {
+		await expect(page.getByText('QRコードを読み取りました')).toBeVisible({
+			timeout: 15_000,
+		});
+		await page.getByPlaceholder('共有するパスフレーズ').fill(PASSPHRASE);
+		await page.getByRole('button', { name: '復号する' }).click();
+		await expect(page.getByText(SECRET)).toBeVisible({ timeout: 15_000 });
+		await page.evaluate(() =>
+			(window as unknown as HeldWindow).releaseHeldImages(),
+		);
+		await expect(page.getByText(SECRET)).toBeVisible();
+	};
+
+	test('読み取り中に別の画像を入れると、新しい画像だけを読み取る', async ({
+		page,
+	}) => {
+		const secret = await createSecretQr(page);
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await addImages(page, [otherQr('held-other.png')]);
+		await expect(
+			page.getByText(/^処理中: held-other\.png（0\/1）/),
+		).toBeVisible();
+		// カメラのタブと往復しても、読み取り中であることが分かる
+		await page.getByRole('tab', { name: 'カメラで読み取り' }).click();
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await expect(
+			page.getByText(/^処理中: held-other\.png（0\/1）/),
+		).toBeVisible();
+
+		await addImages(page, [secret.file]);
+		await decryptAndReleaseHeld(page);
+	});
+
+	test('複数の画像を選ぶと、最初に見つかったQRコードを使う', async ({
+		page,
+	}) => {
+		const secret = await createSecretQr(page);
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await addImages(page, [secret.file, otherQr('held-other.png')]);
+		await decryptAndReleaseHeld(page);
+	});
+
+	test('画像の読み取り中にカメラで読み取ると、カメラの結果を使い続ける', async ({
+		page,
+	}) => {
+		const secret = await createSecretQr(page);
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await addImages(page, [otherQr('held-other.png')]);
+		await expect(page.getByText(/^処理中:/)).toBeVisible();
+		await page.evaluate((url) => {
+			(window as unknown as HeldWindow).cameraImageUrl = url;
+		}, secret.url);
+		await page.getByRole('tab', { name: 'カメラで読み取り' }).click();
+		await decryptAndReleaseHeld(page);
 	});
 });
