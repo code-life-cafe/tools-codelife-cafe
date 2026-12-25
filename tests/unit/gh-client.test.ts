@@ -14,7 +14,7 @@ import {
 	getAll,
 	toReviewThreads,
 } from '../../scripts/lib/gh-client.mjs';
-import { evaluate } from '../../scripts/lib/pr-gate.mjs';
+import { evaluate, PROTECTED_PATHS } from '../../scripts/lib/pr-gate.mjs';
 import { changedGateFiles, GATE_FILES } from '../../scripts/pr-gate-cloud.mjs';
 import { collect } from '../../scripts/pr-gate-status.mjs';
 
@@ -264,4 +264,8 @@ test('全体の期限: 残り時間で1回の上限を縮め、過ぎたら呼�
 	await assert.rejects(client.get('/c'), /全体期限\(100ms\)超過/);
 	await assert.rejects(client.text('/c'), /全体期限/);
 	assert.deepEqual(limits, [30, 10, 10]);
+});
+
+test('照合に使うファイルは、すべて保護対象パスに入っている', () => {
+	for (const f of GATE_FILES) assert.ok(PROTECTED_PATHS.includes(f), f);
 });
