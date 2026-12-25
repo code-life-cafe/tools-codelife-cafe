@@ -666,6 +666,56 @@ for (const [theme, colorScheme, init, background] of [
 	});
 }
 
+test('Mermaid: 図の中に暗いテーマの名前だけを書いた図の線が、描かれる背景の上で見える。背景は、線を明るくしても変わらない（#1036）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	const names = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'];
+	const init = "%%{init: {'theme': 'dark'}}%%\n";
+	for (const [label, code, count, background] of [
+		[
+			'BRANCH',
+			`gitGraph\n commit\n${['BRANCH', ...names].map((name) => ` branch ${name}\n commit`).join('\n')}`,
+			7 + 9,
+			NEAR_BLACK,
+		],
+		[
+			'ROOT',
+			`mindmap\n root((ROOT))\n${names.map((name) => `  ${name}`).join('\n')}`,
+			7,
+			NEAR_BLACK,
+		],
+		// 深い枝の細い線は、もとの色では、明るい背景のほうがよく見える
+		[
+			'DEEP',
+			`mindmap\n root((DEEP))\n${names.map((name, i) => `${' '.repeat(i + 2)}${name}`).join('\n')}`,
+			7,
+			WHITE,
+		],
+	] as const) {
+		await test.step(label, async () => {
+			const svg = await drawMermaid(page, init + code, label);
+			expect(await previewColor(page)).toEqual(background);
+			const lines = await svg
+				.locator('path.arrow, path.edge, circle.commit')
+				.evaluateAll((elements) =>
+					elements.map(
+						(el) =>
+							getComputedStyle(el).stroke.match(/\d+/g)?.map(Number) ?? [],
+					),
+				);
+			expect(lines.length).toBeGreaterThanOrEqual(count);
+			const ratios = lines.map((color) =>
+				contrast(color, background.slice(0, 3)),
+			);
+			expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+			// 明るい背景に描かれる図の線は、もとの濃い色のまま
+			if (background === WHITE) expect(Math.min(...ratios)).toBeGreaterThan(15);
+		});
+	}
+});
+
 test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンク・矢印は残る（#979）', async ({
 	page,
 	context,

@@ -730,18 +730,19 @@ test('文字の大きさや書体だけを指定した図も、読める色で�
 	}
 });
 
+// 枝の線と、Gitグラフの点。どちらも、名前の箱と同じ色で描かれる
+const LINES =
+	/<path [^>]*class="(?:arrow|edge) [^>]*>|<circle class="commit commit\d+"[^>]*>/g;
+const strokes = (svg: string) =>
+	(svg.match(LINES) ?? []).map((tag) => attribute(tag, 'stroke') ?? '');
+const ratio = (color: string) =>
+	contrast(readRgb(color), readRgb(MONO_DARK.background));
+const own = (config: object, code: string) =>
+	`%%{init: ${JSON.stringify(config)}}%%\n${code}`;
+
 test('暗い配色では、Gitグラフとマインドマップの見えない線だけを、見える色で描く（#1036）', async () => {
-	// 枝の線と、Gitグラフの点。どちらも、名前の箱と同じ色で描かれる
-	const LINES =
-		/<path [^>]*class="(?:arrow|edge) [^>]*>|<circle class="commit commit\d+"[^>]*>/g;
-	const strokes = (svg: string) =>
-		(svg.match(LINES) ?? []).map((tag) => attribute(tag, 'stroke') ?? '');
 	const rest = (svg: string) =>
 		svg.replace(LINES, '').replace(/mermaid-render-color-\d+/g, '');
-	const ratio = (color: string) =>
-		contrast(readRgb(color), readRgb(MONO_DARK.background));
-	const own = (config: object, code: string) =>
-		`%%{init: ${JSON.stringify(config)}}%%\n${code}`;
 	const git = `${GIT_CODE}
  commit type: HIGHLIGHT
  commit type: REVERSE tag: "v1"
@@ -754,8 +755,23 @@ test('暗い配色では、Gitグラフとマインドマップの見えない�
 		[MINDMAP_CODE, 12],
 	] as const) {
 		for (const [config, theme, colors] of [
-			[{ theme: 'dark' }, 'dark'],
-			// cScaleLabel8 は、画面の配色のときだけ足している文字の色
+			// 文字の色は、画面の配色のときだけ替えている番号のもの
+			[
+				{
+					theme: 'dark',
+					themeVariables: {
+						gitBranchLabel0: 'black',
+						gitBranchLabel2: 'black',
+						gitBranchLabel3: 'white',
+						gitBranchLabel4: 'white',
+						gitBranchLabel6: 'black',
+						gitBranchLabel7: 'black',
+						cScaleLabel7: 'white',
+						cScaleLabel11: 'white',
+					},
+				},
+				'dark',
+			],
 			[
 				{
 					theme: 'base',
@@ -765,7 +781,7 @@ test('暗い配色では、Gitグラフとマインドマップの見えない�
 				MONO_DARK,
 			],
 		] as const) {
-			// 図の中でテーマや色を指定した図は、Mermaid が選んだ色のまま
+			// 図の中で色を指定した図は、Mermaid が選んだ線の色のまま
 			const original = await drawIn(own(config, code), theme, colors);
 			const before = strokes(original);
 			assert.equal(before.length, count);
@@ -796,6 +812,41 @@ test('暗い配色では、Gitグラフとマインドマップの見えない�
 		await drawIn(own({ themeVariables: { git1: '#1a1a1a' } }, git), 'dark'),
 	);
 	assert.ok(painted.includes('#1a1a1a') && painted.includes('#65007b'));
+});
+
+test('図の中に暗いテーマの名前だけを書いた図も、Gitグラフとマインドマップの線を見える色で描く（#1036）', async () => {
+	for (const [code, section, count] of [
+		[GIT_CODE, 'gitGraph', 15],
+		[MINDMAP_CODE, 'mindmap', 12],
+	] as const) {
+		const screen = strokes(await drawIn(code, 'dark'));
+		for (const theme of [
+			'dark',
+			'classic-dark',
+			'neo-dark',
+			'redux-dark',
+			'redux-dark-color',
+		]) {
+			for (const config of [
+				{ theme },
+				{ [section]: { theme } },
+				{ theme, themeVariables: { fontSize: '18px' } },
+			]) {
+				const lines = strokes(await drawIn(own(config, code), 'default'));
+				const name = JSON.stringify(config);
+				assert.equal(lines.length, count, name);
+				assert.deepEqual(
+					lines.filter((color) => ratio(color) < 3),
+					[],
+					name,
+				);
+				// 画面で「ダーク」を選んだときと同じ色
+				if (/^(?:classic-)?dark$/.test(theme)) {
+					assert.deepEqual(lines, screen, name);
+				}
+			}
+		}
+	}
 });
 
 test('ガントチャートの右端の節目の名前が、ひし形に重ならない（#1031）', async () => {
