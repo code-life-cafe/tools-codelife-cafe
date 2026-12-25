@@ -14,6 +14,11 @@ interface ImageUploaderProps {
 	/** ページへ貼り付けられた、まだ読み取っていない画像 */
 	pastedFiles?: File[] | null;
 	onPastedFilesTaken?: () => void;
+	/**
+	 * 結果を1つしか使わない画面で指定する。1つ見つかったら終え、
+	 * 読み取り中に新しい画像を入れたら、前の画像の残りは読まない
+	 */
+	singleResult?: boolean;
 	/** 画像を選ぶ欄。画像の読み取りへ切り替えたときにフォーカスを移すために使う */
 	dropzoneRef?: React.Ref<HTMLButtonElement>;
 }
@@ -28,6 +33,7 @@ export default function ImageUploader({
 	onDecoded,
 	pastedFiles,
 	onPastedFilesTaken,
+	singleResult = false,
 	dropzoneRef,
 }: ImageUploaderProps) {
 	const [isDragOver, setIsDragOver] = useState(false);
@@ -61,6 +67,14 @@ export default function ImageUploader({
 		return null;
 	}, []);
 
+	const stopReading = useCallback(() => {
+		queueRef.current = null;
+		setBatch(null);
+	}, []);
+
+	// 画面から消えたあとに結果を渡すと、そのとき使われている別の結果を上書きしてしまう
+	useEffect(() => stopReading, [stopReading]);
+
 	const processFiles = useCallback(
 		async (files: File[]) => {
 			// 前の画像についての案内は、新しい画像を入れた時点で古くなる
@@ -69,16 +83,16 @@ export default function ImageUploader({
 			setError(validationError);
 			if (validationError) return;
 
-			setBatch((prev) => ({
-				total: (prev?.total ?? 0) + files.length,
-				done: prev?.done ?? 0,
-				currentFileName: prev?.currentFileName ?? null,
-			}));
-			if (queueRef.current) {
-				queueRef.current.push(files);
+			const runningQueue = singleResult ? null : queueRef.current;
+			if (runningQueue) {
+				runningQueue.push(files);
+				setBatch((prev) =>
+					prev ? { ...prev, total: prev.total + files.length } : prev,
+				);
 				return;
 			}
 
+			setBatch({ total: files.length, done: 0, currentFileName: null });
 			const queue = [files];
 			queueRef.current = queue;
 			let hasEmptyBatch = false;
@@ -99,12 +113,16 @@ export default function ImageUploader({
 					} catch {
 						// 破損ファイル等はスキップして続行
 					}
-					// 待っている間にキャンセルされた場合は、結果を破棄して終える
+					// 待っている間に止められた場合は、結果を破棄して終える
 					if (queueRef.current !== queue) return;
 
 					if (values.length > 0) {
 						detectedAny = true;
 						onDecodedRef.current(file.name, values);
+						if (singleResult) {
+							stopReading();
+							return;
+						}
 					}
 					setBatch((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
 				}
@@ -112,11 +130,10 @@ export default function ImageUploader({
 				if (!detectedAny) hasEmptyBatch = true;
 			}
 
-			queueRef.current = null;
-			setBatch(null);
+			stopReading();
 			setZeroDetectHint(hasEmptyBatch);
 		},
-		[validateBatch],
+		[validateBatch, singleResult, stopReading],
 	);
 
 	// 受け取ったらすぐ親の値を消す。残すと、タブを往復したときに同じ画像を読み直す
@@ -146,11 +163,6 @@ export default function ImageUploader({
 		[processFiles],
 	);
 
-	const handleCancel = useCallback(() => {
-		queueRef.current = null;
-		setBatch(null);
-	}, []);
-
 	return (
 		<div className="space-y-3">
 			<button
@@ -166,6 +178,10 @@ export default function ImageUploader({
 				}}
 				onDrop={handleDrop}
 				onClick={() => fileInputRef.current?.click()}
+				onKeyDown={(e) => {
+					// 切り替えボタンで Enter を押し続けても、移った先のファイル選択まで開かない
+					if (e.repeat && e.key === 'Enter') e.preventDefault();
+				}}
 				className={`flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors cursor-pointer ${
 					isDragOver
 						? 'border-primary bg-primary/5'
@@ -213,7 +229,7 @@ export default function ImageUploader({
 							/>
 						</div>
 					</div>
-					<Button variant="ghost" size="sm" onClick={handleCancel}>
+					<Button variant="ghost" size="sm" onClick={stopReading}>
 						キャンセル
 					</Button>
 				</div>

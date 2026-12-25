@@ -24,13 +24,13 @@ export default function ModeTabs({
 		>
 			{/* 幅380px未満では、アイコンを出すと2つのタブがカードからはみ出す */}
 			<TabsList>
-				<TabsTrigger value="camera" className="gap-1.5 max-[359px]:px-1">
-					<Camera className="h-4 w-4 max-[379px]:hidden" aria-hidden="true" />
+				<TabsTrigger value="camera" className="gap-1.5 max-[360px]:px-1">
+					<Camera className="h-4 w-4 max-[380px]:hidden" aria-hidden="true" />
 					カメラで読み取り
 				</TabsTrigger>
-				<TabsTrigger value="image" className="gap-1.5 max-[359px]:px-1">
+				<TabsTrigger value="image" className="gap-1.5 max-[360px]:px-1">
 					<ImageIcon
-						className="h-4 w-4 max-[379px]:hidden"
+						className="h-4 w-4 max-[380px]:hidden"
 						aria-hidden="true"
 					/>
 					画像から読み取り
