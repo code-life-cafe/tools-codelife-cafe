@@ -1426,6 +1426,39 @@ describe('garbleText: ふつうの空白と見分けがつかない空白も、�
 			assert.equal(item.hiddenCount, 0, item.id);
 		}
 	});
+
+	test('行・段落の区切り（U+2028・U+2029）と、注釈の区切り（U+FFF9〜U+FFFB）を数える', () => {
+		// 「窶ｨ」「窶ｩ」の Shift_JIS（E2 80 A8・E2 80 A9）は、UTF-8 では U+2028・U+2029 だけになる。
+		for (const [bytes, shown] of [
+			[[0xe2, 0x80, 0xa8], '\u2028'],
+			[[0xe2, 0x80, 0xa9], '\u2029'],
+		] as const) {
+			const item = garbled(fromShiftJis(bytes), 'shift_jis@utf-8');
+			assert.equal(item.text, shown);
+			assert.equal(item.hiddenCount, 1, JSON.stringify(shown));
+			assert.ok(garbleNotes(item).includes(hiddenNote(1)));
+		}
+		// EF BF B9〜BB は、UTF-8 では U+FFF9〜U+FFFB。Shift_JIS の「ゑｿｹ」（82 EF BF B9）や、
+		// EUC-JP の「鐃后」（EF BF B9 A1）のような並びに現れる。前後のバイトは読めずに「�」になる。
+		for (const [last, annotation] of [
+			[0xb9, '\ufff9'],
+			[0xba, '\ufffa'],
+			[0xbb, '\ufffb'],
+		] as const) {
+			const fromSjis = garbled(
+				fromShiftJis([0x82, 0xef, 0xbf, last]),
+				'shift_jis@utf-8',
+			);
+			assert.equal(fromSjis.text, `\ufffd${annotation}`);
+			assert.equal(fromSjis.hiddenCount, 1, JSON.stringify(annotation));
+			const eucSource = readAs('euc-jp', [0xef, 0xbf, last, 0xa1]);
+			assert.ok(!eucSource.includes('\ufffd'), JSON.stringify(eucSource));
+			const fromEuc = garbled(eucSource, 'euc-jp@utf-8');
+			assert.equal(fromEuc.text, `${annotation}\ufffd`);
+			assert.equal(fromEuc.hiddenCount, 1, JSON.stringify(annotation));
+			assert.ok(garbleNotes(fromEuc).includes(hiddenNote(1)));
+		}
+	});
 });
 
 describe('analyzeMojibake: 「�」がさらに別の文字コードで読まれた跡（#965）', () => {
@@ -1783,6 +1816,27 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 		assert.ok(result.candidates[0].lostCount >= 1);
 		for (const reason of ['replacement-garbled', 'has-replacement'] as const) {
 			assert.ok(result.reasons.includes(reason), result.reasons.join(','));
+		}
+	});
+
+	test('「�ｽ」のあいだに、ほかの形の跡だけがはさまる入力も、続いているものとして跡と知らせる（#1006）', () => {
+		// 「2回以上続く」は、「鐃緒申」「ï¿½」「ｿｽｿｽ」などの跡を取り除いたあとの並びで数える。
+		// あいだにあるのは跡だけなので、どちらにしても元に戻せない。
+		for (const input of [
+			'\ufffdｽ鐃緒申\ufffdｽ',
+			'・ｽ鐃緒申・ｽ',
+			'\ufffdｽï¿½\ufffdｽ',
+			'\ufffdｽｿｽｿｽ\ufffdｽ',
+			'\ufffdｽ鐃緒申鐃緒申\ufffdｽ',
+			'A\ufffdｽ鐃緒申\ufffdｽB',
+		]) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(result.candidates, [], JSON.stringify(input));
+			assert.deepEqual(
+				result.reasons,
+				['replacement-garbled'],
+				JSON.stringify(input),
+			);
 		}
 	});
 

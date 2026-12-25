@@ -450,6 +450,9 @@ const GARBLED_REPLACEMENT_PATTERN =
  * 1回だけなら、Shift_JIS の「漆」（8E BD）の前の文字が読めなかった表示（EUC-JP として開いたもの）でもある。
  * そのため GARBLED_REPLACEMENT_PATTERN には入れず、2回以上続き、しかも入力のほかの部分に
  * 読み直せる文字がないときだけ、跡として扱う（analyzeMojibake の traceOnly）。
+ * 「続く」は、GARBLED_REPLACEMENT_PATTERN の跡を取り除いたあとの並びで数える。「�ｽ鐃緒申�ｽ」は、
+ * あいだの「鐃緒申」を除くと「�ｽ�ｽ」になるので、続いているものとして扱う
+ * （あいだにあるのは跡だけなので、どちらにしても元に戻せない）。
  */
 const SJIS_READ_REPLACEMENT_PATTERN = /(?:[\ufffd・]ｽ){2,}/g;
 
