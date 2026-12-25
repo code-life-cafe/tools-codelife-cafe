@@ -655,6 +655,23 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		]);
 	});
 
+	test('半角のかっこで囲んだ箱の中の、全角のかっこは、文字のまま残す', async () => {
+		await assertSamePicture([
+			[
+				'flowchart LR\n  A[甲] → B(（仮）)\n  B --＞ C[［重要］]',
+				'flowchart LR\n  A[甲] --> B("（仮）")\n  B --> C["［重要］"]',
+			],
+			[
+				'flowchart LR\n  A[（仮)] --＞ B((（仮）)) --> C[乙]',
+				'flowchart LR\n  A["（仮)"] --> B(("（仮）")) --> C[乙]',
+			],
+		]);
+		for (const box of ['B(（仮）)', 'B[［重要］]']) {
+			const code = `flowchart LR\n  A[甲] --> ${box}`;
+			assert.equal(repairMermaidCode(code).repairedCode, code);
+		}
+	});
+
 	test('読み上げ用の題名と説明は、コロンが全角でも、箱にしない', async () => {
 		for (const name of ['accTitle', 'accDescr']) {
 			for (const text of [
