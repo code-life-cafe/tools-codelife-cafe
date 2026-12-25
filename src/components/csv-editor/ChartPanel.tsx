@@ -171,7 +171,7 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 							<div>
 								<Label className="text-xs mb-1 block">X軸 (数値列)</Label>
 								<Select value={xCol} onValueChange={setXCol}>
-									<SelectTrigger className="h-8">
+									<SelectTrigger className="h-8 max-w-full">
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
@@ -187,7 +187,7 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 							<div>
 								<Label className="text-xs mb-1 block">Y軸 (数値列)</Label>
 								<Select value={yCol} onValueChange={setYCol}>
-									<SelectTrigger className="h-8">
+									<SelectTrigger className="h-8 max-w-full">
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
@@ -206,7 +206,7 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 							<div>
 								<Label className="text-xs mb-1 block">カテゴリ列 (X軸)</Label>
 								<Select value={categoryCol} onValueChange={setCategoryCol}>
-									<SelectTrigger className="h-8">
+									<SelectTrigger className="h-8 max-w-full">
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
@@ -259,7 +259,7 @@ export function ChartPanel({ rows, displayIndices, columns }: ChartPanelProps) {
 									/>
 									<Label
 										htmlFor={`val-${c.id}`}
-										className="cursor-pointer font-normal"
+										className="cursor-pointer font-normal wrap-anywhere"
 									>
 										{c.name}
 									</Label>
