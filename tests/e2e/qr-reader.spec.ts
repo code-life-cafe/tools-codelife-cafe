@@ -740,9 +740,21 @@ test.describe('QRコード読み取りツール: 読み取り中の追加とフ�
 	test('カメラのタブの中のボタンから切り替えると、画像を選ぶ欄へフォーカスを移す', async ({
 		page,
 	}) => {
+		await page.evaluate(() => {
+			HTMLInputElement.prototype.click = () => {
+				document.body.dataset.fileChooserOpened = 'true';
+			};
+		});
 		await switchButton(page).focus();
-		await page.keyboard.press('Enter');
+		await page.keyboard.down('Enter');
 		await expect(dropzone(page)).toBeFocused();
+		// 押し続けたキーで、移った先のファイル選択まで開かない
+		await page.keyboard.down('Enter');
+		await page.keyboard.up('Enter');
+		await expect(dropzone(page)).toBeFocused();
+		await expect(page.locator('body')).not.toHaveAttribute(
+			'data-file-chooser-opened',
+		);
 
 		// 同じボタンにフォーカスがあるまま貼り付けたとき
 		await page.getByRole('tab', { name: 'カメラで読み取り' }).click();
@@ -765,7 +777,7 @@ test.describe('QRコード読み取りツール: 読み取り中の追加とフ�
 });
 
 for (const slug of ['qr-reader', 'qr-encrypt']) {
-	for (const width of [320, 360]) {
+	for (const width of [320, 360, 390, 412]) {
 		test(`${slug}: ${width}px幅で横にはみ出さず、タブと切り替えボタンが枠に収まる（#1008）`, async ({
 			page,
 			createToolPage,
@@ -787,13 +799,29 @@ for (const slug of ['qr-reader', 'qr-encrypt']) {
 			});
 			await expect(button).toBeVisible();
 
-			const right = (locator: import('@playwright/test').Locator) =>
-				locator.evaluate((el) => el.getBoundingClientRect().right);
-			const limit = await right(panel);
-			expect(
-				await right(page.getByRole('tab', { name: '画像から読み取り' })),
-			).toBeLessThanOrEqual(limit);
-			expect(await right(button)).toBeLessThan(limit);
+			// タブの並びと切り替えボタンが、それぞれを置いた枠の幅に収まる
+			const overflows = await page
+				.locator('main [role="tablist"], main button')
+				.evaluateAll((elements) =>
+					elements
+						.filter(
+							(el) =>
+								el.matches('[role="tablist"]') ||
+								el.textContent?.trim() === '画像から読み取りに切り替える',
+						)
+						.map((el) => {
+							const parent = el.parentElement as HTMLElement;
+							const box = el.getBoundingClientRect();
+							const frame = parent.getBoundingClientRect();
+							const { paddingLeft, paddingRight } = getComputedStyle(parent);
+							return Math.max(
+								0,
+								frame.left + Number.parseFloat(paddingLeft) - box.left,
+								box.right - (frame.right - Number.parseFloat(paddingRight)),
+							);
+						}),
+				);
+			expect(overflows).toEqual(slug === 'qr-encrypt' ? [0, 0, 0] : [0, 0]);
 			expect(
 				await page.evaluate(
 					() =>
