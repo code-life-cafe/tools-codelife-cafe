@@ -43,10 +43,16 @@ import {
 
 const SCAN_TOAST_DURATION_MS = 1000;
 
+// 共通の Dialog は aria-modal を持たず、サイト内検索は data-slot を持たない。
+// 画面を覆わない Popover も role="dialog" なので、role では見分けられない
+const OPEN_MODAL_SELECTOR =
+	'[data-slot="dialog-content"][data-state="open"], [aria-modal="true"]';
+
 export default function QrReader() {
 	const { trackRun } = useToolAnalytics('qr-reader');
 	const [mode, setMode] = useState<ScanMode>('camera');
 	const modeTabsId = useId();
+	const panelRef = useRef<HTMLDivElement>(null);
 	const [pastedFiles, setPastedFiles] = useState<File[] | null>(null);
 	const [results, setResults] = useState<ScanResult[]>([]);
 	const [autosave, setAutosave] = useState(false);
@@ -96,11 +102,12 @@ export default function QrReader() {
 			) {
 				return;
 			}
-			// 自動保存の確認やサイト内検索を開いている間は、背後の表示を変えない
-			if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+			if (document.querySelector(OPEN_MODAL_SELECTOR)) return;
 			event.preventDefault();
 			setMode('image');
 			setPastedFiles(images);
+			// 結果は下に出る。低い画面では何も起きていないように見えるので、見える位置まで動かす
+			panelRef.current?.scrollIntoView({ block: 'start' });
 		};
 		document.addEventListener('paste', onPaste);
 		return () => document.removeEventListener('paste', onPaste);
@@ -223,7 +230,11 @@ export default function QrReader() {
 				</p>
 			</div>
 
-			<div {...tabsSharedPanelProps(modeTabsId, mode)} className="relative">
+			<div
+				{...tabsSharedPanelProps(modeTabsId, mode)}
+				ref={panelRef}
+				className="relative scroll-mt-20"
+			>
 				{mode === 'camera' ? (
 					<CameraScanner
 						key="camera"
