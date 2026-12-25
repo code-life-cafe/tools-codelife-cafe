@@ -1410,7 +1410,40 @@ describe('複合括弧の形状（円・サブルーチン等）の保持', () =
 	});
 });
 
-test('全角括弧の線形修復は短い乱数入力400件で従来のマッチ範囲を保持する', () => {
+test('全角括弧の線形修復は短い乱数入力400件で、規則どおりの範囲だけを直す', () => {
+	// 1文字ずつ数え直す、遅いが読みやすい実装
+	const isEnclosed = (text: string, at: number) =>
+		['[]', '()', '{}'].some(([open, close]) => {
+			const opened: number[] = [];
+			return [...text].some((char, index) => {
+				if (char === open) opened.push(index);
+				const start = char === close ? opened.pop() : undefined;
+				return start !== undefined && start < at && at < index;
+			});
+		});
+	const replaceByRule = (
+		input: string,
+		[open, close]: string,
+		[opening, closing]: string,
+		requireId: boolean,
+	) => {
+		let text = input;
+		for (
+			let at = text.indexOf(open);
+			at >= 0 && text.includes(close, at);
+			at = text.indexOf(open, at + 1)
+		) {
+			const before = text[at - 1] ?? '';
+			if (requireId && !/[A-Za-z0-9_]/.test(before)) continue;
+			// 半角のかっこの中にあるものは文字。「{｛甲｝}」の内側は、六角形の囲み
+			if (isEnclosed(text, at) && before !== opening) continue;
+			const end = text.indexOf(close, at);
+			const label = text.slice(at + 1, end);
+			text = `${text.slice(0, at)}${opening}${label}${closing}${text.slice(end + 1)}`;
+			at = end;
+		}
+		return text;
+	};
 	let seed = 42;
 	const alphabet = 'Aa12_文［］（）｛｝';
 	for (let sample = 0; sample < 400; sample++) {
@@ -1419,11 +1452,10 @@ test('全角括弧の線形修復は短い乱数入力400件で従来のマッ�
 			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 			input += alphabet[seed % alphabet.length];
 		}
-		const expected = input
-			.replace(/(\b[A-Za-z0-9_]+)［([\s\S]*?)］/g, '$1[$2]')
-			.replace(/(\b[A-Za-z0-9_]+)（([\s\S]*?)）/g, '$1($2)')
-			.replace(/(\b[A-Za-z0-9_]+)｛([\s\S]*?)｝/g, '$1{$2}')
-			.replace(/｛([\s\S]*?)｝/g, '{$1}');
+		let expected = replaceByRule(input, '［］', '[]', true);
+		expected = replaceByRule(expected, '（）', '()', true);
+		expected = replaceByRule(expected, '｛｝', '{}', true);
+		expected = replaceByRule(expected, '｛｝', '{}', false);
 		assert.equal(replaceSyntaxZenkaku(input, 'other'), expected);
 	}
 });
@@ -1726,6 +1758,28 @@ describe('正しい図を書き換えない（#1011）', () => {
 		]);
 	});
 
+	test('フローチャートで名前と文字を分けて書いた「受付(書類を預かる)」は、そのまま返す', () => {
+		assertUntouched([
+			// ほかの行が名前だけで指す。線の文字に記号があっても見分ける
+			...[
+				'-. 差し戻し .->',
+				'== 差し戻し ==>',
+				'-->|NG→やり直し|',
+				'-->|1,000円以上|',
+				'-->|A & B|',
+			].map(
+				(edge) =>
+					`flowchart TD\n  受付(書類を預かる) --> 審査[審査]\n  審査 ${edge} 受付`,
+			),
+			// 文字のほうにも、名前が書いてある
+			'flowchart TD\n  受付(受付を開始) --> 審査(書類を見る)',
+			'flowchart TD\n  受付(受付) --> 審査(書類を見る)\n  審査 --> 完了(完了)',
+			// 名前と文字を分けて書いた、ほかの形がある
+			'flowchart TD\n  受付(書類を預かる) --> 判定{OK?}\n  判定 --> 審査(書類を見る)',
+			'flowchart TD\n  1.1(要件定義) --> 1.2(設計)',
+		]);
+	});
+
 	test('行の先頭がほかの図の構文と同じ語でも、閉じ忘れとみなさない', () => {
 		assertUntouched([
 			'stateDiagram-v2\n  [*] --> work\n  work --> break\n  break --> work',
@@ -1766,7 +1820,10 @@ describe('正しい図を書き換えない（#1011）', () => {
 		assertUntouched([
 			'gantt\n  title 2026-03-01(日) の作業\n  10：30 設計→実装（仮） :a1, 2026-03-02, 3d',
 			'gantt\n  title 進捗：2026-03-01(日)\n  section “春”の2026-03-02(月)\n  “設計”（仮） :a1, 2026-03-02, 3d',
+			'gantt\n  Section 2026-03-02(月)\n  設計：案1:14d',
 			'timeline\n  2020 : 設立（東京）：3人 : 東京→大阪',
+			'timeline\n  Title 沿革：前半\n  Section 成長期：海外展開\n    2022 : 上場',
+			'journey\n  Title 旅行：前半\n  Section 朝：準備\n    起きる: 3: 私',
 			'timeline\n  title “沿革”：国内\n  section 成長期：海外展開\n    2022 : 上場',
 			'journey\n  title 朝：平日\n  section 食事：朝\n    朝食：和食（魚）: 5: 私, 家族',
 			'mindmap\n  root((施策))\n    SNS（広告）\n    設計→実装：確認，修正',
@@ -1790,6 +1847,10 @@ describe('正しい図を書き換えない（#1011）', () => {
 				'gantt\n  dateFormat YYYY-MM-DD HH:mm\n  実装 ：a2, 2026-03-03(火) 10:00, 3h',
 				'gantt\n  dateFormat YYYY-MM-DD HH:mm\n  実装: a2, 2026-03-03 10:00, 3h',
 			],
+			[
+				'gantt\n  設計→実装 ：a1，2026-03-02（月），3d',
+				'gantt\n  設計→実装: a1, 2026-03-02, 3d',
+			],
 			['timeline\n  2020：設立', 'timeline\n  2020: 設立'],
 			['journey\n  朝食：和食：5：私', 'journey\n  朝食：和食: 5: 私'],
 			[
@@ -1808,6 +1869,18 @@ describe('正しい図を書き換えない（#1011）', () => {
 				'flowchart TD\n  A{2026-03-01(日)} --> B[2026-03-02(月)]',
 				'flowchart TD\n  A{2026-03-01} --> B["2026-03-02(月)"]',
 			],
+			[
+				'block-beta\n  受付(窓口)\n  a[処理] b[\\"台形"\\]',
+				'block-beta\n  node_受付["受付(窓口)"]\n  a["処理"] b[\\"台形"\\]',
+			],
+			[
+				'classDiagram\n  class Order[注文 (仮)] {\n    +total(tax) int\n  }\n  顧客“1” --> “0..*”Order ：出す',
+				'classDiagram\n  class Order["注文 (仮)"] {\n    +total(tax) int\n  }\n  顧客"1" --> "0..*"Order: 出す',
+			],
+			[
+				'flowchart LR\n  A[“1行目\n  2行目”] --> B[“終了”]',
+				'flowchart LR\n  A["1行目\n  2行目"] --> B["終了"]',
+			],
 			// 宣言に向きがない図と、宣言のない図
 			[
 				'---\ntitle: 全体\n---\nflowchart\n  A[東京(本社)] --> B',
@@ -1816,6 +1889,29 @@ describe('正しい図を書き換えない（#1011）', () => {
 			['A --> B[東京(本社)]', 'A --> B["東京(本社)"]'],
 		]) {
 			assert.equal(repairMermaidCode(input).repairedCode, expected);
+		}
+	});
+
+	test('そのまま描けても、文字が欠けるか余分な箱が出る書き方は、全角の記号と一緒に直す', () => {
+		for (const [input, expected] of [
+			[
+				'flowchart LR\n  受付(窓口) → 審査(担当者)\n  審査(担当者) → B［ステップ2（確認）］',
+				'flowchart LR\n  node_受付["受付(窓口)"] --> node_審査["審査(担当者)"]\n  node_審査["審査(担当者)"] --> B[ステップ2（確認）]',
+			],
+			[
+				'mindmap\n  root（学習計画）\n    数学(週3回)\n    関数(アロー関数)\n    開始(開始)',
+				'mindmap\n  root(学習計画)\n    node_数学["数学(週3回)"]\n    node_関数["関数(アロー関数)"]\n    開始(開始)',
+			],
+			[
+				'kanban\n  未着手\n    見積り(A社)\n    t1［API1（認証）を作る］',
+				'kanban\n  未着手\n    node_見積り["見積り(A社)"]\n    t1[API1（認証）を作る]',
+			],
+			[
+				'erDiagram\n  CUSTOMER ||--o{ ORDER : 注文 する\n  ORDER ||--|| INVOICE : 請求',
+				'erDiagram\n  CUSTOMER ||--o{ ORDER : "注文 する"\n  ORDER ||--|| INVOICE : 請求',
+			],
+		]) {
+			assert.equal(repairMermaidCode(input, 'symbols').repairedCode, expected);
 		}
 	});
 });

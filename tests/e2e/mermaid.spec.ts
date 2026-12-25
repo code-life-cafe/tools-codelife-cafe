@@ -526,7 +526,7 @@ flowchart TD
 		page,
 		createToolPage,
 	}) => {
-		// 12の図を、2回ずつ描く
+		// 14の図を、2回ずつ描く
 		test.slow();
 		// 角の丸い箱の輪郭は、乱数を使って描かれる
 		await page.addInitScript(() => {
@@ -559,6 +559,11 @@ flowchart TD
 			],
 			['平行四辺形', 'flowchart TD\n  A[/平行四辺形/] --> B[\\出力\\]'],
 			['開始', 'flowchart TD\n  開始([開始]) --> 終了([終了])'],
+			[
+				'差し戻し',
+				'flowchart TD\n  受付(書類を預かる) --> 審査[審査]\n  審査 -. 差し戻し .-> 受付',
+			],
+			['全角の字下げ', 'flowchart TD\n　　A[全角の字下げ] --> B[乙]'],
 			['サーバー→DB', 'stateDiagram-v2\n  通信中 : サーバー→DB'],
 			['break', 'stateDiagram-v2\n  work --> break\n  break --> work'],
 			[
@@ -595,6 +600,55 @@ flowchart TD
 		);
 		await expect(svg.locator('.transition')).toHaveCount(1);
 		await expect(page.getByText(/自動修復しました/)).toBeVisible();
+	});
+
+	test('記号の間違いや囲み忘れのある図は、文字を欠かさずに描いて知らせる（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		for (const [code, ...labels] of [
+			[
+				'flowchart LR\n  受付(窓口) --> 審査(担当者)\n  審査(担当者) --> B[ステップ2（確認）]',
+				'受付(窓口)',
+				'審査(担当者)',
+				'ステップ2（確認）',
+			],
+			['flowchart LR\n  A[“1行目\n  2行目”] --> B[“終了”]', '1行目 2行目'],
+			[
+				'classDiagram\n  class User[利用者(会員)]\n  顧客“1” --> “0..*”User : 登録',
+				'利用者(会員)',
+				'0..*',
+			],
+			['mindmap\n  root((学習計画))\n    数学(週3回)', '数学(週3回)'],
+			['kanban\n  未着手\n    t1［API1（認証）を作る］', 'API1（認証）を作る'],
+			['erDiagram\n  CUSTOMER ||--o{ ORDER : 注文 する', '注文 する'],
+			['block-beta\n  columns 1\n  受付(窓口)', '受付(窓口)'],
+			[
+				'gantt\n  dateFormat YYYY-MM-DD\n  設計→実装 ：a1，2026-03-02（月），3d',
+				'設計→実装',
+			],
+		]) {
+			await enterCode(page, code);
+			for (const label of labels) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }).first(), code)
+					.toBeVisible();
+			}
+			await expect.soft(page.getByText(/自動修復しました/), code).toBeVisible();
+		}
+	});
+
+	test('コードの囲みだけの入力は、空の入力と同じに扱う（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		await enterCode(page, '```mermaid');
+		await expect(previewFrame(page)).toContainText(
+			'コードを入力するとプレビュー',
+		);
 	});
 
 	test('コピーと反映は、いまの入力を直したコードだけを使う（#1011）', async ({

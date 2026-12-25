@@ -85,6 +85,17 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 		}
 	});
 
+	test('直しても絵が同じ図は、直さない', async () => {
+		const code = 'flowchart TD\n　　A[甲] --> B[乙]';
+		const { draw } = createCanvas({
+			[code]: text('甲', '乙'),
+			[code.replace('　　', '    ')]: text('甲', '乙'),
+		});
+		const { repair } = await drawWithRepair(code, true, draw);
+		assert.equal(repair.repairedCode, code);
+		assert.equal(repair.isModified, false);
+	});
+
 	test('そのまま描けた図は、閉じ忘れとみなさない', async () => {
 		const code = 'sequenceDiagram\n  loop 毎朝\n  A->>B: 依頼';
 		const { drawn, draw } = createCanvas({ [code]: text('毎朝', '依頼') });
