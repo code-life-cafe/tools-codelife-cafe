@@ -302,6 +302,12 @@ test('リンク付きのタスク名を、棒の中でも、暗い背景に出�
 			assert.equal(linked.name, outside, `${theme} ${state}・リンク`);
 		}
 	}
+	// 明るい背景に出た名前は、v12 までと同じ色のまま。節目の名前は、ひし形に重なることがある
+	for (const { state, plain, linked } of await drawGantt(1, 'default')) {
+		const done = state.includes('done');
+		assert.equal(plain.name, 'black', state);
+		assert.equal(linked.name, done ? 'black' : '#003163', `${state}・リンク`);
+	}
 	// 図の中で棒の色を指定した図。濃い紺（v13 のリンクの色）で読める棒では、その色のまま
 	for (const [bar, name] of [
 		['#1d4ed8', 'white'],
