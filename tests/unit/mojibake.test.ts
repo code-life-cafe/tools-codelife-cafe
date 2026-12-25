@@ -2158,4 +2158,23 @@ describe('garbleText: 保存のしかたが特別な文字と、作れない組�
 		}
 		assert.ok(skipped >= 1, `一部しか作れない文例 ${skipped}`);
 	});
+
+	test('garbleSkippedNote: EUC-JP だけ作れないときは、EUC-JP の3通りを挙げる', () => {
+		// 外字（U+E000）は、Shift_JIS では F0 40 で保存できるが、EUC-JP にはない（「?」になる）。
+		const gaiji = garbleText('\ue000');
+		assert.equal(gaiji.reason, null);
+		assert.deepEqual(
+			gaiji.results.map((item) => item.id),
+			[
+				'utf-8@shift_jis',
+				'utf-8@windows-1252',
+				'shift_jis@windows-1252',
+				'shift_jis@utf-8',
+			],
+		);
+		assert.equal(
+			garbleSkippedNote(gaiji),
+			'残りの3通り（EUC-JP で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。',
+		);
+	});
 });
