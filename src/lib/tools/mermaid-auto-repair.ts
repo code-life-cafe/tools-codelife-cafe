@@ -81,39 +81,49 @@ export async function drawWithRepair<T extends { svg: string }>(
 		});
 	}
 
-	// 後ろの説明の文は、そのままでは描けないときだけ外す。描けるなら、箱の文字かもしれない
-	let asIs = await attempt(repairMermaidCode(input, 'extract', true));
-	const keepsClosingText = asIs.drawing !== undefined;
-	/** 直す範囲を広げても同じコードなら、描き直さない */
-	const widen = (previous: RepairedDrawing<T>, scope: RepairScope) => {
-		const repair = repairMermaidCode(input, scope, keepsClosingText);
-		return repair.repairedCode === previous.repair.repairedCode
-			? previous
-			: attempt(repair);
-	};
-	/** 直すと、文字の中の記号のほかも変わるときだけ、直したほうを選ぶ */
-	const choose = (before: RepairedDrawing<T>, after: RepairedDrawing<T>) =>
-		before.drawing &&
-		after.drawing &&
-		!isOnlySymbolStyleChanged(before.drawing.svg, after.drawing.svg)
-			? after
-			: before;
+	const drawInOrder = async (
+		asIs: RepairedDrawing<T>,
+		dropsClosingText: boolean,
+	): Promise<RepairedDrawing<T>> => {
+		/** 直す範囲を広げても同じコードなら、描き直さない */
+		const widen = (previous: RepairedDrawing<T>, scope: RepairScope) => {
+			const repair = repairMermaidCode(input, scope, dropsClosingText);
+			return repair.repairedCode === previous.repair.repairedCode
+				? previous
+				: attempt(repair);
+		};
+		/** 直すと、文字の中の記号のほかも変わるときだけ、直したほうを選ぶ */
+		const choose = (before: RepairedDrawing<T>, after: RepairedDrawing<T>) =>
+			before.drawing &&
+			after.drawing &&
+			!isOnlySymbolStyleChanged(before.drawing.svg, after.drawing.svg)
+				? after
+				: before;
 
-	if (!asIs.drawing) asIs = await widen(asIs, 'extract');
-	if (!asIs.drawing) {
-		const closed = await widen(asIs, 'blocks');
-		return closed.drawing ? closed : widen(closed, 'all');
-	}
-	// そのまま描けても、全角の空白の字下げは枝のつながり方を変え、
-	// 全角の矢印は、線にならずに文字として描かれることがある
-	const indented = await widen(asIs, 'indent');
-	let symbols = await widen(indented, 'symbols');
-	if (
-		!symbols.drawing &&
-		FULL_WIDTH_SYMBOL.test(readDrawnText(asIs.drawing.svg))
-	) {
-		// 矢印の先の文字だった所が箱に戻ると、ラベルに引用符が要ることがある
-		symbols = await widen(symbols, 'labels');
-	}
-	return choose(choose(asIs, indented), symbols);
+		if (!asIs.drawing) {
+			const closed = await widen(asIs, 'blocks');
+			return closed.drawing ? closed : widen(closed, 'all');
+		}
+		// そのまま描けても、全角の空白の字下げは枝のつながり方を変え、
+		// 全角の矢印は、線にならずに文字として描かれることがある
+		const indented = await widen(asIs, 'indent');
+		let symbols = await widen(indented, 'symbols');
+		if (
+			!symbols.drawing &&
+			FULL_WIDTH_SYMBOL.test(readDrawnText(asIs.drawing.svg))
+		) {
+			// 矢印の先の文字だった所が箱に戻ると、ラベルに引用符が要ることがある
+			symbols = await widen(symbols, 'labels');
+		}
+		return choose(choose(asIs, indented), symbols);
+	};
+
+	const extracted = repairMermaidCode(input, 'extract');
+	const kept = await drawInOrder(await attempt(extracted), false);
+	if (kept.drawing) return kept;
+	// 後ろの説明の文は、箱の文字かもしれないので、残すと描けないときだけ外す
+	const trimmed = repairMermaidCode(input, 'extract', true);
+	if (trimmed.repairedCode === extracted.repairedCode) return kept;
+	const dropped = await drawInOrder(await attempt(trimmed), true);
+	return dropped.drawing ? dropped : kept;
 }

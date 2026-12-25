@@ -146,7 +146,7 @@ const SENTENCE = /。[）」』)]*$/;
 const NOTE_MARK = /^(?:#+\s|\*\*|[-*・※]\s?|\d+[.)．]\s)|[:：]$/;
 /** 説明の文にはなく、図の行にだけある書き方。「確認する。 → 完了する。」と「A（確認する。）」は、箱の文字 */
 const DIAGRAM_SYNTAX =
-	/--|==|-\.|~~~|[[\]{}|";]|:::|^%%|^acc(?:Title|Descr)|。\s*(?:→|ー+[>＞])|^\w+\s*[(（].*[)）]$/;
+	/--|==|-\.|~~~|[[\]{}|";]|:::|^%%|^acc(?:Title|Descr)|ー[>＞]|。\s*→|^\w+\s*[(（].*[)）]$/;
 
 /**
  * フローチャートの後ろに、空行をはさんで付いた説明の文を探す。
@@ -198,8 +198,8 @@ function findClosingText(lines: string[]): {
  */
 export function extractMermaidCode(
 	rawText: string,
-	/** true なら、図の後ろの説明の文を残す。そのまま描ける図では、箱の文字かもしれない */
-	keepsClosingText = false,
+	/** true なら、図の後ろの説明の文も外す。図の行かもしれないので、外さないと描けないときだけ使う */
+	dropsClosingText = false,
 ): {
 	code: string;
 	extracted: boolean;
@@ -276,7 +276,7 @@ export function extractMermaidCode(
 		break;
 	}
 	const closingText = findClosingText(lines);
-	if (closingText.isCertain && !keepsClosingText) {
+	if (closingText.isCertain && dropsClosingText) {
 		lines.splice(closingText.start);
 		extracted = true;
 	}
@@ -1053,8 +1053,11 @@ function replaceFlowBrackets(text: string): string {
 
 /** 「B（1）受付)」「A（受付(窓口）」のように、かっこの数が合わない箱は、外側の1組を囲みとみなして半角にする */
 function replaceOuterBrackets(node: string): string {
+	// 名前の前に、線の文字（|はい|）を保護した印が付くことがある
 	const [, head, open, inner, close, rest] =
-		/^(\s*\w+)([[({［（｛])(.*)([\])}］）｝])(\s*(?::::.*)?)$/.exec(node) ?? [];
+		/^(\s*(?:__\w+__\s+)?\w+)([[({［（｛])(.*)([\])}］）｝])(\s*(?::::.*)?)$/.exec(
+			node,
+		) ?? [];
 	if (!open || BRACKETS[toHalfBrackets(open)] !== toHalfBrackets(close))
 		return node;
 	const pairs = matchBrackets(toHalfBrackets(node));
@@ -2157,7 +2160,7 @@ const SAFE_QUOTES_DESCRIPTION =
 export function repairMermaidCode(
 	rawInput: string,
 	scope: RepairScope = 'all',
-	keepsClosingText = false,
+	dropsClosingText = false,
 ): MermaidRepairResult {
 	if (exceedsMaxCharacters(rawInput, MAX_REPAIR_INPUT_LENGTH)) {
 		return {
@@ -2175,7 +2178,7 @@ export function repairMermaidCode(
 		code: extractedCode,
 		extracted,
 		fenceRemoved,
-	} = extractMermaidCode(rawInput, keepsClosingText);
+	} = extractMermaidCode(rawInput, dropsClosingText);
 	if (fenceRemoved || extracted) {
 		changes.push({
 			lineNumber: 1,
