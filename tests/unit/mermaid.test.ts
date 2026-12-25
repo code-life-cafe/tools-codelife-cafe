@@ -630,6 +630,50 @@ test('図の中で色を指定した図には、画面の配色に合わせた�
 	assert.deepEqual([container?.box, container?.ink], ['#ffeecc', '#112233']);
 });
 
+test('文字の大きさや書体だけを指定した図も、読める色で描く（#1031）', async () => {
+	const FONT = { fontSize: '18px', fontFamily: 'serif', strokeWidth: '2px' };
+	const init = (themeVariables: object) =>
+		`%%{init: ${JSON.stringify({ themeVariables })}}%%\n`;
+	for (const setting of [
+		...Object.entries(FONT).map(([key, value]) => init({ [key]: value })),
+		init(FONT),
+		'---\nconfig:\n  themeVariables:\n    fontSize: 18px\n---\n',
+	]) {
+		for (const [code, textClass, theme, colors] of [
+			[GIT_CODE, /branch-label/, 'default'],
+			[GIT_CODE, /branch-label/, 'dark'],
+			[MINDMAP_CODE, /mindmap-node-label/, 'default'],
+			[C4_CODE, /^c4-(?:name|type|descr)$/, 'default'],
+			[C4_CODE, /^c4-boundary/, 'base', MONO_DARK],
+		] as const) {
+			const labels = readLabels(
+				await drawIn(setting + code, theme, colors),
+				textClass,
+				colors?.background,
+			);
+			assert.ok(labels.length >= 2);
+			assert.deepEqual(
+				labels.filter(({ ratio }) => ratio < 4.5),
+				[],
+				`${theme} ${setting}`,
+			);
+		}
+	}
+	// 色の指定が1つでもある図と、色を変えるかもしれない指定のある図は、Mermaid が選んだ色のまま
+	for (const own of [
+		{ ...FONT, git3: '#001a33' },
+		{ ...FONT, darkMode: false },
+		{ ...FONT, packet: { titleColor: '#ff0000' } },
+		{ ...FONT, gitBranchLabel: 'white' },
+	]) {
+		const branches = readLabels(
+			await drawIn(init(own) + GIT_CODE, 'default'),
+			/branch-label/,
+		);
+		assert.equal(branches[3].ink, 'white', JSON.stringify(own));
+	}
+});
+
 test('ガントチャートの右端の節目の名前が、ひし形に重ならない（#1031）', async () => {
 	const names = [
 		'公開',
