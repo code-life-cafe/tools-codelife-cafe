@@ -199,9 +199,10 @@ test.describe('PDFテキスト抽出', () => {
 			await expect(runButton(page)).toBeDisabled();
 		}
 		await range.fill('');
-		await expect(
-			page.getByText('抽出するページを入力してください'),
-		).toBeVisible();
+		await expect(page.getByTestId('pdf-to-text-range-empty')).toBeVisible();
+		await expect(page.getByTestId('pdf-to-text-range-empty')).toContainText(
+			'抽出するページを入力してください',
+		);
 		await expect(runButton(page)).toBeDisabled();
 	});
 

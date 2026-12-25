@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -247,6 +248,7 @@ export default function DummyDataGenerator() {
 			onKeyDownCapture={markRunInteraction}
 			onInputCapture={markRunInteraction}
 		>
+			<TypingErrorStatus message={validationError} resetKey={countText} />
 			<div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 				{/* Left column: Configuration */}
 				<div className="lg:col-span-4 space-y-6">
@@ -441,7 +443,12 @@ export default function DummyDataGenerator() {
 						{validationError ? (
 							<div className="flex-1 flex flex-col items-center justify-center text-destructive p-8 text-center bg-destructive/5">
 								<AlertTriangle className="h-10 w-10 mb-2 opacity-80" />
-								<p className="font-semibold text-base">{validationError}</p>
+								<p
+									className="font-semibold text-base"
+									data-testid="dummy-data-error"
+								>
+									{validationError}
+								</p>
 							</div>
 						) : activeFields.length === 0 ? (
 							<div className="flex-1 flex items-center justify-center text-muted-foreground p-8 text-center">

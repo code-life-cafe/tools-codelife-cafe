@@ -39,7 +39,9 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 			await page.getByTestId('strip-button').click();
 			await expect(page.getByText(ERROR, { exact: true })).toBeVisible();
 			await expect(page.getByTestId('strip-button')).toBeEnabled();
-			await expect(page.getByTestId('strip-completion')).toHaveCount(0);
+			await expect(page.getByTestId('strip-completion')).toHaveText(
+				'処理完了: 1件中0件が完了、1件はエラーでした。',
+			);
 			await expect(
 				page.getByRole('button', { name: 'ダウンロード', exact: true }),
 			).toHaveCount(0);
@@ -98,7 +100,7 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 		await expect(page.getByTestId('strip-completion')).not.toContainText('ZIP');
 	});
 
-	test('all failed formats produce neither a download nor a completion message', async ({
+	test('all failed formats report the errors without a download or a download message', async ({
 		page,
 	}) => {
 		const downloads: string[] = [];
@@ -109,7 +111,9 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 		await page.getByTestId('strip-button').click();
 		await expect(page.getByText(ERROR, { exact: true })).toHaveCount(2);
 		await expect(page.getByTestId('strip-button')).toBeEnabled();
-		await expect(page.getByTestId('strip-completion')).toHaveCount(0);
+		await expect(page.getByTestId('strip-completion')).toHaveText(
+			'処理完了: 2件中0件が完了、2件はエラーでした。',
+		);
 		await expect(
 			page.getByRole('button', { name: 'ダウンロード', exact: true }),
 		).toHaveCount(0);

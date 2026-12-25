@@ -249,6 +249,25 @@ test.describe('SQL Formatter Tool', () => {
 		await freshContext.close();
 	});
 
+	test('広げた状態で復元したあと標準幅へ戻せる', async ({ page }) => {
+		await page.evaluate(() => {
+			localStorage.setItem(
+				'tool_settings_sql-formatter',
+				JSON.stringify({ isExpanded: true }),
+			);
+		});
+		await page.reload();
+		const container = page.locator('#tool-layout-container');
+		await expect(container).toHaveClass(/max-w-full/);
+
+		await page
+			.getByRole('button', { name: /^(標準幅|標準サイズに戻す)$/ })
+			.click();
+		await expect(container).not.toHaveClass(/max-w-full/);
+		await expect(container).toHaveClass(/max-w-\[800px\]/);
+		await expect(container).toHaveClass(/xl:max-w-5xl/);
+	});
+
 	test('keeps standard-width layout from a shared settings URL', async ({
 		page,
 		context,

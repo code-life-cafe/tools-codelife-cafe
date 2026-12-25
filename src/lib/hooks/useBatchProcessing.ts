@@ -19,6 +19,10 @@ export type BatchProgress = { done: number; total: number };
 
 export type BatchCompletion = { done: number; failed: number; total: number };
 
+/** 直近のランの結末。次のラン・選び直し・クリアで消える */
+export type BatchOutcome =
+	({ kind: 'completed' } & BatchCompletion) | { kind: 'cancelled' };
+
 /** runBatch が要求するラン管理の最小インターフェース（React非依存） */
 export type BatchRunner = {
 	beginRun: () => number;
@@ -72,6 +76,8 @@ export async function runBatch<TItem extends BatchItemBase>(
 			handlers.onItemSuccess(item, patch);
 			done++;
 		} catch (err) {
+			// 中断した回の遅れた失敗を、次の回の行へ付けない
+			if (!runner.isCurrent(runId)) return;
 			handlers.onItemError(
 				item,
 				err instanceof Error ? err.message : fallbackErrorMessage,
@@ -112,7 +118,7 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 		done: 0,
 		total: 0,
 	});
-	const [completion, setCompletion] = useState<BatchCompletion | null>(null);
+	const [outcome, setOutcome] = useState<BatchOutcome | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
 	// runIdによる中断検知・キャンセル伝播・アンマウント時のリソース解放
@@ -134,7 +140,11 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 
 	/** target を先頭から逐次処理する（キャンセル・差し替えで中断） */
 	const run = useCallback(
-		(target: TItem[], processItem: BatchItemProcessor<TItem>) =>
+		(
+			target: TItem[],
+			processItem: BatchItemProcessor<TItem>,
+			onComplete?: () => void,
+		) =>
 			runBatch(
 				lifecycle,
 				target,
@@ -142,7 +152,7 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 				{
 					onRunStart: (total) => {
 						setProcessing(true);
-						setCompletion(null);
+						setOutcome(null);
 						setProgress({ done: 0, total });
 					},
 					onItemSuccess: (item, patch) =>
@@ -156,8 +166,9 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 					onProgress: setProgress,
 					onRunComplete: (result) => {
 						setProcessing(false);
-						setCompletion(result);
+						setOutcome({ kind: 'completed', ...result });
 						onRunCompleteRef.current?.(result);
+						onComplete?.();
 					},
 				},
 				fallbackErrorMessage,
@@ -178,20 +189,17 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 	/**
 	 * 前回の items のリソースを解放してから target に差し替えるが、処理は開始しない。
 	 * ファイル選択と処理開始のタイミングを分離したい2段階フロー（クロップ調整後に実行 等）で使う。
+	 * 進行中のランがあれば中断する。
 	 */
 	const hold = useCallback(
 		(target: TItem[]) => {
+			lifecycle.cancel();
 			lifecycle.releaseAll();
 			setItems(target);
+			setProcessing(false);
+			setOutcome(null);
 		},
 		[lifecycle],
-	);
-
-	/** hold() で保持済みの現在の items を対象に処理を開始する */
-	const startHeld = useCallback(
-		(processItem: BatchItemProcessor<TItem>) =>
-			void run(itemsRef.current, processItem),
-		[run, itemsRef],
 	);
 
 	/**
@@ -200,6 +208,7 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 	 */
 	const append = useCallback((next: TItem[]) => {
 		setItems((prev) => [...prev, ...next]);
+		setOutcome(null);
 	}, []);
 
 	/** id で指定した1アイテムのみリソースを解放して取り除く */
@@ -214,15 +223,19 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 		[options.releaseItem],
 	);
 
-	/** 現在の items を resetItem で初期化し直して再処理する（再圧縮・再変換） */
+	/**
+	 * 現在の items を resetItem で初期化し直して処理する（hold/append 後の開始・再処理）。
+	 * onComplete はこのランが最後まで終わったときだけ呼ばれる。
+	 */
 	const reprocess = useCallback(
 		(
 			resetItem: (item: TItem) => TItem,
 			processItem: BatchItemProcessor<TItem>,
+			onComplete?: () => void,
 		) => {
 			const reset = itemsRef.current.map(resetItem);
 			setItems(reset);
-			void run(reset, processItem);
+			void run(reset, processItem, onComplete);
 		},
 		[run, itemsRef],
 	);
@@ -231,7 +244,8 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 	const cancel = useCallback(() => {
 		lifecycle.cancel();
 		setProcessing(false);
-		setCompletion(null);
+		// 完了の反映と行き違いで押されたときは、完了の知らせを残す
+		setOutcome((prev) => prev ?? { kind: 'cancelled' });
 	}, [lifecycle]);
 
 	/** 全アイテムを破棄して初期状態に戻す */
@@ -241,12 +255,12 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 		setItems([]);
 		setError(null);
 		setProcessing(false);
-		setCompletion(null);
+		setOutcome(null);
 	}, [lifecycle]);
 
-	/** 完了メッセージのみ消す（オプション変更時など） */
-	const clearCompletion = useCallback(() => {
-		setCompletion(null);
+	/** 完了・キャンセルの知らせのみ消す（オプション変更時など） */
+	const clearOutcome = useCallback(() => {
+		setOutcome(null);
 	}, []);
 
 	return {
@@ -255,13 +269,12 @@ export function useBatchProcessing<TItem extends BatchItemBase>(
 		updateItem,
 		processing,
 		progress,
-		completion,
+		outcome,
 		error,
 		setError,
-		clearCompletion,
+		clearOutcome,
 		start,
 		hold,
-		startHeld,
 		append,
 		removeItem,
 		reprocess,

@@ -38,12 +38,14 @@ const WARNING_LABELS: Record<NonNullable<CompressResult['warning']>, string> = {
 
 interface CompressResultListProps {
 	items: CompressItem[];
+	processing: boolean;
 	onDownload: (item: CompressItem) => void;
 	onDownloadOriginal: (item: CompressItem) => void;
 }
 
 export function CompressResultList({
 	items,
+	processing,
 	onDownload,
 	onDownloadOriginal,
 }: CompressResultListProps) {
@@ -98,10 +100,12 @@ export function CompressResultList({
 										/>
 									) : (
 										<div className="flex h-14 w-14 items-center justify-center bg-muted/40 text-muted-foreground">
-											{item.status === 'pending' ? (
+											{item.status === 'error' ? (
+												<AlertTriangle className="h-4 w-4" />
+											) : processing ? (
 												<Loader2 className="h-4 w-4 animate-spin" />
 											) : (
-												<AlertTriangle className="h-4 w-4" />
+												<ImageIcon className="h-4 w-4" />
 											)}
 										</div>
 									)}
@@ -123,8 +127,14 @@ export function CompressResultList({
 
 							{item.status === 'pending' && (
 								<p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-									<Loader2 className="h-3.5 w-3.5 animate-spin" />
-									処理中…
+									{processing ? (
+										<>
+											<Loader2 className="h-3.5 w-3.5 animate-spin" />
+											処理中…
+										</>
+									) : (
+										'未処理'
+									)}
 								</p>
 							)}
 

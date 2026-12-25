@@ -12,6 +12,7 @@ import { getCategoryId, toolCatalog, type ToolCategory } from '../../lib/tools/c
 import { generateJsonLd } from '../../lib/jsonld';
 import { normalizeCanonicalPath } from '../../lib/seo/url';
 import { isAnalyticsDisabledTool } from '../../lib/analytics-policy';
+import { TOOL_WIDTH_EXPANDED, TOOL_WIDTH_STANDARD } from '../../lib/tool-layout-width';
 
 interface Props {
 	tool: CollectionEntry<'tools'>;
@@ -80,7 +81,7 @@ const jsonLdData = generateJsonLd(
 	<!-- xl以上: サイドメニュー(16+224+16px)＋本文(1024px)＝1280pxの枠。ヘッダー・フッターも同じ枠に合わせる -->
 	<div id="tool-layout-frame" class="mx-auto flex max-w-[1280px] items-start">
 	<SideNav toolId={toolId} />
-	<div id="tool-layout-container" class:list={["min-w-0 flex-1 mx-auto px-4 sm:px-6 py-8", initialExpanded ? "max-w-full" : "transition-[max-width] duration-300 max-w-[800px] xl:max-w-5xl"]}>
+	<div id="tool-layout-container" class:list={["min-w-0 flex-1 mx-auto px-4 sm:px-6 py-8", initialExpanded ? TOOL_WIDTH_EXPANDED : `transition-[max-width] duration-300 ${TOOL_WIDTH_STANDARD}`]}>
 		<slot name="layout-init" />
 		<div class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2">
 		<button

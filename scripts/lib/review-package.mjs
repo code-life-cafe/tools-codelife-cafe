@@ -49,15 +49,23 @@ export function resultLines(text) {
 		);
 }
 
-/** CIが動いたhead（=pushしたhead）だけを、古い順に1行ずつにする */
-export function headRows(commits, checksBySha) {
+/** 前のroundのhead。gitのオプションとして読まれないよう、完全なSHAだけを受け付ける */
+export const isFullSha = (value) => /^[0-9a-f]{40}$/.test(value);
+
+/** 必須checkのうち、まだ一覧に現れていないもの（push直後など） */
+export function missingChecks(checks, required) {
+	return required.filter((name) => !checks.some((c) => c.name === name));
+}
+
+/** CIが動いたhead（=pushしたhead）と対象のheadだけを、古い順に1行ずつにする */
+export function headRows(commits, checksBySha, head) {
 	return commits
-		.filter((c) => checksBySha[c.sha]?.length)
+		.filter((c) => c.sha === head || checksBySha[c.sha]?.length)
 		.map((c) => ({
 			sha: c.sha,
 			merge: (c.parents?.length ?? 1) > 1,
 			subject: c.commit.message.split('\n')[0],
-			checks: checksBySha[c.sha].map(
+			checks: (checksBySha[c.sha] ?? []).map(
 				(k) => `${k.name}: ${k.conclusion ?? k.status}`,
 			),
 		}));

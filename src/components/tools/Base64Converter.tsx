@@ -15,6 +15,7 @@ import {
 } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -197,6 +198,7 @@ export default function Base64Converter() {
 
 				{/* Text Tab */}
 				<TabsContent value="text" className="space-y-6 mt-0">
+					<TypingErrorStatus message={textResult.error} resetKey={textResult} />
 					<div className="flex items-center gap-3 mb-4">
 						<Label
 							htmlFor="base64-direction"

@@ -6,12 +6,13 @@ import {
 	Minimize2,
 	MoveDiagonal2,
 	Rows2,
-	Share2,
 	Trash2,
 } from 'lucide-react';
 import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CodeBlock from '@/components/common/CodeBlock';
 import CopyButton from '@/components/common/CopyButton';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -25,7 +26,9 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { downloadBlob } from '@/lib/download';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { useToolLayoutWidth } from '@/lib/hooks/useToolLayoutWidth';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import type { formatSql as FormatSql } from '@/lib/tools/sql-format';
 import {
@@ -36,7 +39,6 @@ import {
 	sanitizeSqlFormatterSettings,
 } from '@/lib/tools/sql-formatter';
 import { sqlFormatterMcpTool } from '@/lib/tools/sql-formatter.mcp';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
@@ -98,9 +100,6 @@ export default function SqlFormatter() {
 		},
 		[updateSettings],
 	);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 
 	const [manualOutput, setManualOutput] = useState('');
 	const [manualError, setManualError] = useState<string | null>(null);
@@ -174,12 +173,7 @@ export default function SqlFormatter() {
 		}
 	}, [input, dialect, indent, uppercase, compress, trackRun, ensureFormatSql]);
 
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	// 自動整形（デフォルト有効）は入力のたびにライブ整形されるため、
 	// 手動ボタンとは別にこちらでも成功時の実行を計測する
@@ -196,40 +190,17 @@ export default function SqlFormatter() {
 		}
 	}, [autoFormat]);
 
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
-
-	const applyLayoutWidth = useCallback((expanded: boolean) => {
-		const container = document.getElementById('tool-layout-container');
-		if (!container) return;
-		if (expanded) {
-			container.classList.remove('max-w-[800px]', 'xl:max-w-5xl');
-			container.classList.add('max-w-full');
-		} else {
-			container.classList.remove('max-w-full');
-			container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-		}
-	}, []);
+	useToolLayoutWidth(isExpanded);
 
 	const toggleExpand = () => {
 		updateSettings({ isExpanded: !isExpanded });
 	};
 
-	useEffect(() => {
-		applyLayoutWidth(isExpanded);
-	}, [isExpanded, applyLayoutWidth]);
-
-	useEffect(() => {
-		return () => {
-			const container = document.getElementById('tool-layout-container');
-			if (container) {
-				container.classList.remove('max-w-full');
-				container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-			}
-		};
-	}, []);
+	// 読み込みの失敗は入力の誤りではないので、入力欄には印を付けない。
+	// 手動整形のエラーは直前に実行した入力のものなので、書き換え中の入力欄には付けない。
+	const inputInvalid = autoFormat && !!error && !loadFailed;
+	// パーサーの詳細は数万字になることがあるので、読み上げと入力欄の説明は先頭の2行だけにする
+	const errorSummary = error?.split('\n').slice(0, 2).join('\n') ?? '';
 
 	// Basic syntax highlighter
 	const highlightedNodes = useMemo(() => {
@@ -310,6 +281,7 @@ export default function SqlFormatter() {
 
 	return (
 		<div className="space-y-6">
+			<TypingErrorStatus message={errorSummary} resetKey={input} />
 			{/* Options Toolbar */}
 			<div className="flex flex-wrap items-center gap-4 bg-muted/30 p-4 rounded-xl border">
 				<div>
@@ -437,19 +409,13 @@ export default function SqlFormatter() {
 						</ToggleGroupItem>
 					</ToggleGroup>
 
-					<Button
-						variant="outline"
+					<ShareSettingsButton
+						getShareUrl={generateShareUrl}
 						size="sm"
-						onClick={handleShare}
-						className={`hidden sm:flex ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-					>
-						<Share2 className="h-4 w-4 mr-2" />
-						{shareCopyFailed
-							? 'コピーに失敗しました'
-							: shareCopied
-								? 'コピー完了！'
-								: '設定を共有'}
-					</Button>
+						className="hidden sm:flex"
+						iconClassName="h-4 w-4 mr-2"
+						bareLabel
+					/>
 
 					<Button
 						variant="outline"
@@ -470,19 +436,13 @@ export default function SqlFormatter() {
 
 			{/* スマホレイアウト用フルサイズボタン (小さい画面では非表示でもよいが、一応用意しておきたい場合は配置。現状は sm:hidden で出さない or ここで出す) */}
 			<div className="sm:hidden flex justify-end">
-				<Button
-					variant="outline"
+				<ShareSettingsButton
+					getShareUrl={generateShareUrl}
 					size="sm"
-					onClick={handleShare}
-					className={`w-full ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-				>
-					<Share2 className="h-4 w-4 mr-2" />
-					{shareCopyFailed
-						? 'コピーに失敗しました'
-						: shareCopied
-							? 'コピー完了！'
-							: '設定を共有'}
-				</Button>
+					className="w-full"
+					iconClassName="h-4 w-4 mr-2"
+					bareLabel
+				/>
 			</div>
 
 			<div className="sm:hidden flex justify-end">
@@ -556,6 +516,8 @@ export default function SqlFormatter() {
 							}}
 							onFocus={prefetchFormatSql}
 							onScroll={handleScroll}
+							aria-invalid={inputInvalid || undefined}
+							aria-describedby={inputInvalid ? 'sql-format-error' : undefined}
 							placeholder="SELECT * FROM users WHERE active = 1"
 							spellCheck={false}
 							resize="none"
@@ -600,7 +562,10 @@ export default function SqlFormatter() {
 						<div className="group/codeblock relative rounded-xl border-2 border-red-500 shadow-sm h-[400px] min-h-[240px] max-h-[80dvh] resize-none md:resize-y overflow-auto bg-card">
 							<div className="p-4 text-red-500 font-medium font-mono-tool text-sm whitespace-pre-wrap flex items-start gap-2 max-w-full">
 								<Code2 className="h-5 w-5 mt-0.5 flex-shrink-0" />
-								<div className="break-all">{error}</div>
+								<div className="break-all">
+									<span id="sql-format-error">{errorSummary}</span>
+									{error.slice(errorSummary.length)}
+								</div>
 							</div>
 							<span
 								aria-hidden="true"
