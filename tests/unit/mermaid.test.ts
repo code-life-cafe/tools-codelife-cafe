@@ -714,6 +714,74 @@ test('文字の大きさや書体だけを指定した図も、読める色で�
 	}
 });
 
+test('暗い配色では、Gitグラフとマインドマップの見えない線だけを、見える色で描く（#1036）', async () => {
+	// 枝の線と、Gitグラフの点。どちらも、名前の箱と同じ色で描かれる
+	const LINES =
+		/<path [^>]*class="(?:arrow|edge) [^>]*>|<circle class="commit commit\d+"[^>]*>/g;
+	const strokes = (svg: string) =>
+		(svg.match(LINES) ?? []).map((tag) => attribute(tag, 'stroke') ?? '');
+	const rest = (svg: string) =>
+		svg.replace(LINES, '').replace(/mermaid-render-color-\d+/g, '');
+	const ratio = (color: string) =>
+		contrast(readRgb(color), readRgb(MONO_DARK.background));
+	const own = (config: object, code: string) =>
+		`%%{init: ${JSON.stringify(config)}}%%\n${code}`;
+	const git = `${GIT_CODE}
+ commit type: HIGHLIGHT
+ commit type: REVERSE tag: "v1"
+ commit id: "pick"
+ checkout main
+ merge b0
+ cherry-pick id: "pick"`;
+	for (const [code, count] of [
+		[git, 25],
+		[MINDMAP_CODE, 12],
+	] as const) {
+		for (const [config, theme, colors] of [
+			[{ theme: 'dark' }, 'dark'],
+			// cScaleLabel8 は、画面の配色のときだけ足している文字の色
+			[
+				{
+					theme: 'base',
+					themeVariables: { ...MONO_DARK, cScaleLabel8: 'black' },
+				},
+				'base',
+				MONO_DARK,
+			],
+		] as const) {
+			// 図の中でテーマや色を指定した図は、Mermaid が選んだ色のまま
+			const original = await drawIn(own(config, code), theme, colors);
+			const before = strokes(original);
+			assert.equal(before.length, count);
+			assert.ok(before.some((color) => ratio(color) < 1.6));
+
+			const drawn = await drawIn(code, theme, colors);
+			const after = strokes(drawn);
+			assert.deepEqual(
+				after.filter((color) => ratio(color) < 3),
+				[],
+				theme,
+			);
+			// もともと見える線の色と、線のほか（箱・文字・印）は変わらない
+			for (const [i, color] of before.entries()) {
+				if (ratio(color) >= 3) assert.equal(after[i], color);
+			}
+			assert.equal(rest(drawn), rest(original));
+		}
+		// 明るい配色の線は、色が薄くても、そのまま
+		for (const theme of ['default', 'forest'] as const) {
+			assert.deepEqual(
+				strokes(await drawIn(code, theme)),
+				strokes(await drawIn(own({ theme }, code), theme)),
+			);
+		}
+	}
+	const painted = strokes(
+		await drawIn(own({ themeVariables: { git1: '#1a1a1a' } }, git), 'dark'),
+	);
+	assert.ok(painted.includes('#1a1a1a') && painted.includes('#65007b'));
+});
+
 test('ガントチャートの右端の節目の名前が、ひし形に重ならない（#1031）', async () => {
 	const names = [
 		'公開',
