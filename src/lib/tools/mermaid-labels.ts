@@ -43,6 +43,7 @@ const LABEL_PARTS = new RegExp(
 		String.raw`^${GAP}(?:callback|click|link)[^\S\r\n]+(?![ox]?(?:--|==|-\.)|[&:<|}~])\S[^"\r\n]*".*`,
 		String.raw`\bicon["']?${GAP}:${GAP}["']?[\w-]+:[\w-]+(?=["']?${GAP}(?:[,}]|$))`,
 		String.raw`(^${GAP}::icon\([^)\r\n]*\)${GAP}$)`,
+		// 先に f を確かめるのは、空白が長く続く所で、前の空白を何度も読み直さないため
 		String.raw`(?=f)(?<=^${GAP}subgraph[^\S\r\n]${GAP})((?:${ICON})+)$`,
 		`(?=[<f])(?:(${OPEN}${RUN}${CLOSE}|${START}(?:${ICON})+(?=$))|((?:${OPEN}|${START})${RUN}|${RUN}(?:${CLOSE}|${END}))|(${RUN}))`,
 	].join('|'),

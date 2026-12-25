@@ -319,7 +319,7 @@ describe('描く直前の本文の書き換え（#1001）', () => {
 		}
 	});
 
-	test('5万文字の入力でも、すぐに終わる', { timeout: 3000 }, () => {
+	test('5万文字の入力でも、すぐに終わる', () => {
 		for (const part of [
 			'<small>',
 			'</div> ',
@@ -331,9 +331,14 @@ describe('描く直前の本文の書き換え（#1001）', () => {
 			'　',
 			'あ_',
 		]) {
-			const code = `flowchart LR\n  A[<p fa:fa-a${part.repeat(50_000 / part.length)}`;
-			removeUndrawableLabelMarkup(code, 'flowchart-v2');
-			hasMisreadUnderscore(code);
+			for (const start of ['[<p fa:fa-a', '>']) {
+				const code = `flowchart LR\n  A${start}${part.repeat(50_000 / part.length)}`;
+				const started = performance.now();
+				removeUndrawableLabelMarkup(code, 'flowchart-v2');
+				hasMisreadUnderscore(code);
+				const elapsed = performance.now() - started;
+				assert.ok(elapsed < 1000, `${code.slice(0, 40)}: ${elapsed}ms`);
+			}
 		}
 	});
 });
