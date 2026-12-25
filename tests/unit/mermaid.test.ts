@@ -604,6 +604,16 @@ test('図の中で色を指定した図には、画面の配色に合わせた�
 		),
 		inks(await drawIn(GIT_CODE, 'forest')),
 	);
+	// パケット図の色は、v12 までの書き方（packet の欄）でも指定できる
+	const [title] = readLabels(
+		await drawIn(
+			`%%{init: {'themeVariables': {'packet': {'titleColor': '#ff0000'}}}}%%\npacket-beta\n title 題\n 0-15: "a"`,
+			'base',
+			MONO_DARK,
+		),
+		/^packetTitle/,
+	);
+	assert.equal(title.ink, '#ff0000');
 	// C4 の箱の色と文字の色
 	const container = readLabels(
 		await own(
