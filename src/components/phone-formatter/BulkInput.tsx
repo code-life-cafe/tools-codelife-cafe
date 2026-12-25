@@ -292,7 +292,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 						>
 							<Upload className="h-8 w-8 text-muted-foreground" />
 							<div className="text-center">
-								<p className="text-sm font-medium">
+								<p className="text-sm font-medium wrap-anywhere">
 									{csvFileName || 'CSVファイルをドラッグ＆ドロップ'}
 								</p>
 								<p className="text-xs text-muted-foreground mt-1">
