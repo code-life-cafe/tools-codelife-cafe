@@ -7,13 +7,13 @@ import {
 	PieChart,
 	Plus,
 	RotateCcw,
-	Share2,
 	Table,
 	Trash2,
 	Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { ChartPanel } from '@/components/csv-editor/ChartPanel';
 import { FilterPanel } from '@/components/csv-editor/FilterPanel';
 import { SheetPicker } from '@/components/csv-editor/SheetPicker';
@@ -40,6 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { CSV_EDITOR_ROWS_PER_PAGE } from '@/lib/constants';
 import { downloadBlob } from '@/lib/download';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import { csvEditorMcpTool } from '@/lib/tools/csv-editor.mcp';
@@ -64,7 +65,6 @@ import {
 	parseXlsx,
 	type SheetData,
 } from '@/lib/tools/xlsx-reader';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
 
@@ -89,17 +89,8 @@ export default function CsvEditor() {
 	const { delimiter, hasHeader } = settings;
 	const [activeTab, setActiveTab] = useState('input');
 	const [inputText, setInputText] = useState('');
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 
-	// 共有URLからアクセスされた場合の計測
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	// Multi-sheet XLSX support
 	const [sheets, setSheets] = useState<SheetData[]>([]);
@@ -202,11 +193,6 @@ export default function CsvEditor() {
 		setFilterGroup({ combinator: 'and', conditions: [] });
 		setSortKeys([]);
 	}, []);
-
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
 
 	// Parse CSV text input
 	const handleParse = () => {
@@ -547,21 +533,11 @@ export default function CsvEditor() {
 								ファイル読込 (.csv / .tsv / .xlsx)
 							</span>
 						</Button>
-						<Button
-							variant="outline"
+						<ShareSettingsButton
+							getShareUrl={generateShareUrl}
 							size="sm"
-							onClick={handleShare}
-							className={`h-8 flex items-center gap-1.5 ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-						>
-							<Share2 className="h-4 w-4" />
-							<span>
-								{shareCopyFailed
-									? 'コピーに失敗しました'
-									: shareCopied
-										? 'コピー完了！'
-										: '設定を共有'}
-							</span>
-						</Button>
+							className="h-8 flex items-center gap-1.5"
+						/>
 					</div>
 				</div>
 

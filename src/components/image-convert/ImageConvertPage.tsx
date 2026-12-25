@@ -6,14 +6,15 @@ import {
 	Loader2,
 	Package,
 	RefreshCw,
-	Share2,
 	Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { useBatchProcessing } from '@/lib/hooks/useBatchProcessing';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import { createId } from '@/lib/tools/image-common';
@@ -25,7 +26,6 @@ import {
 	validateImageFile,
 } from '@/lib/tools/image-convert';
 import { buildZip, dedupeZipNames } from '@/lib/tools/zip';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import {
 	ConvertOptionsPanel,
 	type ConvertUiOptions,
@@ -45,9 +45,6 @@ export function ImageConvertPage() {
 		DEFAULT_UI_OPTIONS,
 		sanitizeConvertSettings,
 	);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 	const [processedTarget, setProcessedTarget] = useState<TargetFormat>(
 		DEFAULT_UI_OPTIONS.target,
 	);
@@ -76,12 +73,7 @@ export function ImageConvertPage() {
 		onRunComplete: () => trackRun(),
 	});
 
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	/** 1ファイルを現在の設定で変換する */
 	const convertItem = useCallback(
@@ -140,11 +132,6 @@ export function ImageConvertPage() {
 		},
 		[updateOptions, clearCompletion],
 	);
-
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
 
 	const handleReconvert = useCallback(() => {
 		setProcessedTarget(options.target);
@@ -238,23 +225,11 @@ export function ImageConvertPage() {
 							<RefreshCw className="h-4 w-4" />
 							<span className="ml-1">この設定で再変換</span>
 						</Button>
-						<Button
-							variant="outline"
-							onClick={handleShare}
+						<ShareSettingsButton
+							getShareUrl={generateShareUrl}
 							disabled={processing}
-							className={
-								shareCopyFailed ? 'text-destructive border-destructive/50' : ''
-							}
-						>
-							<Share2 className="h-4 w-4" />
-							<span className="ml-1">
-								{shareCopyFailed
-									? 'コピーに失敗しました'
-									: shareCopied
-										? 'コピー完了！'
-										: '設定を共有'}
-							</span>
-						</Button>
+							labelClassName="ml-1"
+						/>
 						{doneCount >= 2 && (
 							<Button
 								variant="outline"

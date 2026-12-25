@@ -100,6 +100,19 @@ for (const tool of TOOLS) {
 			);
 		});
 
+		test('広げた状態で復元したあと標準幅へ戻せる', async ({ page }) => {
+			await page.goto(
+				`/${tool.id}?settings=${encodeSettings({ isExpanded: true })}`,
+			);
+			await page.locator('input[type="file"]').setInputFiles(FIXTURE);
+			await page.getByRole('button', { name: '標準幅' }).click();
+
+			const container = page.locator('#tool-layout-container');
+			await expect(container).not.toHaveClass(/max-w-full/);
+			await expect(container).toHaveClass(/max-w-\[800px\]/);
+			await expect(container).toHaveClass(/xl:max-w-5xl/);
+		});
+
 		test('共有URLパラメーターはlocalStorageより優先される', async ({
 			page,
 		}) => {

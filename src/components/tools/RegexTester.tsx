@@ -1,6 +1,7 @@
-import { MoveDiagonal2, Share2, Trash2, XCircle } from 'lucide-react';
+import { MoveDiagonal2, Trash2, XCircle } from 'lucide-react';
 import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import {
 	Accordion,
 	AccordionContent,
@@ -22,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import type { RegexResult } from '@/lib/tools/regex-tester';
@@ -36,7 +38,6 @@ import {
 	sanitizeRegexTesterPersistedSettings,
 	testRegex,
 } from '@/lib/tools/regex-tester';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 
 export default function RegexTester() {
 	const {
@@ -71,17 +72,8 @@ export default function RegexTester() {
 	);
 	const [includeInputsInShare, setIncludeInputsInShare] = useState(false);
 	const [text, setText] = useState('郵便番号: 100-0001 と 530-0001');
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 
-	// 共有URLからアクセスされた場合の計測
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings') || initialShared) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen, initialShared]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen, initialShared !== null);
 
 	// 読み込んだパターン・置換文字列をアドレスバーと履歴に残さない
 	// （フラグ等の設定は復元済みで、localStorageにも保存されている）。
@@ -190,19 +182,13 @@ export default function RegexTester() {
 		return nodes;
 	}, [text, result.matches, result.error, pattern]);
 
-	const handleShare = useCallback(async () => {
+	const getShareUrl = useCallback(() => {
 		const url = new URL(generateShareUrl());
 		url.hash = includeInputsInShare
 			? encodeRegexShareFragment({ pattern, replacement })
 			: '';
-		await copyShareUrl(url.toString());
-	}, [
-		generateShareUrl,
-		copyShareUrl,
-		includeInputsInShare,
-		pattern,
-		replacement,
-	]);
+		return url.toString();
+	}, [generateShareUrl, includeInputsInShare, pattern, replacement]);
 
 	return (
 		<div
@@ -218,21 +204,12 @@ export default function RegexTester() {
 						<div className="flex flex-wrap items-center justify-between gap-2 mb-2">
 							<Label className="text-sm font-medium">正規表現パターン</Label>
 							<div className="flex items-center gap-2">
-								<Button
-									onClick={handleShare}
-									variant="outline"
+								<ShareSettingsButton
+									getShareUrl={getShareUrl}
 									size="sm"
-									className={`h-8 text-xs rounded-xl flex items-center gap-1.5 ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-								>
-									<Share2 className="h-3 w-3" />
-									<span>
-										{shareCopyFailed
-											? 'コピーに失敗しました'
-											: shareCopied
-												? 'コピー完了！'
-												: '設定を共有'}
-									</span>
-								</Button>
+									className="h-8 text-xs rounded-xl flex items-center gap-1.5"
+									iconClassName="h-3 w-3"
+								/>
 								<Select
 									onValueChange={(val) => {
 										const pat = COMMON_PATTERNS.find((p) => p.label === val);

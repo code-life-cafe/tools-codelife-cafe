@@ -2,11 +2,12 @@
 // 状態: 読み込みフェーズ / テキストレイヤー / 選択レイヤー
 
 import { ImagePlus, Maximize2, Minimize2, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ExportBar } from '@/components/common/ExportBar';
 import { ImageDropzone } from '@/components/common/ImageDropzone';
 import { Button } from '@/components/ui/button';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { useToolLayoutWidth } from '@/lib/hooks/useToolLayoutWidth';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import {
 	createId,
@@ -144,35 +145,11 @@ export default function ImageTextPage() {
 		setSelectedId(null);
 	}, []);
 
-	const applyLayoutWidth = useCallback((expanded: boolean) => {
-		const container = document.getElementById('tool-layout-container');
-		if (!container) return;
-		if (expanded) {
-			container.classList.remove('max-w-[800px]', 'xl:max-w-5xl');
-			container.classList.add('max-w-full');
-		} else {
-			container.classList.remove('max-w-full');
-			container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-		}
-	}, []);
+	useToolLayoutWidth(isExpanded);
 
 	const toggleExpand = () => {
 		updateSettings({ isExpanded: !isExpanded });
 	};
-
-	useEffect(() => {
-		applyLayoutWidth(isExpanded);
-	}, [isExpanded, applyLayoutWidth]);
-
-	useEffect(() => {
-		return () => {
-			const container = document.getElementById('tool-layout-container');
-			if (container) {
-				container.classList.remove('max-w-full');
-				container.classList.add('max-w-[800px]', 'xl:max-w-5xl');
-			}
-		};
-	}, []);
 
 	const selectedLayer = layers.find((l) => l.id === selectedId) ?? null;
 
