@@ -180,6 +180,75 @@ for (const width of [375, 1440]) {
 	});
 }
 
+for (const { path, input, result, shown = result, widths } of [
+	{
+		path: '/mermaid/',
+		input: 'textarea',
+		result: '[aria-label^="Mermaidダイアグラムのプレビュー"]',
+		widths: [1024, 1280, 1536],
+	},
+	{
+		path: '/ogp/',
+		input: '#ogp-title',
+		result: '[data-testid="ogp-preview"]',
+		// 結果は画像で、中の文字を読めない
+		shown: '#ogp-title',
+		widths: [390, 1280],
+	},
+	{
+		path: '/markdown/',
+		input: '[aria-label="Markdown入力"]',
+		result: '[data-testid="markdown-preview"]',
+		widths: [390],
+	},
+	{
+		path: '/ai-spreadsheet-prompt/',
+		input: '#spreadsheetInput',
+		result: '#promptOutput',
+		widths: [390],
+	},
+]) {
+	for (const width of widths) {
+		test(`空白のない長い1行を入れても、入力欄・結果・ページの幅が変わらない（${path} ${width}px、#1030）`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.goto(path);
+			const editor = page.locator(input);
+			const measure = () =>
+				page.evaluate(
+					(selectors) => ({
+						widths: selectors.map(
+							(selector) =>
+								document.querySelector(selector)?.getBoundingClientRect().width,
+						),
+						overflow:
+							document.documentElement.scrollWidth -
+							document.documentElement.clientWidth,
+					}),
+					[input, result],
+				);
+			const enter = async (label: string) => {
+				await editor.fill(`flowchart LR\n  A["${label}"] --> B`);
+				// 入力が結果に反映されてから測る
+				await expect(page.locator(shown)).toContainText(label);
+			};
+
+			await enter('短い文字');
+			const before = await measure();
+			expect(before.widths[0]).toBeGreaterThan(0);
+			expect(before.overflow).toBe(0);
+
+			await enter('a'.repeat(300));
+			expect(await measure()).toEqual(before);
+			// 長い1行は、入力欄の中で折り返して読める
+			expect(
+				await editor.evaluate((el) => el.scrollWidth - el.clientWidth),
+			).toBe(0);
+		});
+	}
+}
+
 for (const { width, height } of [
 	{ width: 375, height: 900 },
 	{ width: 1440, height: 900 },
