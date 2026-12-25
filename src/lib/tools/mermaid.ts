@@ -428,6 +428,14 @@ function recolorGanttLabels(svg: string, outsideColor?: string): string {
 	);
 }
 
+/** 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする */
+function nameMermaidSvg(svg: string): string {
+	return svg.replace(
+		/^<svg (?![^>]*aria-labelledby=)/,
+		'<svg aria-label="Mermaidの図" ',
+	);
+}
+
 /** 図の中で指定したテーマ。図の種類の欄（flowchart など）の指定は、全体の指定より優先される */
 function findOwnTheme(
 	config: MermaidConfig,
@@ -516,10 +524,11 @@ export async function renderMermaidSvg(
 		})
 		.catch(explainLimit);
 	assertMermaidSvgNoExternalImages(rendered.svg);
-	const svg =
+	const svg = nameMermaidSvg(
 		rendered.diagramType === 'gantt'
 			? recolorGanttLabels(rendered.svg, colors.taskTextOutsideColor)
-			: rendered.svg;
+			: rendered.svg,
+	);
 	if (!ownTheme) return { svg };
 	const ownBackground: string =
 		prepared.config.themeVariables?.background ??
