@@ -7,7 +7,10 @@ import {
 	getCanvasPixel,
 	imagePointToPage,
 } from './helpers/canvas';
-import { findTabPanelProblems } from './helpers/tab-panels';
+import {
+	findTabPanelProblems,
+	findUnnamedTablists,
+} from './helpers/tab-panels';
 
 const FIXTURE = path.join(
 	process.cwd(),
@@ -126,6 +129,7 @@ test.describe('画像モザイク・ぼかし', () => {
 	}) => {
 		await uploadSample(page);
 		expect(await findTabPanelProblems(page)).toEqual([]);
+		expect(await findUnnamedTablists(page)).toEqual([]);
 
 		await page.getByRole('tab', { name: '四角形' }).focus();
 		await page.keyboard.press('ArrowRight');

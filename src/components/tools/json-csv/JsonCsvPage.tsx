@@ -214,7 +214,7 @@ export function JsonCsvPage() {
 			className="gap-4"
 		>
 			{/* 変換方向トグル */}
-			<TabsList className="w-full grid grid-cols-2">
+			<TabsList aria-label="変換の向き" className="w-full grid grid-cols-2">
 				<TabsTrigger value="json-to-csv">JSON → CSV</TabsTrigger>
 				<TabsTrigger value="csv-to-json">CSV → JSON</TabsTrigger>
 			</TabsList>

@@ -174,7 +174,10 @@ export default function Mojibake() {
 				onValueChange={(value) => setMode(value as Mode)}
 				panelIdBase={tabsId}
 			>
-				<TabsList className="grid w-full grid-cols-2 rounded-xl bg-muted/50 p-1 group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit sm:group-data-[orientation=horizontal]/tabs:h-9">
+				<TabsList
+					aria-label="変換の向き"
+					className="grid w-full grid-cols-2 rounded-xl bg-muted/50 p-1 group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit sm:group-data-[orientation=horizontal]/tabs:h-9"
+				>
 					<TabsTrigger value="restore" className={TAB_TRIGGER_CLASS}>
 						文字化けを元に戻す
 					</TabsTrigger>
