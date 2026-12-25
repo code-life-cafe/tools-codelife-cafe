@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -21,6 +22,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { copyText } from '@/lib/clipboard';
 import { downloadBlob } from '@/lib/download';
 import { formatBytes } from '@/lib/format-bytes';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useSingleResultProcessing } from '@/lib/hooks/useSingleResultProcessing';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
@@ -68,6 +70,7 @@ type TextResult = {
 
 const EMPTY_PAGE_MESSAGE =
 	'文字データを取得できませんでした。画像PDFや空白ページの可能性があります';
+const EMPTY_OUTPUT_MESSAGE = 'テキストが空のため、コピー・保存できません。';
 const FILE_READ_FAILED_MESSAGE =
 	'ファイルを読み込めませんでした。ファイルが移動・削除されていないか、別のアプリで開かれていないか確認して、もう一度お試しください。';
 const LOAD_FAILED_MESSAGE =
@@ -130,11 +133,7 @@ export default function PdfToText() {
 		onRunComplete: () => trackRun(),
 	});
 
-	// 共有URL（settings クエリ）からの来訪を計測する（設定値のみ。本文は含まない）
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) trackSharedUrlOpen();
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	currentResultIdRef.current = result?.id ?? null;
 
@@ -317,6 +316,7 @@ export default function PdfToText() {
 	);
 	const characterCount = useMemo(() => countCharacters(text), [text]);
 	const hasContent = text.trim() !== '';
+	const isOutputEmpty = !hasContent && outputError === null;
 	const canUseOutput =
 		!!result && !processing && outputError === null && hasContent;
 
@@ -420,8 +420,19 @@ export default function PdfToText() {
 							>
 								「1-3,5,8-」のようにカンマ区切りで指定します。重複は1回にまとめ、ページ順に出力します。
 							</p>
+							<TypingErrorStatus
+								message={
+									rangeInput.trim() === ''
+										? '抽出するページを入力してください。'
+										: null
+								}
+								resetKey={rangeInput}
+							/>
 							{rangeInput.trim() === '' && (
-								<p className="text-xs text-destructive">
+								<p
+									className="text-xs text-destructive"
+									data-testid="pdf-to-text-range-empty"
+								>
 									抽出するページを入力してください。
 								</p>
 							)}
@@ -625,9 +636,16 @@ export default function PdfToText() {
 											{outputError}
 										</p>
 									)}
-									{!hasContent && outputError === null && (
-										<p className="text-xs text-destructive">
-											テキストが空のため、コピー・保存できません。
+									<TypingErrorStatus
+										message={isOutputEmpty ? EMPTY_OUTPUT_MESSAGE : null}
+										resetKey={text}
+									/>
+									{isOutputEmpty && (
+										<p
+											className="text-xs text-destructive"
+											data-testid="pdf-to-text-output-empty"
+										>
+											{EMPTY_OUTPUT_MESSAGE}
 										</p>
 									)}
 									<div className="flex flex-wrap items-center gap-2">

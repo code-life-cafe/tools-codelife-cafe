@@ -87,7 +87,7 @@ describe('runBatch — 選択と処理開始を分離する2段階フロー', ()
 		];
 		tracker.track(held);
 
-		// startHeld を一度も呼ばずに clear() 相当の操作を行う
+		// 処理を一度も開始せずに clear() 相当の操作を行う
 		tracker.releaseAll(release);
 
 		assert.deepEqual(released, ['blob:1', 'blob:2']);
@@ -145,6 +145,47 @@ describe('runBatch — 選択と処理開始を分離する2段階フロー', ()
 		assert.deepEqual(released, ['blob:stale-result']);
 	});
 
+	it('中断した回の遅れた失敗は、次の回に同じアイテムを処理していても行のエラーにしない', async () => {
+		const runner = createRunTracker();
+		const items: Item[] = [{ id: '1', status: 'pending', url: 'blob:1' }];
+		const events: string[] = [];
+		const record = (run: string) =>
+			noopHandlers({
+				onItemSuccess: (item) => events.push(`${run}:success:${item.id}`),
+				onItemError: (item) => events.push(`${run}:error:${item.id}`),
+				onProgress: () => events.push(`${run}:progress`),
+				onRunComplete: () => events.push(`${run}:complete`),
+			});
+
+		let failFirst: (reason: Error) => void = () => {};
+		const first = runBatch(
+			runner,
+			items,
+			() =>
+				new Promise<Partial<Item>>((_resolve, reject) => {
+					failFirst = reject;
+				}),
+			record('first'),
+			'失敗しました',
+		);
+		runner.cancel();
+		const second = runBatch(
+			runner,
+			items,
+			async () => ({}),
+			record('second'),
+			'失敗しました',
+		);
+		failFirst(new Error('遅れた失敗'));
+		await Promise.all([first, second]);
+
+		assert.deepEqual(events, [
+			'second:success:1',
+			'second:progress',
+			'second:complete',
+		]);
+	});
+
 	it('結果クリア時のObjectURL解放: 完了後にアイテムを差し替えると、旧アイテムのリソースが解放される', () => {
 		const tracker = createResourceTracker<Item>();
 		const revoked: string[] = [];
@@ -198,5 +239,94 @@ describe('runBatch — 選択と処理開始を分離する2段階フロー', ()
 		);
 
 		assert.deepEqual(results, ['result-v1', 'result-v2']);
+	});
+});
+
+describe('runBatch — 保存するファイルの作成（#1025）', () => {
+	const items: Item[] = [{ id: '1', status: 'pending', url: 'blob:1' }];
+	const record = (events: string[]) =>
+		noopHandlers({
+			onProgress: () => events.push('progress'),
+			onRunComplete: () => events.push('complete'),
+		});
+	const outputHandlers = (events: string[]) => ({
+		...record(events),
+		onOutputStart: () => events.push('output:start'),
+		onOutputError: () => events.push('output:error'),
+	});
+
+	it('作り終えてから完了にし、保存は1回だけ始める', async () => {
+		const events: string[] = [];
+		await runBatch(
+			createRunTracker(),
+			items,
+			async () => ({}),
+			outputHandlers(events),
+			'失敗しました',
+			async () => {
+				events.push('prepare');
+				return () => events.push('deliver');
+			},
+		);
+		assert.deepEqual(events, [
+			'progress',
+			'output:start',
+			'prepare',
+			'complete',
+			'deliver',
+		]);
+	});
+
+	it('作成中に中断したら、保存も完了もエラーも出さない', async () => {
+		for (const outcome of ['resolve', 'reject'] as const) {
+			const runner = createRunTracker();
+			const events: string[] = [];
+			await runBatch(
+				runner,
+				items,
+				async () => ({}),
+				outputHandlers(events),
+				'失敗しました',
+				async () => {
+					runner.cancel();
+					if (outcome === 'reject') throw new Error('zip');
+					return () => events.push('deliver');
+				},
+			);
+			assert.deepEqual(events, ['progress', 'output:start'], outcome);
+		}
+	});
+
+	it('作成に失敗したら完了にせず、失敗を知らせる', async () => {
+		const events: string[] = [];
+		await runBatch(
+			createRunTracker(),
+			items,
+			async () => ({}),
+			outputHandlers(events),
+			'失敗しました',
+			async () => {
+				throw new Error('zip');
+			},
+		);
+		assert.deepEqual(events, ['progress', 'output:start', 'output:error']);
+	});
+
+	it('全件失敗したら、ファイルを作らずに完了にする', async () => {
+		const events: string[] = [];
+		await runBatch(
+			createRunTracker(),
+			items,
+			async () => {
+				throw new Error('boom');
+			},
+			outputHandlers(events),
+			'失敗しました',
+			async () => {
+				events.push('prepare');
+				return () => {};
+			},
+		);
+		assert.deepEqual(events, ['progress', 'complete']);
 	});
 });

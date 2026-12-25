@@ -1,20 +1,24 @@
 // ImageEditPage — 画像クロップ・回転・反転ツールのオーケストレーター
 // FileDropzone で受け取り → CropOverlay + EditToolbar で操作 → EditPreview で確認 → DL/ZIP
 
-import { CheckCircle2, Download, Loader2, Trash2 } from 'lucide-react';
+import { Download, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { BatchOutcomeNotice } from '@/components/common/BatchOutcomeNotice';
+import { BatchProgressBar } from '@/components/common/BatchProgressBar';
+import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
+import { downloadBlob } from '@/lib/download';
 import { useBatchProcessing } from '@/lib/hooks/useBatchProcessing';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { createId } from '@/lib/tools/image-common';
 import {
 	applyEdit,
+	buildEditedZip,
 	type CropRect,
 	computeCenterCrop,
 	DEFAULT_EDIT_OPS,
 	downloadEditedFile,
-	downloadEditedZip,
 	type EditOps,
 	type EditResult,
 	loadBitmap,
@@ -41,6 +45,12 @@ type EditItem = {
 	bitmap: ImageBitmap | null;
 };
 
+async function prepareDownload(results: EditResult[]): Promise<() => void> {
+	if (results.length === 1) return () => downloadEditedFile(results[0]);
+	const zip = await buildEditedZip(results);
+	return () => downloadBlob(zip, 'edited.zip');
+}
+
 function releaseEditItem(item: EditItem): void {
 	URL.revokeObjectURL(item.previewUrl);
 	item.bitmap?.close();
@@ -51,32 +61,24 @@ export default function ImageEditPage() {
 	const [editOps, setEditOps] = useState<EditOps>(DEFAULT_EDIT_OPS);
 	const [aspectPreset, setAspectPreset] = useState<AspectPreset>('free');
 	const [crop, setCrop] = useState<CropRect | null>(null);
-	// 実行中に生成された結果を直接蓄積する（itemsのstate反映を待たずに完了時点でダウンロードするため）
-	const resultsRef = useRef<EditResult[]>([]);
+	const processRef = useRef<HTMLButtonElement>(null);
 
 	const {
 		items,
 		processing,
+		preparingOutput,
 		progress,
-		completion,
+		outcome,
 		error,
 		setError,
 		hold,
-		startHeld,
+		reprocess,
+		cancel,
 		clear: clearBatch,
 	} = useBatchProcessing<EditItem>({
 		fallbackErrorMessage: '処理に失敗しました',
 		releaseItem: releaseEditItem,
-		onRunComplete: () => {
-			trackRun();
-			const results = resultsRef.current;
-			resultsRef.current = [];
-			if (results.length === 1) {
-				downloadEditedFile(results[0]);
-			} else if (results.length > 1) {
-				void downloadEditedZip(results);
-			}
-		},
+		onRunComplete: () => trackRun(),
 	});
 
 	const isBatch = items.length > 1;
@@ -188,8 +190,9 @@ export default function ImageEditPage() {
 	}, [editOps, crop, singleBitmap]);
 
 	const handleProcess = useCallback(() => {
-		resultsRef.current = [];
-		startHeld(async (item) => {
+		// 回ごとの配列に貯め、中断した回の遅れた結果が次の回のダウンロードへ混ざらないようにする
+		const results: EditResult[] = [];
+		const processItem = async (item: EditItem) => {
 			if (!item.bitmap) {
 				throw new Error('画像の読み込みに失敗しました');
 			}
@@ -213,24 +216,22 @@ export default function ImageEditPage() {
 			}
 
 			const result = await applyEdit(item.bitmap, ops, item.file.name);
-			resultsRef.current.push(result);
+			results.push(result);
 			return {};
-		});
-	}, [startHeld, editOps, crop, isBatch, aspectPreset]);
+		};
+		reprocess(
+			(it) => ({ ...it, status: 'pending' as const, error: undefined }),
+			processItem,
+			() => prepareDownload(results),
+		);
+	}, [reprocess, editOps, crop, isBatch, aspectPreset]);
 
 	const handleClear = useCallback(() => {
 		clearBatch();
-		resultsRef.current = [];
 		setCrop(null);
 		setEditOps(DEFAULT_EDIT_OPS);
 		setAspectPreset('free');
 	}, [clearBatch]);
-
-	const completionText = completion
-		? completion.failed > 0
-			? `処理完了: ${completion.total}件中${completion.done}件が完了、${completion.failed}件はエラーでした。`
-			: `処理完了: ${completion.done}件の画像を処理しました。`
-		: null;
 
 	return (
 		<div className="space-y-6">
@@ -335,29 +336,23 @@ export default function ImageEditPage() {
 						/>
 
 						<div className="flex flex-col gap-2 pt-2 border-t border-border">
-							<Button
+							<BusyButton
+								ref={processRef}
 								onClick={handleProcess}
-								disabled={processing}
+								busy={processing}
 								className="w-full"
 							>
 								{processing ? (
-									<>
-										<Loader2 className="size-4 animate-spin" />
-										<span className="ml-1">
-											処理中… {progress.done}/{progress.total}
-										</span>
-									</>
+									<Loader2 className="size-4 animate-spin" />
 								) : (
-									<>
-										<Download className="size-4" />
-										<span className="ml-1">
-											{isBatch
-												? `${items.length}枚をZIPでダウンロード`
-												: 'ダウンロード'}
-										</span>
-									</>
+									<Download className="size-4" />
 								)}
-							</Button>
+								<span className="ml-1">
+									{isBatch
+										? `${items.length}枚をZIPでダウンロード`
+										: 'ダウンロード'}
+								</span>
+							</BusyButton>
 							<Button
 								variant="ghost"
 								size="sm"
@@ -370,33 +365,22 @@ export default function ImageEditPage() {
 						</div>
 
 						{processing && (
-							<div
-								className="h-2 w-full overflow-hidden rounded-full bg-muted"
-								role="progressbar"
-								aria-valuenow={progress.done}
-								aria-valuemin={0}
-								aria-valuemax={progress.total}
-							>
-								<div
-									className="h-full rounded-full bg-primary transition-all duration-200"
-									style={{
-										width: `${progress.total > 0 ? (progress.done / progress.total) * 100 : 0}%`,
-									}}
-								/>
-							</div>
+							<BatchProgressBar
+								label={preparingOutput && isBatch ? 'ZIPを作成中…' : '処理中…'}
+								progress={progress}
+								onCancel={cancel}
+								returnFocusRef={processRef}
+							/>
 						)}
 
-						{completionText && !processing && (
-							<div
-								className="flex items-start gap-2 rounded-lg border border-safety/30 bg-safety/10 p-3 text-sm"
-								role="status"
-								aria-live="polite"
-								data-testid="edit-completion"
-							>
-								<CheckCircle2 className="mt-0.5 size-4 shrink-0 text-safety" />
-								<p className="font-medium text-foreground">{completionText}</p>
-							</div>
-						)}
+						<BatchOutcomeNotice
+							outcome={outcome}
+							successText={({ done }) =>
+								`処理完了: ${done}件の画像を処理しました。`
+							}
+							savableCount={null}
+							data-testid="edit-completion"
+						/>
 					</div>
 				</div>
 			)}

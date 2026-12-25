@@ -38,12 +38,14 @@ const WARNING_LABELS: Record<NonNullable<CompressResult['warning']>, string> = {
 
 interface CompressResultListProps {
 	items: CompressItem[];
+	processing: boolean;
 	onDownload: (item: CompressItem) => void;
 	onDownloadOriginal: (item: CompressItem) => void;
 }
 
 export function CompressResultList({
 	items,
+	processing,
 	onDownload,
 	onDownloadOriginal,
 }: CompressResultListProps) {
@@ -73,7 +75,7 @@ export function CompressResultList({
 							onClick={() => item.status === 'done' && setPreview(item)}
 							className="group flex w-fit shrink-0 items-center gap-2 rounded-lg border border-border bg-muted/20 p-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5 disabled:cursor-default disabled:hover:border-border disabled:hover:bg-muted/20"
 							disabled={item.status !== 'done'}
-							aria-label="変換前後を拡大して比較"
+							aria-label={`${item.file.name}の変換前・変換後を拡大して比較`}
 						>
 							<figure className="space-y-1">
 								<div className="overflow-hidden rounded border border-border bg-[repeating-conic-gradient(#0001_0_25%,transparent_0_50%)] bg-[length:10px_10px]">
@@ -98,10 +100,12 @@ export function CompressResultList({
 										/>
 									) : (
 										<div className="flex h-14 w-14 items-center justify-center bg-muted/40 text-muted-foreground">
-											{item.status === 'pending' ? (
+											{item.status === 'error' ? (
+												<AlertTriangle className="h-4 w-4" />
+											) : processing ? (
 												<Loader2 className="h-4 w-4 animate-spin" />
 											) : (
-												<AlertTriangle className="h-4 w-4" />
+												<ImageIcon className="h-4 w-4" />
 											)}
 										</div>
 									)}
@@ -123,8 +127,14 @@ export function CompressResultList({
 
 							{item.status === 'pending' && (
 								<p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-									<Loader2 className="h-3.5 w-3.5 animate-spin" />
-									処理中…
+									{processing ? (
+										<>
+											<Loader2 className="h-3.5 w-3.5 animate-spin" />
+											処理中…
+										</>
+									) : (
+										'未処理'
+									)}
 								</p>
 							)}
 
@@ -143,11 +153,14 @@ export function CompressResultList({
 										<span className="font-medium text-foreground">
 											{formatBytes(result.compressedSize)}
 										</span>
-										<span className="text-muted-foreground/70">
+										<span>
 											({result.width}×{result.height})
 										</span>
 										{larger ? (
-											<Badge variant="outline" className="text-amber-600">
+											<Badge
+												variant="outline"
+												className="text-amber-700 dark:text-amber-500"
+											>
 												削減なし
 											</Badge>
 										) : (
@@ -157,7 +170,7 @@ export function CompressResultList({
 										)}
 									</div>
 									{result.warning && (
-										<p className="mt-1 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-500">
+										<p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-500">
 											<AlertTriangle className="h-3.5 w-3.5 shrink-0" />
 											{WARNING_LABELS[result.warning]}
 										</p>

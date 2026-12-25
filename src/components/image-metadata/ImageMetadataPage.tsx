@@ -1,5 +1,8 @@
 import { CheckCircle2, Download, Loader2, Trash2 } from 'lucide-react';
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
+import { BatchOutcomeNotice } from '@/components/common/BatchOutcomeNotice';
+import { BatchProgressBar } from '@/components/common/BatchProgressBar';
+import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,18 +58,26 @@ export function ImageMetadataPage() {
 	const { trackRun } = useToolAnalytics('image-metadata');
 	const [options, setOptions] = useState<StripMetadataOptions>(DEFAULT_OPTIONS);
 
+	const stripRef = useRef<HTMLButtonElement>(null);
+
 	const {
 		items,
 		processing,
 		progress,
+		outcome,
 		error,
 		setError,
+		clearOutcome,
 		append,
 		removeItem,
-		startHeld,
+		reprocess,
+		cancel,
 	} = useBatchProcessing<MetadataItem>({
 		fallbackErrorMessage: '処理に失敗しました。',
 		releaseItem: releaseMetadataItem,
+		releasePatch: (patch) => {
+			if (patch.resultUrl) URL.revokeObjectURL(patch.resultUrl);
+		},
 		onRunComplete: () => trackRun(), // メタデータ削除実行の分析計測
 	});
 
@@ -99,14 +110,23 @@ export function ImageMetadataPage() {
 	);
 
 	const processAll = useCallback(() => {
-		startHeld(async (item) => {
-			const result = await stripImageMetadata(item.file, options);
-			// オプション変更後の再実行では前回の resultUrl が残っているため、先に解放してから差し替える
-			if (item.resultUrl) URL.revokeObjectURL(item.resultUrl);
-			const resultUrl = URL.createObjectURL(result.blob);
-			return { result, resultUrl };
-		});
-	}, [startHeld, options]);
+		reprocess(
+			(it) => {
+				if (it.resultUrl) URL.revokeObjectURL(it.resultUrl);
+				return {
+					...it,
+					status: 'pending' as const,
+					result: undefined,
+					resultUrl: undefined,
+					error: undefined,
+				};
+			},
+			async (item) => {
+				const result = await stripImageMetadata(item.file, options);
+				return { result, resultUrl: URL.createObjectURL(result.blob) };
+			},
+		);
+	}, [reprocess, options]);
 
 	const downloadAll = useCallback(async () => {
 		const done = items.filter((item) => item.result);
@@ -137,6 +157,7 @@ export function ImageMetadataPage() {
 				onFileSelect={(file) => onFiles([file])}
 				onFilesSelect={onFiles}
 				onValidationError={setError}
+				disabled={processing}
 			/>
 
 			<div className="rounded-xl border border-border bg-card p-4">
@@ -209,9 +230,11 @@ export function ImageMetadataPage() {
 			)}
 
 			<div className="flex flex-wrap gap-3">
-				<Button
+				<BusyButton
+					ref={stripRef}
 					onClick={processAll}
-					disabled={processing || items.length === 0}
+					busy={processing}
+					disabled={items.length === 0}
 				>
 					{processing ? (
 						<Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -219,16 +242,34 @@ export function ImageMetadataPage() {
 						<CheckCircle2 className="mr-2 h-4 w-4" />
 					)}
 					メタデータを削除
-				</Button>
+				</BusyButton>
 				<Button
 					variant="secondary"
 					onClick={downloadAll}
-					disabled={doneCount === 0}
+					disabled={processing || doneCount === 0}
 				>
 					<Download className="mr-2 h-4 w-4" />
 					結果をダウンロード{doneCount > 1 ? '（ZIP）' : ''}
 				</Button>
 			</div>
+
+			{processing && (
+				<BatchProgressBar
+					label="処理中…"
+					progress={progress}
+					onCancel={cancel}
+					returnFocusRef={stripRef}
+				/>
+			)}
+
+			<BatchOutcomeNotice
+				outcome={outcome}
+				successText={({ done }) =>
+					`処理完了: ${done}件の画像からメタデータを削除しました。結果をダウンロードできます。`
+				}
+				savableCount={doneCount}
+				data-testid="metadata-completion"
+			/>
 
 			<div className="grid gap-4 md:grid-cols-2">
 				{items.map((item) => (
@@ -277,7 +318,11 @@ export function ImageMetadataPage() {
 								type="button"
 								variant="ghost"
 								size="icon"
-								onClick={() => removeItem(item.id)}
+								onClick={() => {
+									removeItem(item.id);
+									clearOutcome();
+								}}
+								disabled={processing}
 								aria-label="削除"
 							>
 								<Trash2 className="h-4 w-4" />

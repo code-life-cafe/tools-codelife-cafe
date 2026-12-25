@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Calendar } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -156,7 +157,7 @@ export default function WarekiConverter() {
 		if (value === NO_MONTH_DAY) setWarekiDay(NO_MONTH_DAY);
 	};
 
-	const { table, error } = useMemo((): {
+	const conversion = useMemo((): {
 		table: ConversionTableResult | null;
 		error: string | null;
 	} => {
@@ -203,6 +204,7 @@ export default function WarekiConverter() {
 		rangeYears,
 		referenceDate,
 	]);
+	const { table, error } = conversion;
 
 	const copyText = useMemo(() => {
 		if (!table || error) return '';
@@ -222,6 +224,7 @@ export default function WarekiConverter() {
 			onKeyDownCapture={markRunInteraction}
 			onInputCapture={markRunInteraction}
 		>
+			<TypingErrorStatus message={error} resetKey={conversion} />
 			{/* Direction toggle */}
 			<div className="flex items-center gap-3">
 				<Label className="text-sm font-medium whitespace-nowrap">
@@ -340,7 +343,10 @@ export default function WarekiConverter() {
 				</div>
 				<CardContent className="p-6 sm:p-8 space-y-4">
 					{error ? (
-						<div className="text-center text-red-500 py-4 font-medium">
+						<div
+							className="text-center text-red-500 py-4 font-medium"
+							data-testid="wareki-error"
+						>
 							{error}
 						</div>
 					) : table ? (

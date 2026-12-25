@@ -4,12 +4,13 @@ import {
 	Info,
 	Minimize2,
 	MoveDiagonal2,
-	Share2,
 	Wand2,
 } from 'lucide-react';
 import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CodeBlock from '@/components/common/CodeBlock';
 import CopyButton from '@/components/common/CopyButton';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -21,6 +22,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { downloadBlob } from '@/lib/download';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import {
@@ -30,7 +32,6 @@ import {
 	minifyJson,
 	sanitizeJsonFormatterSettings,
 } from '@/lib/tools/json-formatter';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { jsonFormatterTool } from '@/lib/webmcp/tools/json-formatter.webmcp';
 
@@ -58,17 +59,8 @@ export default function JsonFormatter() {
 	const [errorPosition, setErrorPosition] = useState<number | null>(null);
 	// 空欄で実行したときの案内（プレースホルダーを入力済みと誤解しやすいため）
 	const [emptyNotice, setEmptyNotice] = useState(false);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 
-	// 共有URLからアクセスされた場合の計測
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	const currentErrorLine =
 		errorPosition !== null && input
@@ -176,18 +168,21 @@ export default function JsonFormatter() {
 		[indent],
 	);
 
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
-
 	return (
 		<div className="space-y-6">
+			<TypingErrorStatus
+				message={
+					error && currentErrorLine
+						? `${error} （${currentErrorLine}行目付近）`
+						: error
+				}
+				resetKey={input}
+			/>
 			{/* Error Banner */}
 			{error && (
 				<div className="flex items-start gap-2 rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive">
 					<AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-					<p>
+					<p id="json-error">
 						{error}{' '}
 						{currentErrorLine && (
 							<span className="font-bold">（{currentErrorLine}行目付近）</span>
@@ -244,21 +239,11 @@ export default function JsonFormatter() {
 					</div>
 				</div>
 
-				<Button
-					onClick={handleShare}
-					variant="outline"
+				<ShareSettingsButton
+					getShareUrl={generateShareUrl}
 					size="sm"
-					className={`ml-auto flex items-center gap-1.5 ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-				>
-					<Share2 className="h-4 w-4" />
-					<span>
-						{shareCopyFailed
-							? 'コピーに失敗しました'
-							: shareCopied
-								? 'コピー完了！'
-								: '設定を共有'}
-					</span>
-				</Button>
+					className="ml-auto flex items-center gap-1.5"
+				/>
 			</div>
 
 			{/* Input */}
@@ -297,6 +282,8 @@ export default function JsonFormatter() {
 						value={input}
 						onChange={(e) => handleInputChange(e.target.value)}
 						onScroll={handleInputScroll}
+						aria-invalid={error ? true : undefined}
+						aria-describedby={error ? 'json-error' : undefined}
 						placeholder={'例: {"name":"太郎","age":30,"city":"東京"}'}
 						resize="none"
 						className="h-full min-h-0 flex-1 overflow-auto bg-transparent text-foreground font-mono-tool text-sm leading-5 p-3 border-none ring-0 shadow-none focus-visible:ring-0 rounded-none whitespace-pre"

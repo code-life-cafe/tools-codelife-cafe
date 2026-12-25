@@ -39,7 +39,9 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 			await page.getByTestId('strip-button').click();
 			await expect(page.getByText(ERROR, { exact: true })).toBeVisible();
 			await expect(page.getByTestId('strip-button')).toBeEnabled();
-			await expect(page.getByTestId('strip-completion')).toHaveCount(0);
+			await expect(page.getByTestId('strip-completion')).toHaveText(
+				'処理完了: 1件中0件が完了、1件はエラーでした。',
+			);
 			await expect(
 				page.getByRole('button', { name: 'ダウンロード', exact: true }),
 			).toHaveCount(0);
@@ -98,7 +100,7 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 		await expect(page.getByTestId('strip-completion')).not.toContainText('ZIP');
 	});
 
-	test('all failed formats produce neither a download nor a completion message', async ({
+	test('all failed formats report the errors without a download or a download message', async ({
 		page,
 	}) => {
 		const downloads: string[] = [];
@@ -109,7 +111,9 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 		await page.getByTestId('strip-button').click();
 		await expect(page.getByText(ERROR, { exact: true })).toHaveCount(2);
 		await expect(page.getByTestId('strip-button')).toBeEnabled();
-		await expect(page.getByTestId('strip-completion')).toHaveCount(0);
+		await expect(page.getByTestId('strip-completion')).toHaveText(
+			'処理完了: 2件中0件が完了、2件はエラーでした。',
+		);
 		await expect(
 			page.getByRole('button', { name: 'ダウンロード', exact: true }),
 		).toHaveCount(0);
@@ -161,5 +165,34 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 				zip.readUInt16LE(offset + 32);
 		}
 		expect(names).toEqual(['first_cleaned.jpg', 'last_cleaned.jpg']);
+	});
+
+	test('中身が壊れたJPEGは失敗として行に出し、保存しない（#1025）', async ({
+		page,
+	}) => {
+		const downloads: string[] = [];
+		page.on('download', (download) =>
+			downloads.push(download.suggestedFilename()),
+		);
+		// 先頭だけ JPEG で、画像データまでたどれない
+		await page.getByTestId('exif-input').setInputFiles({
+			name: 'broken.jpg',
+			mimeType: 'image/jpeg',
+			buffer: Buffer.concat([
+				Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+				Buffer.alloc(5000, 7),
+			]),
+		});
+		await page.getByTestId('strip-button').click();
+		await expect(page.getByTestId('strip-completion')).toHaveText(
+			'処理完了: 1件中0件が完了、1件はエラーでした。',
+		);
+		await expect(page.getByTestId('exif-results')).toContainText(
+			'画像データが見つからないため、処理できません。ファイルが壊れている可能性があります。',
+		);
+		await expect(
+			page.getByRole('button', { name: 'ダウンロード', exact: true }),
+		).toHaveCount(0);
+		expect(downloads).toEqual([]);
 	});
 });

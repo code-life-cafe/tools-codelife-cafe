@@ -1,6 +1,7 @@
-import { ChevronDown, Info, Plus, Share2, Trash2 } from 'lucide-react';
+import { ChevronDown, Info, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { Button } from '@/components/ui/button';
 import {
 	Collapsible,
@@ -32,6 +33,7 @@ import {
 	TabsTrigger,
 	tabsSharedPanelProps,
 } from '@/components/ui/tabs';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import {
@@ -46,7 +48,6 @@ import {
 	validateAmount,
 	validateQuantity,
 } from '@/lib/tools/tax';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { taxTool } from '@/lib/webmcp/tools/tax.webmcp';
 
@@ -118,22 +119,8 @@ export function TaxCalcPage() {
 		createInvoiceLine(1),
 		createInvoiceLine(2),
 	]);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 
-	// 共有URLからアクセスされた場合の計測
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
-
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	// --- WebMCP Tool Registration ---
 	useEffect(() => {
@@ -263,21 +250,11 @@ export function TaxCalcPage() {
 						<TabsTrigger value="invoice">複数明細（インボイス）</TabsTrigger>
 					</TabsList>
 				</Tabs>
-				<Button
-					onClick={handleShare}
-					variant="outline"
+				<ShareSettingsButton
+					getShareUrl={generateShareUrl}
 					size="sm"
-					className={`h-9 flex items-center gap-1.5 shrink-0 ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-				>
-					<Share2 className="h-4 w-4" />
-					<span>
-						{shareCopyFailed
-							? 'コピーに失敗しました'
-							: shareCopied
-								? 'コピー完了！'
-								: '設定を共有'}
-					</span>
-				</Button>
+					className="h-9 flex items-center gap-1.5 shrink-0"
+				/>
 			</div>
 
 			<div {...tabsSharedPanelProps(modeTabsId, mode)} className="space-y-6">

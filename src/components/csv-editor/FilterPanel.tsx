@@ -1,4 +1,5 @@
 import { Filter, Plus, Trash2, X } from 'lucide-react';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -127,9 +128,16 @@ export function FilterPanel({
 	};
 
 	const activeCount = filterGroup.conditions.length;
+	const conditionErrors = filterGroup.conditions.map(validateFilterCondition);
 
 	return (
 		<div className="bg-muted/20 p-4 rounded-xl border space-y-4 mb-4">
+			<TypingErrorStatus
+				message={conditionErrors
+					.flatMap((err, idx) => (err ? [`条件${idx + 1}: ${err}`] : []))
+					.join(' ')}
+				resetKey={filterGroup}
+			/>
 			<div className="flex items-center justify-between">
 				<div className="flex items-center gap-2">
 					<Filter className="h-4 w-4 text-primary" />
@@ -191,7 +199,7 @@ export function FilterPanel({
 							const col = columns.find((c) => c.id === cond.columnId);
 							const colType = col?.type ?? 'text';
 							const ops = OPERATORS_BY_TYPE[colType];
-							const err = validateFilterCondition(cond);
+							const err = conditionErrors[idx];
 
 							return (
 								<div

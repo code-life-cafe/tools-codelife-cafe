@@ -1,6 +1,7 @@
 import { AlertTriangle, Info, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import CronImportPanel from '@/components/tools/CronImportPanel';
 import CronWizardPanel from '@/components/tools/CronWizardPanel';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -184,6 +185,9 @@ export default function CronChecker() {
 	const githubCopy = schedule ? toGithubActionsSchedule(schedule) : null;
 	const awsCopy = schedule ? toAwsEventBridgeCron(schedule) : null;
 	const systemdCopy = schedule ? toSystemdOnCalendar(schedule) : null;
+	const unavailableFormats = [githubCopy, awsCopy]
+		.flatMap((copy) => (copy?.warning && !copy.value ? [copy.warning] : []))
+		.join(' ');
 
 	const reverseResult = useMemo(() => {
 		if (jaInput.trim() === '') return null;
@@ -213,6 +217,7 @@ export default function CronChecker() {
 			onKeyDownCapture={markRunInteraction}
 			onInputCapture={markRunInteraction}
 		>
+			<TypingErrorStatus message={unavailableFormats} resetKey={input} />
 			<div>
 				<Label
 					htmlFor="cron-checker-input"

@@ -1,19 +1,17 @@
 // ImageConvertPage — 画像形式変換ツールのオーケストレーター
 // 逐次処理 + 進捗表示。すべてブラウザ内で処理し、画像はサーバーに送信されない。
 
-import {
-	CheckCircle2,
-	Loader2,
-	Package,
-	RefreshCw,
-	Share2,
-	Trash2,
-} from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Package, RefreshCw, Trash2 } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import { BatchOutcomeNotice } from '@/components/common/BatchOutcomeNotice';
+import { BatchProgressBar } from '@/components/common/BatchProgressBar';
+import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { useBatchProcessing } from '@/lib/hooks/useBatchProcessing';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import { createId } from '@/lib/tools/image-common';
@@ -25,7 +23,6 @@ import {
 	validateImageFile,
 } from '@/lib/tools/image-convert';
 import { buildZip, dedupeZipNames } from '@/lib/tools/zip';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import {
 	ConvertOptionsPanel,
 	type ConvertUiOptions,
@@ -45,21 +42,20 @@ export function ImageConvertPage() {
 		DEFAULT_UI_OPTIONS,
 		sanitizeConvertSettings,
 	);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 	const [processedTarget, setProcessedTarget] = useState<TargetFormat>(
 		DEFAULT_UI_OPTIONS.target,
 	);
+
+	const reconvertRef = useRef<HTMLButtonElement>(null);
 
 	const {
 		items,
 		processing,
 		progress,
-		completion,
+		outcome,
 		error,
 		setError,
-		clearCompletion,
+		clearOutcome,
 		start,
 		reprocess,
 		cancel,
@@ -76,12 +72,7 @@ export function ImageConvertPage() {
 		onRunComplete: () => trackRun(),
 	});
 
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	/** 1ファイルを現在の設定で変換する */
 	const convertItem = useCallback(
@@ -116,7 +107,7 @@ export function ImageConvertPage() {
 				else errors.push(v.message);
 			}
 			setError(errors.length > 0 ? errors.join('\n') : null);
-			clearCompletion();
+			clearOutcome();
 			if (valid.length === 0) return;
 
 			const next: ConvertItem[] = valid.map(({ file, format }) => ({
@@ -129,22 +120,17 @@ export function ImageConvertPage() {
 			setProcessedTarget(options.target);
 			start(next, convertItem);
 		},
-		[options.target, setError, clearCompletion, start, convertItem],
+		[options.target, setError, clearOutcome, start, convertItem],
 	);
 
 	// オプション変更時は古い完了メッセージを消す（再変換するまで結果は前回のまま）
 	const handleOptionsChange = useCallback(
 		(next: ConvertUiOptions) => {
 			updateOptions(next);
-			clearCompletion();
+			clearOutcome();
 		},
-		[updateOptions, clearCompletion],
+		[updateOptions, clearOutcome],
 	);
-
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
 
 	const handleReconvert = useCallback(() => {
 		setProcessedTarget(options.target);
@@ -160,7 +146,6 @@ export function ImageConvertPage() {
 		}, convertItem);
 	}, [options.target, reprocess, convertItem]);
 
-	const handleCancel = cancel;
 	const handleClear = clear;
 
 	const handleDownload = useCallback((item: ConvertItem) => {
@@ -183,12 +168,6 @@ export function ImageConvertPage() {
 	}, [items]);
 
 	const doneCount = items.filter((it) => it.status === 'done').length;
-
-	const completionText = completion
-		? completion.failed > 0
-			? `変換完了: ${completion.total}件中${completion.done}件が完了、${completion.failed}件はエラーでした。`
-			: `変換完了: ${completion.done}件の画像を変換しました。結果を確認してダウンロードできます。`
-		: null;
 
 	return (
 		<div className="space-y-6">
@@ -234,27 +213,19 @@ export function ImageConvertPage() {
 					/>
 
 					<div className="flex flex-wrap items-center gap-2">
-						<Button onClick={handleReconvert} disabled={processing}>
+						<BusyButton
+							ref={reconvertRef}
+							onClick={handleReconvert}
+							busy={processing}
+						>
 							<RefreshCw className="h-4 w-4" />
 							<span className="ml-1">この設定で再変換</span>
-						</Button>
-						<Button
-							variant="outline"
-							onClick={handleShare}
+						</BusyButton>
+						<ShareSettingsButton
+							getShareUrl={generateShareUrl}
 							disabled={processing}
-							className={
-								shareCopyFailed ? 'text-destructive border-destructive/50' : ''
-							}
-						>
-							<Share2 className="h-4 w-4" />
-							<span className="ml-1">
-								{shareCopyFailed
-									? 'コピーに失敗しました'
-									: shareCopied
-										? 'コピー完了！'
-										: '設定を共有'}
-							</span>
-						</Button>
+							labelClassName="ml-1"
+						/>
 						{doneCount >= 2 && (
 							<Button
 								variant="outline"
@@ -272,57 +243,28 @@ export function ImageConvertPage() {
 					</div>
 
 					{processing && (
-						<div className="space-y-2" aria-live="polite">
-							<div className="flex items-center gap-2 text-sm text-muted-foreground">
-								<Loader2 className="h-4 w-4 animate-spin text-primary" />
-								<span>
-									変換中… {progress.done} / {progress.total}
-								</span>
-								<Button
-									variant="ghost"
-									size="sm"
-									className="ml-auto"
-									onClick={handleCancel}
-								>
-									キャンセル
-								</Button>
-							</div>
-							<div
-								className="h-2 w-full overflow-hidden rounded-full bg-muted"
-								role="progressbar"
-								aria-valuenow={progress.done}
-								aria-valuemin={0}
-								aria-valuemax={progress.total}
-							>
-								<div
-									className="h-full rounded-full bg-primary transition-all duration-200"
-									style={{
-										width: `${progress.total > 0 ? (progress.done / progress.total) * 100 : 0}%`,
-									}}
-								/>
-							</div>
-						</div>
+						<BatchProgressBar
+							label="変換中…"
+							progress={progress}
+							onCancel={cancel}
+							returnFocusRef={reconvertRef}
+						/>
 					)}
 
-					{completionText && !processing && (
-						<div
-							className="flex items-start gap-2 rounded-lg border border-safety/30 bg-safety/10 p-3 text-sm text-[#047857] dark:text-safety"
-							role="status"
-							aria-live="polite"
-							data-testid="convert-completion"
-						>
-							<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-							<div>
-								<p className="font-medium text-foreground">{completionText}</p>
-								<p className="mt-1 text-xs text-muted-foreground">
-									処理はブラウザ内で完了しています。必要な画像をダウンロードしてください。
-								</p>
-							</div>
-						</div>
-					)}
+					<BatchOutcomeNotice
+						outcome={outcome}
+						failureLabel="変換完了"
+						successText={({ done }) =>
+							`変換完了: ${done}件の画像を変換しました。結果を確認してダウンロードできます。`
+						}
+						detail="処理はブラウザ内で完了しています。必要な画像をダウンロードしてください。"
+						savableCount={doneCount}
+						data-testid="convert-completion"
+					/>
 
 					<ConvertResultList
 						items={items}
+						processing={processing}
 						target={processedTarget}
 						onDownload={handleDownload}
 					/>

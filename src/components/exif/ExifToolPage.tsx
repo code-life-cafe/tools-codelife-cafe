@@ -4,16 +4,17 @@
 
 import {
 	AlertTriangle,
-	CheckCircle2,
 	Download,
 	ExternalLink,
-	Loader2,
 	MapPin,
 	Package,
 	ShieldAlert,
 	Trash2,
 } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
+import { BatchOutcomeNotice } from '@/components/common/BatchOutcomeNotice';
+import { BatchProgressBar } from '@/components/common/BatchProgressBar';
+import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -86,42 +87,44 @@ function buildCleanedFileName(original: string): string {
 	return `${original.slice(0, dot)}_cleaned${original.slice(dot)}`;
 }
 
-async function downloadResults(results: StrippedResult[]): Promise<void> {
+async function prepareDownload(results: StrippedResult[]): Promise<() => void> {
 	if (results.length === 1) {
-		downloadBlob(results[0].blob, results[0].fileName);
-	} else if (results.length >= 2) {
-		const names = dedupeZipNames(results.map((r) => r.fileName));
-		const zip = await buildZip(
-			results.map((r, i) => ({ name: names[i], data: r.blob })),
-		);
-		downloadBlob(zip, 'cleaned.zip');
+		return () => downloadBlob(results[0].blob, results[0].fileName);
 	}
+	const names = dedupeZipNames(results.map((r) => r.fileName));
+	const zip = await buildZip(
+		results.map((r, i) => ({ name: names[i], data: r.blob })),
+	);
+	return () => downloadBlob(zip, 'cleaned.zip');
+}
+
+function autoDownloadText(count: number): string {
+	return count === 1
+		? 'ダウンロードが自動的に開始されます。'
+		: 'ZIPファイルが自動的にダウンロードされます。';
 }
 
 export function ExifToolPage() {
 	const { trackRun } = useToolAnalytics('exif');
 	const [bakeOri, setBakeOri] = useState(false);
-	// 実行中に生成された結果を直接蓄積する（itemsのstate反映を待たずに完了時点でダウンロードするため）
-	const resultsRef = useRef<StrippedResult[]>([]);
+	const stripRef = useRef<HTMLButtonElement>(null);
 
 	const {
 		items,
 		processing,
+		preparingOutput,
 		progress,
+		outcome,
 		error,
 		setError,
 		hold,
-		startHeld,
+		reprocess,
+		cancel,
 		clear: clearBatch,
 	} = useBatchProcessing<ExifItem>({
 		fallbackErrorMessage: 'メタデータの削除に失敗しました。',
 		releaseItem: releaseExifItem,
-		onRunComplete: () => {
-			trackRun();
-			const results = resultsRef.current;
-			resultsRef.current = [];
-			void downloadResults(results);
-		},
+		onRunComplete: () => trackRun(),
 	});
 
 	const hasNonTrivialOrientation = items.some(
@@ -172,8 +175,9 @@ export function ExifToolPage() {
 	);
 
 	const handleStripAll = useCallback(() => {
-		resultsRef.current = [];
-		startHeld(async (item) => {
+		// 回ごとの配列に貯め、中断した回の遅れた結果が次の回のダウンロードへ混ざらないようにする
+		const results: StrippedResult[] = [];
+		const stripItem = async (item: ExifItem): Promise<Partial<ExifItem>> => {
 			let bytes = new Uint8Array(await item.file.arrayBuffer());
 
 			if (
@@ -195,19 +199,30 @@ export function ExifToolPage() {
 			});
 			const strippedFileName = buildCleanedFileName(item.file.name);
 
-			resultsRef.current.push({ blob, fileName: strippedFileName });
+			results.push({ blob, fileName: strippedFileName });
 
 			return {
 				strippedBlob: blob,
 				strippedFileName,
 				warnings: result.warnings,
 			};
-		});
-	}, [startHeld, bakeOri]);
+		};
+		reprocess(
+			(it) => ({
+				...it,
+				status: 'pending' as const,
+				error: undefined,
+				strippedBlob: undefined,
+				strippedFileName: undefined,
+				warnings: undefined,
+			}),
+			stripItem,
+			() => prepareDownload(results),
+		);
+	}, [reprocess, bakeOri]);
 
 	const handleClear = useCallback(() => {
 		clearBatch();
-		resultsRef.current = [];
 		setBakeOri(false);
 	}, [clearBatch]);
 
@@ -279,9 +294,10 @@ export function ExifToolPage() {
 
 					{/* アクションバー */}
 					<div className="flex flex-wrap items-center gap-2">
-						<Button
+						<BusyButton
+							ref={stripRef}
 							onClick={handleStripAll}
-							disabled={processing}
+							busy={processing}
 							data-testid="strip-button"
 						>
 							<Trash2 className="h-4 w-4" />
@@ -289,7 +305,7 @@ export function ExifToolPage() {
 								メタデータを削除
 								{items.length >= 2 ? `（${items.length}件）` : ''}
 							</span>
-						</Button>
+						</BusyButton>
 						{doneCount >= 2 && (
 							<Button
 								variant="outline"
@@ -323,54 +339,29 @@ export function ExifToolPage() {
 						削除は再圧縮せずメタデータ領域のみを除去するため画質は劣化しません（一部形式を除く）。
 					</p>
 
-					{/* 処理中プログレス */}
 					{processing && (
-						<div className="space-y-2" aria-live="polite">
-							<div className="flex items-center gap-2 text-sm text-muted-foreground">
-								<Loader2 className="h-4 w-4 animate-spin text-primary" />
-								<span>
-									処理中… {progress.done} / {progress.total}
-								</span>
-							</div>
-							<div
-								className="h-2 w-full overflow-hidden rounded-full bg-muted"
-								role="progressbar"
-								aria-valuenow={progress.done}
-								aria-valuemin={0}
-								aria-valuemax={progress.total}
-							>
-								<div
-									className="h-full rounded-full bg-primary transition-all duration-200"
-									style={{
-										width: `${progress.total > 0 ? (progress.done / progress.total) * 100 : 0}%`,
-									}}
-								/>
-							</div>
-						</div>
+						<BatchProgressBar
+							label={
+								preparingOutput && doneCount > 1 ? 'ZIPを作成中…' : '処理中…'
+							}
+							progress={progress}
+							onCancel={cancel}
+							returnFocusRef={stripRef}
+						/>
 					)}
 
-					{/* 完了メッセージ */}
-					{doneCount > 0 && !processing && (
-						<div
-							className="flex items-start gap-2 rounded-lg border border-safety/30 bg-safety/10 p-3 text-sm"
-							role="status"
-							aria-live="polite"
-							data-testid="strip-completion"
-						>
-							<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-safety" />
-							<div>
-								<p className="font-medium text-foreground">
-									{doneCount}件の画像からメタデータを削除しました。
-									{doneCount === 1
-										? 'ダウンロードが自動的に開始されます。'
-										: 'ZIPファイルが自動的にダウンロードされます。'}
-								</p>
-								<p className="mt-1 text-xs text-muted-foreground">
-									処理はブラウザ内で完了しています。
-								</p>
-							</div>
-						</div>
-					)}
+					<BatchOutcomeNotice
+						outcome={outcome}
+						successText={({ done }) =>
+							`${done}件の画像からメタデータを削除しました。${autoDownloadText(done)}`
+						}
+						partialText={({ done }) =>
+							`完了した${done}件の画像の${autoDownloadText(done)}`
+						}
+						detail="処理はブラウザ内で完了しています。"
+						savableCount={doneCount}
+						data-testid="strip-completion"
+					/>
 
 					{/* 結果一覧 */}
 					<div className="space-y-4" data-testid="exif-results">
