@@ -72,6 +72,8 @@ export async function runBatch<TItem extends BatchItemBase>(
 			handlers.onItemSuccess(item, patch);
 			done++;
 		} catch (err) {
+			// 中断した回の遅れた失敗を、次の回の行へ付けない
+			if (!runner.isCurrent(runId)) return;
 			handlers.onItemError(
 				item,
 				err instanceof Error ? err.message : fallbackErrorMessage,
