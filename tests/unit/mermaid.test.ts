@@ -188,6 +188,11 @@ test('上限を超えた図のエラーは、上限の数を入れた日本語�
 		renderMermaidSvg(`mindmap\n${nested.join('\n')}`, 'limit'),
 		{ message: '図が大きすぎるか、入れ子が深すぎます。図を分けてください。' },
 	);
+	// 描き終わってから分かる、SVG の大きさの上限
+	await assert.rejects(
+		renderMermaidSvg('packet-beta\n 0-9999999: "予約"', 'limit'),
+		{ message: '図が大きすぎるか、入れ子が深すぎます。図を分けてください。' },
+	);
 	// 書き間違いは、行と原因が分かる Mermaid の文のまま
 	await assert.rejects(
 		renderMermaidSvg('flowchart TD\n A[開始 --> B', 'limit'),
@@ -379,6 +384,27 @@ test('知らないテーマ名を書いた図は、v12 までと同じく「標�
 	for (const theme of ['dark', 'forest', 'neutral', 'base', 'neo', 'redux']) {
 		assert.notDeepEqual(await draw(theme), standard, theme);
 	}
+});
+
+test('線は曲線で描き、マインドマップの枝は中心の下に並べる（#1001）', async () => {
+	const { svg: flowchart } = await renderMermaidSvg(
+		'flowchart TD\n A --> B & C',
+		'layout',
+	);
+	const lines = [...flowchart.matchAll(/<path d="([^"]*)" fill="none"/g)];
+	assert.equal(lines.length, 2);
+	for (const [, line] of lines) assert.match(line, /^M[\d.,]+C/);
+
+	const { svg: mindmap } = await renderMermaidSvg(
+		'mindmap\n root((計画))\n  準備\n  実行\n  確認',
+		'layout',
+	);
+	const [root, ...branches] = [
+		...mindmap.matchAll(/<text [^>]* y="([\d.]+)"/g),
+	].map(([, y]) => Number(y));
+	assert.equal(branches.length, 3);
+	assert.equal(new Set(branches).size, 1);
+	assert.ok(branches[0] > root);
 });
 
 test('描いた図に、読み上げに使う名前を付ける（#1001）', async () => {
