@@ -34,6 +34,11 @@ const EXCLUSIONS: {
 
 /** 表示が落ち着くのを待って axe を実行し、違反を返す */
 async function findViolations(page: Page) {
+	// 読み込み後に自動で動く処理（ダミーデータの生成など）は、点検の途中で終わることがある。
+	// 有効に変わる途中のボタンを薄い色で測らないよう、遷移をなくしてすぐ変わるようにする（#981）
+	await page.addStyleTag({
+		content: '*, *::before, *::after { transition: none !important; }',
+	});
 	// 表示直後のフェードイン・色の遷移の途中だと、コントラストを中間色で誤判定する。
 	// 終わりのあるアニメーション（無限ループの点滅・回転は除く）が終わるまで待つ。
 	await page.evaluate(() =>
