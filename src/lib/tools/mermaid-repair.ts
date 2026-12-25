@@ -1048,7 +1048,19 @@ function replaceFlowBrackets(text: string): string {
 			chars[end - i] = half[end - i];
 		}
 	}
-	return chars.join('');
+	return replaceNodes(chars.join(''), FLOW_JOINT, replaceOuterBrackets);
+}
+
+/** 「B（1）受付)」「A（受付(窓口）」のように、かっこの数が合わない箱は、外側の1組を囲みとみなして半角にする */
+function replaceOuterBrackets(node: string): string {
+	const [, head, open, inner, close, rest] =
+		/^(\s*\w+)([[({［（｛])(.*)([\])}］）｝])(\s*)$/.exec(node) ?? [];
+	if (!open || BRACKETS[toHalfBrackets(open)] !== toHalfBrackets(close))
+		return node;
+	const pairs = matchBrackets(toHalfBrackets(node));
+	if (pairs.size * 2 === node.replace(/[^[\](){}［］（）｛｝]/g, '').length)
+		return node;
+	return head + toHalfBrackets(open) + inner + toHalfBrackets(close) + rest;
 }
 
 /**
