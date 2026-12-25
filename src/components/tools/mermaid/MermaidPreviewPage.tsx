@@ -59,6 +59,7 @@ import {
 	serializeMermaidSvg,
 } from '@/lib/tools/mermaid';
 import { mermaidMcpTool, mermaidRenderMcpTool } from '@/lib/tools/mermaid.mcp';
+import { suitsDarkBackground } from '@/lib/tools/mermaid-background';
 import {
 	type MermaidRepairResult,
 	repairMermaidCode,
@@ -183,7 +184,11 @@ export function MermaidPreviewPage() {
 	const [input, setInput] = useState<string>(
 		SAMPLE_MERMAID_CODES.flowchart.code,
 	);
-	const [svgHtml, setSvgHtml] = useState<string>('');
+	const [{ svg: svgHtml, suitsDark }, setDrawing] = useState<{
+		svg: string;
+		/** 図の中でテーマを指定しているときの、その配色に合うのが暗い背景か */
+		suitsDark?: boolean;
+	}>({ svg: '' });
 	const [renderError, setRenderError] = useState<string | null>(null);
 	// PNGにできなかった図。今の図と同じ間だけエラーを出し、図が変われば消える
 	const [pngFailedSvg, setPngFailedSvg] = useState<string | null>(null);
@@ -254,7 +259,7 @@ export function MermaidPreviewPage() {
 	// レンダリング実行
 	useEffect(() => {
 		if (!effectiveCode.trim()) {
-			setSvgHtml('');
+			setDrawing({ svg: '' });
 			setRenderError(null);
 			setIsRendering(false);
 			return;
@@ -266,14 +271,20 @@ export function MermaidPreviewPage() {
 
 		const timer = setTimeout(async () => {
 			try {
-				const result = await renderMermaidSvg(
+				const { svg, ownBackground } = await renderMermaidSvg(
 					effectiveCode,
 					containerId,
 					mermaidTheme,
 					mermaidThemeVariables,
 				);
 				if (cancelled) return;
-				setSvgHtml(result.svg);
+				setDrawing({
+					svg,
+					suitsDark:
+						ownBackground === undefined
+							? undefined
+							: suitsDarkBackground(svg, ownBackground),
+				});
 				setRenderError(null);
 				if (shouldTrackRun) trackRunDebounced();
 			} catch (err: unknown) {
@@ -305,8 +316,10 @@ export function MermaidPreviewPage() {
 	// モノクロテーマはサイトのライト/ダークモードに追従し、それ以外の色付きテーマ
 	// （標準・フォレスト）は淡色配色のため、ページがダークモードでもコントラスト崩れを
 	// 防ぐために常に明るいキャンバスに固定する。「ダーク」テーマ選択時は常に暗いキャンバスにする。
+	// 図の中でテーマを指定しているときは、画面の選択ではなく、その図の配色に合わせる。
 	const isDarkDiagramTheme =
-		settings.theme === 'dark' || (settings.theme === 'mono' && isSiteDark);
+		suitsDark ??
+		(settings.theme === 'dark' || (settings.theme === 'mono' && isSiteDark));
 
 	// SVGエクスポート
 	const handleDownloadSvg = useCallback(() => {

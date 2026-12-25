@@ -90,7 +90,12 @@ export function assertMermaidRenderBudget(code: string): void {
 		throw new Error(
 			'SVG描画の上限は5000文字です。大きな図は修復のみを利用してください。',
 		);
-	const extracted = extractMermaidCode(code).code;
+	if (code.includes('%%{') || code.trimStart().startsWith('---'))
+		throw new Error(
+			'SVG描画では設定ディレクティブ・frontmatterは利用できません。',
+		);
+	// 宣言の前のコメントは、図種の判定と文数に含めない
+	const extracted = extractMermaidCode(code).code.replace(/^(?:%%.*\s*)+/, '');
 	if (
 		!/^(?:(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram\b)/i.test(
 			extracted,
@@ -140,10 +145,6 @@ export function assertMermaidRenderBudget(code: string): void {
 		throw new Error('SVG描画の各文は200文字までです。');
 	if (checkedCode.includes('`'))
 		throw new Error('SVG描画ではMarkdownラベルは利用できません。');
-	if (code.includes('%%{') || code.trimStart().startsWith('---'))
-		throw new Error(
-			'SVG描画では設定ディレクティブ・frontmatterは利用できません。',
-		);
 	// 小型図の予算を超える並列リンク展開、外部画像やHTML描画を受け付けない。
 	// &はラベル・メッセージ中では通常の文字。構造部分だけを検査する。
 

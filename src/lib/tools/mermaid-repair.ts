@@ -74,6 +74,45 @@ function findFrontmatterStart(lines: string[], headerIndex: number): number {
 	return -1;
 }
 
+// Mermaid が設定として読み飛ばす範囲（mermaid の directiveRegex と同じ書き方）
+const DIRECTIVE_REGEX =
+	/%%\{\s*(?:\w+\s*:|\w+)\s*(?:\w+|(?:(?!\}%%).|\r?\n)*)?\s*(?:\}%%)?/g;
+
+/** Mermaid が、設定（%%{init: …}%%）・コメント・空行として読み飛ばす範囲か */
+function isSkippedByMermaid(text: string): boolean {
+	// 閉じていない設定は、続く図の行まで設定として読まれる
+	const directives = `${text}\nflowchart`.match(DIRECTIVE_REGEX) ?? [];
+	if (directives.some((directive) => !directive.endsWith('}%%'))) return false;
+	return (
+		text
+			// 「%%」だけの行は、修復で空行にする。設定を除いて「%%」だけが残る行は、直せない
+			.replace(/^\s*%%$/gm, '')
+			.replace(DIRECTIVE_REGEX, '')
+			.split('\n')
+			.every((line) => /^\s*(?:%%[^{]|$)/.test(line))
+	);
+}
+
+/**
+ * 図の開始行indexを返す。宣言(headerIndex)の前に続く設定・コメント・frontmatterは、
+ * 会話文ではなく図の一部とみなす。Mermaid が読み飛ばせない書き方は、残すと図を描けなくなるので含めない。
+ */
+function findDiagramStart(lines: string[], headerIndex: number): number {
+	let start = headerIndex;
+	for (let i = headerIndex - 1; i >= 0; i--) {
+		if (lines[i].trim() === '') continue;
+		if (!isSkippedByMermaid(lines[i])) {
+			// 設定は複数行に分けて書けるので、終わりの行から始まりの %%{ まで戻る
+			const end = i;
+			while (i > 0 && !lines[i].trimStart().startsWith('%%{')) i--;
+			if (!isSkippedByMermaid(lines.slice(i, end + 1).join('\n'))) break;
+		}
+		start = i;
+	}
+	const frontmatterStart = findFrontmatterStart(lines, start);
+	return frontmatterStart >= 0 ? frontmatterStart : start;
+}
+
 /**
  * AIが出力したMarkdownコードフェンスや前後の会話テキストを検出し、
  * 純粋なMermaidコードブロックを抽出する
@@ -100,8 +139,14 @@ export function extractMermaidCode(rawText: string): {
 		let fenceMatch: RegExpExecArray | null = allFencesRegex.exec(code);
 		while (fenceMatch !== null) {
 			const candidate = fenceMatch[1].trim();
-			const firstLine = candidate.split(/\r?\n/)[0]?.trim() ?? '';
-			if (DIAGRAM_HEADER_REGEX.test(firstLine)) {
+			const candidateLines = candidate.split(/\r?\n/);
+			const headerIndex = candidateLines.findIndex((line) =>
+				DIAGRAM_HEADER_REGEX.test(line.trim()),
+			);
+			if (
+				headerIndex >= 0 &&
+				findDiagramStart(candidateLines, headerIndex) === 0
+			) {
 				code = candidate;
 				fenceRemoved = true;
 				extracted = true;
@@ -135,10 +180,9 @@ export function extractMermaidCode(rawText: string): {
 		}
 	}
 
-	if (startIndex > 0) {
-		// 正常なYAML frontmatter（図タイトル・config）は図の一部として残す
-		const frontmatterStart = findFrontmatterStart(lines, startIndex);
-		lines.splice(0, frontmatterStart >= 0 ? frontmatterStart : startIndex);
+	const diagramStart = findDiagramStart(lines, startIndex);
+	if (diagramStart > 0) {
+		lines.splice(0, diagramStart);
 		extracted = true;
 	}
 
@@ -1192,16 +1236,24 @@ export function repairMermaidCode(rawInput: string): MermaidRepairResult {
 	const headerIndex = rawLines.findIndex((line) =>
 		DIAGRAM_HEADER_REGEX.test(line.trim()),
 	);
-	// 先頭のYAML frontmatterは修復対象外（タイトル等の文言を改変しない）
-	const frontmatterEnd =
-		headerIndex > 0 && findFrontmatterStart(rawLines, headerIndex) === 0
-			? headerIndex
-			: 0;
+	// 宣言より前のfrontmatter・設定・コメントは、文言や設定の値を改変しない
+	const preambleEnd = Math.max(headerIndex, 0);
 
 	for (let i = 0; i < rawLines.length; i++) {
 		const origLine = rawLines[i];
 		let curLine = origLine;
-		if (i < frontmatterEnd) {
+		if (i < preambleEnd) {
+			// 後ろに1文字もない「%%」は、Mermaid がコメントとして読み飛ばさない
+			if (curLine.trimStart() === '%%') {
+				curLine = '';
+				changes.push({
+					lineNumber: i + 1,
+					rule: 'empty-comment',
+					description: '中身のないコメント（%%）の行を空行にしました',
+					original: '%%',
+					fixed: '(空行)',
+				});
+			}
 			processedLines.push(curLine);
 			continue;
 		}
@@ -1251,11 +1303,11 @@ export function repairMermaidCode(rawInput: string): MermaidRepairResult {
 		processedLines.push(curLine);
 	}
 
-	// Step 5: ブロックの閉じ忘れ補完（frontmatterは対象外、図本文のみに適用）
-	const frontmatterLines = processedLines.slice(0, frontmatterEnd);
-	const bodyLines = processedLines.slice(frontmatterEnd);
+	// Step 5: ブロックの閉じ忘れ補完（宣言より前は対象外、図本文のみに適用）
+	const preambleLines = processedLines.slice(0, preambleEnd);
+	const bodyLines = processedLines.slice(preambleEnd);
 	const { lines: closedBody, added } = autoCloseBlocks(bodyLines);
-	const finalLines = [...frontmatterLines, ...closedBody];
+	const finalLines = [...preambleLines, ...closedBody];
 	for (const [index, addMsg] of added.entries()) {
 		changes.push({
 			lineNumber: processedLines.length + index + 1,

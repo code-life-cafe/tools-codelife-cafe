@@ -1,3 +1,4 @@
+import type { MermaidConfig } from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
 /**
@@ -339,7 +340,11 @@ export async function renderMermaidSvg(
 		maxTextSize: number;
 		htmlLabels?: boolean;
 	},
-): Promise<{ svg: string }> {
+): Promise<{
+	svg: string;
+	/** 図の中でテーマを指定しているときの、そのテーマの背景色 */
+	ownBackground?: string;
+}> {
 	if (exceedsMaxCharacters(code, MAX_INPUT_LENGTH)) {
 		throw new Error(
 			`入力サイズが上限（${MAX_INPUT_LENGTH.toLocaleString()}文字）を超えています。`,
@@ -354,7 +359,7 @@ export async function renderMermaidSvg(
 		// 図の設定（テーマの色など）が不正で描画に失敗すると、その設定が Mermaid に残り、
 		// 次の initialize も同じ理由で失敗する。前の図の設定を捨ててから始める。
 		mermaid.mermaidAPI.reset();
-		mermaid.initialize({
+		const siteConfig: MermaidConfig = {
 			startOnLoad: false,
 			securityLevel: 'strict',
 			// Mermaid v12 は既定を ELK レイアウト・neo 外観に変えた。
@@ -368,11 +373,24 @@ export async function renderMermaidSvg(
 			...renderLimits,
 			fontFamily:
 				'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',
-		});
+		};
+		mermaid.initialize(siteConfig);
 
 		// parse と render は同じ processAndSetConfigs を通る。
 		// getDiagramFromText 単独では directive/frontmatter の設定を適用しない。
-		await mermaid.parse(code);
+		const { config } = await mermaid.parse(code);
+		// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
+		// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
+		let ownBackground: string | undefined;
+		if (config.theme) {
+			mermaid.initialize({
+				...siteConfig,
+				theme: config.theme,
+				themeVariables: undefined,
+				themeCSS: config.theme === 'dark' ? DARK_THEME_CSS : undefined,
+			});
+			ownBackground = mermaid.mermaidAPI.getConfig().themeVariables.background;
+		}
 		const diagram =
 			typeof mermaid.mermaidAPI?.getDiagramFromText === 'function'
 				? await mermaid.mermaidAPI.getDiagramFromText(code)
@@ -384,7 +402,7 @@ export async function renderMermaidSvg(
 		const renderId = `mermaid-render-${containerId}-${Date.now()}`;
 		try {
 			const { svg } = await mermaid.render(renderId, code);
-			return { svg };
+			return ownBackground === undefined ? { svg } : { svg, ownBackground };
 		} catch (error) {
 			// 失敗すると、Mermaid は作業用の要素とエラー図を、ページの下に残す。エラーの文は枠に出すので取り除く
 			document.getElementById(`d${renderId}`)?.remove();
