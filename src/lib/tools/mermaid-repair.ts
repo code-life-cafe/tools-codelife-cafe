@@ -178,9 +178,9 @@ function findClosingText(lines: string[]): {
 	}
 	const body = lines.slice(header + 1, start).filter((line) => line.trim());
 	const isFlat = body.some((line) => /^(?!%%)\S/.test(line));
-	// 字下げのない図では、→ のある文は線かもしれず、「受付（確認する。）」は箱の文字かもしれない
+	// 字下げのない図の後ろの → のある文と、図に出てくる名前で始まる「受付 → 確認する。」「受付（確認する。）」は、図の行かもしれない
 	const isAmbiguous = lines.slice(start).some((line) => {
-		const name = /^([^\s、。]+?)\s*[(（].*[)）]$/.exec(line.trim())?.[1];
+		const name = /^([^\s、。]+?)\s*(?:→|[(（].*[)）]$)/.exec(line.trim())?.[1];
 		return (
 			(isFlat && line.includes('→')) ||
 			(name && body.some((bodyLine) => bodyLine.includes(name)))
