@@ -182,4 +182,48 @@ test.describe('ボタンに乗せたときの文字の濃さ（#972）', () => {
 			);
 		});
 	}
+
+	// ボタン以外で、アクセント色に白い文字を重ねていた部品（#1017）
+	for (const theme of ['light', 'dark'] as const) {
+		test(`${theme}: 選択肢の一覧で選んでいる行の文字と印が4.5:1以上`, async ({
+			page,
+		}) => {
+			await openIn(page, theme, '/unix-time/');
+			await page.getByLabel('タイムゾーン').click();
+			const current = page.locator('[role="option"][data-state="checked"]');
+			await expect(current).toBeFocused();
+			expect(await textContrast(current)).toBeGreaterThanOrEqual(4.5);
+			expect(await textContrast(current.locator('svg'))).toBeGreaterThanOrEqual(
+				4.5,
+			);
+		});
+
+		test(`${theme}: CSVの表の行・列の削除ボタンが4.5:1以上`, async ({
+			page,
+		}) => {
+			await openIn(page, theme, '/csv-editor/');
+			await page
+				.getByRole('textbox')
+				.first()
+				.fill('カテゴリ,値\n売上,3\nその他,5');
+			await page.getByRole('button', { name: 'パースして編集へ' }).click();
+			for (const name of ['列を削除', '行を削除']) {
+				const button = page.getByTitle(name).first();
+				await button.hover();
+				expect(await textContrast(button), name).toBeGreaterThanOrEqual(4.5);
+			}
+		});
+
+		test(`${theme}: コーヒーの抽出中の手順番号が4.5:1以上`, async ({
+			page,
+		}) => {
+			await openIn(page, theme, '/drip-coffee-guide/');
+			await page
+				.getByRole('button', { name: /ガイド.*開始|抽出.*開始/ })
+				.click();
+			const number = page.locator('[aria-current="step"] span').first();
+			await expect(number).toBeVisible();
+			expect(await textContrast(number)).toBeGreaterThanOrEqual(4.5);
+		});
+	}
 });

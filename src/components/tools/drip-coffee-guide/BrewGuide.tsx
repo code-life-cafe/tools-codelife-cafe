@@ -663,7 +663,7 @@ export function BrewGuide({
 											<span
 												className={`size-6 sm:size-7 rounded-full flex items-center justify-center text-xs sm:text-sm font-mono font-bold shrink-0 ${
 													isActive
-														? 'bg-accent text-accent-foreground'
+														? 'bg-[#0F766E] text-accent-foreground dark:bg-accent'
 														: isPassed
 															? 'bg-muted text-muted-foreground'
 															: 'bg-muted/80 text-foreground'
