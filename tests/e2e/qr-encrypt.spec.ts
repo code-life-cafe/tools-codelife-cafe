@@ -226,4 +226,25 @@ test.describe('QR Encrypt Tool', () => {
 		await page.keyboard.press('Escape');
 		await expect(dialog).not.toBeVisible();
 	});
+
+	test('復号タブの「画像から読み取りに切り替える」を押すと、画像を選ぶ欄へフォーカスを移す（#1008）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.addInitScript(() => {
+			navigator.mediaDevices.getUserMedia = () =>
+				Promise.reject(
+					new DOMException('Permission denied', 'NotAllowedError'),
+				);
+		});
+		await createToolPage('qr-encrypt').goto();
+		await page.getByRole('tab', { name: '復号' }).click();
+		await page
+			.getByRole('button', { name: '画像から読み取りに切り替える' })
+			.focus();
+		await page.keyboard.press('Enter');
+		await expect(
+			page.getByRole('button', { name: /画像をドラッグ＆ドロップ/ }),
+		).toBeFocused();
+	});
 });

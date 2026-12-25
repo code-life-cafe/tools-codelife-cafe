@@ -765,26 +765,44 @@ test.describe('QRコード読み取りツール: 読み取り中の追加とフ�
 });
 
 for (const slug of ['qr-reader', 'qr-encrypt']) {
-	test(`${slug}: 320px幅で横にはみ出さず、読み取り方法のタブが枠に収まる（#1008）`, async ({
-		page,
-		createToolPage,
-	}) => {
-		await page.setViewportSize({ width: 320, height: 700 });
-		await createToolPage(slug).goto();
-		if (slug === 'qr-encrypt') {
-			await page.getByRole('tab', { name: '復号' }).click();
-		}
-		const tab = page.getByRole('tab', { name: '画像から読み取り' });
-		await tab.scrollIntoViewIfNeeded();
-		await expect(tab).toBeInViewport({ ratio: 1 });
-		expect(
-			await page.evaluate(
-				() =>
-					document.documentElement.scrollWidth -
-					document.documentElement.clientWidth,
-			),
-		).toBe(0);
-	});
+	for (const width of [320, 360]) {
+		test(`${slug}: ${width}px幅で横にはみ出さず、タブと切り替えボタンが枠に収まる（#1008）`, async ({
+			page,
+			createToolPage,
+		}) => {
+			await page.addInitScript(() => {
+				navigator.mediaDevices.getUserMedia = () =>
+					Promise.reject(
+						new DOMException('Permission denied', 'NotAllowedError'),
+					);
+			});
+			await page.setViewportSize({ width, height: 700 });
+			await createToolPage(slug).goto();
+			if (slug === 'qr-encrypt') {
+				await page.getByRole('tab', { name: '復号' }).click();
+			}
+			const panel = page.getByRole('tabpanel', { name: 'カメラで読み取り' });
+			const button = panel.getByRole('button', {
+				name: '画像から読み取りに切り替える',
+			});
+			await expect(button).toBeVisible();
+
+			const right = (locator: import('@playwright/test').Locator) =>
+				locator.evaluate((el) => el.getBoundingClientRect().right);
+			const limit = await right(panel);
+			expect(
+				await right(page.getByRole('tab', { name: '画像から読み取り' })),
+			).toBeLessThanOrEqual(limit);
+			expect(await right(button)).toBeLessThan(limit);
+			expect(
+				await page.evaluate(
+					() =>
+						document.documentElement.scrollWidth -
+						document.documentElement.clientWidth,
+				),
+			).toBe(0);
+		});
+	}
 }
 
 test.describe('QRコード読み取りツール: 自動保存', () => {

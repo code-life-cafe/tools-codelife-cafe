@@ -16,6 +16,7 @@ import { ErrorMessage } from '@/components/common/ErrorMessage';
 import CameraScanner from '@/components/qr-reader/CameraScanner';
 import ImageUploader from '@/components/qr-reader/ImageUploader';
 import ModeTabs, { type ScanMode } from '@/components/qr-reader/ModeTabs';
+import { useSwitchToImageMode } from '@/components/qr-reader/useSwitchToImageMode';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -452,6 +453,7 @@ function DecryptTab() {
 	const { trackRun } = useToolAnalytics('qr-encrypt');
 	const [mode, setMode] = useState<ScanMode>('camera');
 	const modeTabsId = useId();
+	const { dropzoneRef, switchToImageMode } = useSwitchToImageMode(setMode);
 	const [scannedPayload, setScannedPayload] = useState('');
 	const [passphrase, setPassphrase] = useState('');
 	const [processing, setProcessing] = useState(false);
@@ -508,10 +510,13 @@ function DecryptTab() {
 							<CameraScanner
 								key="camera"
 								onDetected={handleScanned}
-								onSwitchToImageMode={() => setMode('image')}
+								onSwitchToImageMode={switchToImageMode}
 							/>
 						) : (
-							<ImageUploader onDecoded={handleImageDecoded} />
+							<ImageUploader
+								onDecoded={handleImageDecoded}
+								dropzoneRef={dropzoneRef}
+							/>
 						)}
 					</div>
 				</>
@@ -600,16 +605,17 @@ export default function QrEncrypt() {
 
 			<Tabs defaultValue="encrypt">
 				<div className="flex justify-center sm:justify-start">
+					{/* 幅360px未満では、左右の余白を詰めないと2つのタブが画面からはみ出す */}
 					<TabsList className="mb-4 bg-muted/50 p-1 rounded-xl">
 						<TabsTrigger
 							value="encrypt"
-							className="rounded-lg px-6 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"
+							className="rounded-lg px-6 max-[359px]:px-1 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"
 						>
 							暗号化してQR生成
 						</TabsTrigger>
 						<TabsTrigger
 							value="decrypt"
-							className="rounded-lg px-6 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"
+							className="rounded-lg px-6 max-[359px]:px-1 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"
 						>
 							QRを読み取って復号
 						</TabsTrigger>
