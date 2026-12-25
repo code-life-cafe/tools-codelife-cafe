@@ -59,7 +59,6 @@ export type MojibakeReason =
 	| 'latin-incomplete'
 	| 'has-middle-dot'
 	| 'partial-loss'
-	| 'ambiguous-reading'
 	| 'no-pattern';
 
 export type MojibakeResult = {
@@ -352,452 +351,6 @@ function partQuality(text: string): number {
 	return japaneseScore(text) - countReplacement(text);
 }
 
-// ---------------------------------------------------------------------------
-// EUC-JP の文章を Shift_JIS として読んだ表示（半角カタカナが並ぶ文字化け）の読み直し
-// ---------------------------------------------------------------------------
-
-type ShiftJisReading = {
-	/** Shift_JIS として1文字になる2バイトの組（先頭バイト×256＋2バイト目）。 */
-	pairs: Set<number>;
-	/**
-	 * 同じ文字に Shift_JIS のバイト列が複数ある文字の、復元用の表（getTable）に入っていないほうのバイト列。
-	 * 「嵂」（ED 96 と FA B2）など。UTF-8 の文章には FA〜FC が現れないので表は ED・EE を持つが、
-	 * EUC-JP の文章では2バイト目が FA〜FC の文字（「字」= BB FA など）がふつうに現れる。
-	 */
-	alternatives: Map<number, (readonly number[])[]>;
-};
-
-let shiftJisReading: ShiftJisReading | undefined;
-
-function getShiftJisReading(): ShiftJisReading {
-	if (shiftJisReading) return shiftJisReading;
-	const table = getTable('shift_jis');
-	const decoder = new TextDecoder('shift_jis');
-	const pairs = new Set<number>();
-	const alternatives = new Map<number, (readonly number[])[]>();
-	for (let lead = 0x81; lead <= 0xfc; lead++) {
-		if (lead > 0x9f && lead < 0xe0) continue;
-		for (let trail = 0x40; trail <= 0xfc; trail++) {
-			if (trail === 0x7f) continue;
-			const cp = singleCodePoint(decoder.decode(Uint8Array.of(lead, trail)));
-			if (cp === null) continue;
-			pairs.add(lead * 256 + trail);
-			const known = table.get(cp);
-			if (known && (known[0] !== lead || known[1] !== trail)) {
-				const others = alternatives.get(cp);
-				if (others) others.push([lead, trail]);
-				else alternatives.set(cp, [[lead, trail]]);
-			}
-		}
-	}
-	shiftJisReading = { pairs, alternatives };
-	return shiftJisReading;
-}
-
-/** EUC-JP の2バイト文字の表（1バイト目×256＋2バイト目 → 文字）。1バイト目が 8E のものは半角カタカナ。 */
-let eucJpPairs: Map<number, number> | undefined;
-
-function getEucJpPairs(): Map<number, number> {
-	if (eucJpPairs) return eucJpPairs;
-	const decoder = new TextDecoder('euc-jp');
-	const pairs = new Map<number, number>();
-	const add = (first: number, second: number) => {
-		const cp = singleCodePoint(decoder.decode(Uint8Array.of(first, second)));
-		if (cp !== null) pairs.set(first * 256 + second, cp);
-	};
-	for (let second = 0xa1; second <= 0xdf; second++) add(0x8e, second);
-	for (let first = 0xa1; first <= 0xfe; first++) {
-		for (let second = 0xa1; second <= 0xfe; second++) add(first, second);
-	}
-	eucJpPairs = pairs;
-	return pairs;
-}
-
-/** EUC-JP の3バイトの文字（8F で始まる。「é」など）の、あとの2バイト → 文字。使ったものだけを覚える。 */
-const eucJpThreeByteCache = new Map<number, number | null>();
-let eucJpDecoder: TextDecoder | undefined;
-
-function eucJpThreeByte(second: number, third: number): number | null {
-	const key = second * 256 + third;
-	let cp = eucJpThreeByteCache.get(key);
-	if (cp === undefined) {
-		eucJpDecoder ??= new TextDecoder('euc-jp');
-		cp = singleCodePoint(
-			eucJpDecoder.decode(Uint8Array.of(0x8f, second, third)),
-		);
-		eucJpThreeByteCache.set(key, cp);
-	}
-	return cp;
-}
-
-/** before が1バイト目、after が2バイト目になる文字が、それぞれ EUC-JP にあるかの判定結果（canStraddle）。 */
-const straddleCache = new Map<number, boolean>();
-
-/**
- * 「�」1つが、EUC-JP の2文字にまたがる2バイト（前の文字の2バイト目と、次の文字の1バイト目）でありうるか。
- * before は「�」の直前に残った1バイト目、after は直後に残った2バイト目。
- * Shift_JIS として読めない組で、前後とそれぞれ EUC-JP の文字になるものが1つでもあれば true。
- */
-function canStraddle(before: number, after: number): boolean {
-	const key = before * 256 + after;
-	const cached = straddleCache.get(key);
-	if (cached !== undefined) return cached;
-	const euc = getEucJpPairs();
-	const { pairs } = getShiftJisReading();
-	let possible = false;
-	// Shift_JIS の先頭バイトのうち、EUC-JP の2バイト目になれるのは E0〜FC。
-	for (let lead = 0xe0; lead <= 0xfc && !possible; lead++) {
-		if (!euc.has(before * 256 + lead)) continue;
-		for (let trail = 0x8e; trail <= 0xfe; trail++) {
-			if (trail > 0x8e && trail < 0xa1) continue;
-			if (!pairs.has(lead * 256 + trail) && euc.has(trail * 256 + after)) {
-				possible = true;
-				break;
-			}
-		}
-	}
-	straddleCache.set(key, possible);
-	return possible;
-}
-
-/** 「�」1つが、直前に残った1バイト目 before と組になる1バイトでありうるか。 */
-function canComplete(before: number, midRun: boolean): boolean {
-	const euc = getEucJpPairs();
-	// 文字の途中で読めないのは FD・FE だけ。範囲の終わりでは、次のバイトがない先頭バイト（E0〜FC）も「�」になる。
-	for (let second = midRun ? 0xfd : 0xe0; second <= 0xfe; second++) {
-		if (euc.has(before * 256 + second)) return true;
-	}
-	return false;
-}
-
-/** 読み直しの単位。表示の1文字（ASCII・Shift_JIS のバイト列に戻せる文字）か、続いた「�」。 */
-type RereadCell =
-	| { kind: 'ascii'; text: string }
-	/** single は「�」が1つだけか。続いているときは、何バイトの欠けかを絞り込まない。 */
-	| { kind: 'gap'; single: boolean }
-	/** 表示の1文字に当たるバイト列。複数あるときは、復元用の表のものが先頭。 */
-	| { kind: 'bytes'; options: readonly (readonly number[])[] };
-
-/** ある単位を、ある状態から読んだときの結果。 */
-type RereadStep = {
-	from: number;
-	to: number;
-	/** この単位で読めた文字（ASCII を含む）。 */
-	text: string;
-	/** 読めた文字のうち、ひらがな・カタカナの数。成り立つ読み方が複数あるときの手がかりにする。 */
-	kana: number;
-	/**
-	 * この単位のなかで始まった文字の1バイト目（なければ 0）。同じ表示になる読み方が2通りあるときの
-	 * 手がかりにする（charKind）。
-	 */
-	started: number;
-};
-
-/** 文字の区切りにいる。 */
-const AT_BOUNDARY = 0;
-/** 文字の1バイト目を読んだところ（下位8ビットがそのバイト）。 */
-const HAS_FIRST = 0x100;
-/** 3バイトの文字（1バイト目が 8F）の2バイト目まで読んだところ（下位8ビットが2バイト目）。 */
-const HAS_SECOND_OF_THREE = 0x400;
-/** EUC-JP の3バイトの文字の1バイト目。 */
-const THREE_BYTE_FIRST = 0x8f;
-/**
- * 文字の1バイト目が、直前の「�」のなかにある。下位8ビットは、「�」が1つだけのときの、
- * その前に残っていた1バイト目（またがる欠けでありうるかの判定に使う）。なければ 0。
- */
-const FIRST_IN_GAP = 0x200;
-/** EUC-JP のひらがな（A4）とカタカナ（A5）の1バイト目。 */
-const HIRAGANA_FIRST = 0xa4;
-const KATAKANA_FIRST = 0xa5;
-/**
- * 成り立つ読み方が複数あるときに、ほかの読み方を捨ててよい「かな」の数の差。
- * 文字の区切りが1バイトずれた読み方では、かなはほとんど現れない（元の文章の2バイト目が A4・A5 の文字、
- * 「い」「気」「世」などの直後にしか現れない）。かなの数がこれだけ少ない読み方は、元の文章ではないとみなす。
- * 差がこれより小さいとき（短い部分や、漢字だけの部分）は選ばずに、食い違う箇所を「�」にする。
- * 限界: 2バイト目が A4・A5 の漢字（「海」「造」「船」など、第1水準に64字）が、かなより4つ以上多く続く部分では、
- * ずれた読み方のほうを選ぶ。3 にすると「理海外造船所」のような語で起きるので、4 にしている。
- */
-const KANA_MARGIN = 4;
-
-function rereadSteps(
-	cell: RereadCell,
-	from: number,
-	nextIsBytes: boolean,
-): RereadStep[] {
-	if (cell.kind === 'ascii') {
-		// 文字の途中に ASCII は入らない。
-		return from === AT_BOUNDARY
-			? [{ from, to: AT_BOUNDARY, text: cell.text, kana: 0, started: 0 }]
-			: [];
-	}
-	if (cell.kind === 'gap') {
-		// 区切りから始まる欠けは、文字をまるごと隠している（FD・FE は文字の1バイト目にならない）。
-		if (from === AT_BOUNDARY) {
-			return [{ from, to: AT_BOUNDARY, text: '\ufffd', kana: 0, started: 0 }];
-		}
-		if ((from & HAS_FIRST) === 0) return [];
-		const first = from & 0xff;
-		// 3バイトの文字の途中の欠けは、「�」が続いているときだけ読む（1つだけのときは、これまでの読み方に任せる）。
-		if (first === THREE_BYTE_FIRST && cell.single) return [];
-		const steps: RereadStep[] = [];
-		// 欠けが、残っていた1バイト目の相手で終わる読み方。
-		if (!cell.single || canComplete(first, nextIsBytes)) {
-			steps.push({
-				from,
-				to: AT_BOUNDARY,
-				text: '\ufffd',
-				kana: 0,
-				started: 0,
-			});
-		}
-		// 欠けが次の文字の1バイト目まで含む読み方。次に2バイト目が残っているときだけ。
-		if (nextIsBytes) {
-			steps.push({
-				from,
-				to: FIRST_IN_GAP | (cell.single ? first : 0),
-				text: '\ufffd',
-				kana: 0,
-				started: 0,
-			});
-		}
-		return steps;
-	}
-	const euc = getEucJpPairs();
-	const steps: RereadStep[] = [];
-	for (const option of cell.options) {
-		let state = from;
-		let text = '';
-		let kana = 0;
-		let started = 0;
-		let valid = true;
-		for (const byte of option) {
-			if (byte < 0x80) {
-				if (state !== AT_BOUNDARY) {
-					valid = false;
-					break;
-				}
-				text += String.fromCharCode(byte);
-			} else if (state === AT_BOUNDARY) {
-				state = HAS_FIRST | byte;
-				started = byte;
-			} else if (state & FIRST_IN_GAP) {
-				const before = state & 0xff;
-				// 1バイト目は欠けのなかにあるので、文字は「�」のままになる。
-				const possible =
-					before === 0
-						? byte >= 0xa1 && byte <= 0xfe
-						: canStraddle(before, byte);
-				if (!possible) {
-					valid = false;
-					break;
-				}
-				state = AT_BOUNDARY;
-			} else if (state & HAS_SECOND_OF_THREE) {
-				const cp = eucJpThreeByte(state & 0xff, byte);
-				if (cp === null) {
-					valid = false;
-					break;
-				}
-				text += String.fromCodePoint(cp);
-				state = AT_BOUNDARY;
-			} else if ((state & 0xff) === THREE_BYTE_FIRST) {
-				if (byte < 0xa1 || byte > 0xfe) {
-					valid = false;
-					break;
-				}
-				state = HAS_SECOND_OF_THREE | byte;
-			} else {
-				const first = state & 0xff;
-				const cp = euc.get(first * 256 + byte);
-				if (cp === undefined) {
-					valid = false;
-					break;
-				}
-				text += String.fromCodePoint(cp);
-				if (first === HIRAGANA_FIRST || first === KATAKANA_FIRST) kana++;
-				state = AT_BOUNDARY;
-			}
-		}
-		if (valid) steps.push({ from, to: state, text, kana, started });
-	}
-	return steps;
-}
-
-/** 文字の種類（charKind）。数が大きいほど、まれな文字。 */
-const KIND_UNKNOWN = 0;
-const KIND_ORDINARY = 1;
-const KIND_RARE = 2;
-const KIND_EXTENDED = 3;
-
-/**
- * EUC-JP の文字の1バイト目から、その文字の種類を分ける。同じ表示になる読み方が2通りあるときの手がかりにする。
- * ありふれた文字（KIND_ORDINARY）: 記号・全角の英数字・かな（A1〜A5）と、第1水準の漢字（B0〜CF）。
- * まれな文字（KIND_RARE）: ギリシャ文字・キリル文字（A6・A7）と、第2水準の漢字（D0〜F4）。
- * 規格の外の文字（KIND_EXTENDED）: JIS X 0208 にない文字（F5〜FE。IBM拡張漢字など）。
- * 罫線（A8）と機種依存の記号（AD。丸数字など）は、表や注の番号として漢字のすぐあとにも現れるので、
- * どれにも入れない（手がかりにしない）。文字が始まらなかったとき（first が 0）も、手がかりにしない。
- */
-function charKind(first: number): number {
-	if ((first >= 0xa1 && first <= 0xa5) || (first >= 0xb0 && first <= 0xcf)) {
-		return KIND_ORDINARY;
-	}
-	if (first === 0xa6 || first === 0xa7 || (first >= 0xd0 && first <= 0xf4)) {
-		return KIND_RARE;
-	}
-	if (first >= 0xf5 && first <= 0xfe) return KIND_EXTENDED;
-	return KIND_UNKNOWN;
-}
-
-function asciiOnly(text: string): string {
-	let out = '';
-	for (let i = 0; i < text.length; i++) {
-		if (text.charCodeAt(i) < 0x80) out += text[i];
-	}
-	return out;
-}
-
-/**
- * EUC-JP の文章を Shift_JIS として読んだ表示を、EUC-JP として読み直す。
- * 入力に「�」も、複数のバイト列を持つ文字もないとき（バイト列が1通りに決まるとき）と、
- * EUC-JP の文章として成り立つ読み方がないときは null（呼び出し側が、これまでの読み方で読む）。
- *
- * EUC-JP の文字は2バイトずつなので、ASCII で区切られた範囲の中では、文字の区切りが範囲の先頭から
- * 2バイトずつ進む。Shift_JIS として読めなかった箇所の「�」は1バイトか2バイトの欠けで、
- * どちらかによって後ろの区切りが変わる。成り立つ読み方（どの組も EUC-JP の文字になり、範囲の終わりで
- * 区切りが合うもの）をすべて調べ、どの読み方でも同じ文字になる箇所だけを読む。読み方によって
- * 文字が変わる箇所と、片方のバイトしか残っていない文字は「�」にして、元の文章にない文字を出さない。
- * 日本語らしさの点数では選ばない（漢字の多い文章で、別の文字を選んでしまうため）。ただし、かなの数が
- * ほかの読み方より KANA_MARGIN 以上少ない読み方は、成り立たないものとして捨てる（区切りがずれた読み方は、
- * かなの並ぶ部分が漢字や記号の並びになる）。これがないと、欠けのあとに続く長い部分がまるごと「�」になる。
- *
- * 同じ文字に Shift_JIS のバイト列が2つある文字（IBM拡張漢字）では、文字の区切りが同じまま、2通りの文章が
- * 同じ表示になる。その文字の2バイトが、前の文字の2バイト目と次の文字の1バイト目に当たるときは、前後の
- * 2文字が違う（「博物」と「縛罟」、「既存」と「喜Ω」。1文字目は同じ区の漢字、2文字目は1バイト目が 1C だけ
- * 離れた文字）。2バイトがちょうど1文字に当たるときは、その1文字だけが違う（「邊」と「綷」。1バイト目が
- * ED・EE の第2水準の漢字と、FA〜FC の規格の外の文字）。どちらの場合も、その2バイトのなかで始まる文字
- * （前者は2文字目、後者はその1文字）の種類（charKind）が違うときだけ、よりありふれた種類になるほうで読む
- * （ありふれた文字 ＞ まれな文字 ＞ 規格の外の文字。「野澤」は、もう片方の2文字目が規格の外の文字になるので
- * 「野澤」と読み、「渡邊」は「渡邊」と読む）。同じ種類のとき（「作り」と「笹占」、「丁目」と「注移」）は
- * 選ばずに「�」にする。限界: 元の文章の側がまれな種類のとき（2文字目が第2水準の漢字の「寺澤」。もう片方は
- * 「試歎」。規格の外の文字の「濵」は「輳」）は、誤ったほうを選ぶ。
- */
-function rereadShiftJisAsEucJp(text: string): string | null {
-	const table = getTable('shift_jis');
-	const { alternatives } = getShiftJisReading();
-	const cells: RereadCell[] = [];
-	let ambiguous = false;
-	for (const char of text) {
-		const cp = char.codePointAt(0) as number;
-		if (cp === REPLACEMENT) {
-			const last = cells[cells.length - 1];
-			if (last?.kind === 'gap') last.single = false;
-			else cells.push({ kind: 'gap', single: true });
-			ambiguous = true;
-		} else if (cp < 0x80) {
-			cells.push({ kind: 'ascii', text: char });
-		} else {
-			const known = table.get(cp);
-			if (!known) return null;
-			const others = alternatives.get(cp);
-			if (others) ambiguous = true;
-			cells.push({
-				kind: 'bytes',
-				options: others ? [known, ...others] : [known],
-			});
-		}
-	}
-	if (!ambiguous) return null;
-
-	// 前から: それぞれの単位の前でありうる状態と、そこからの読み方。
-	const stepsAt: RereadStep[][] = [];
-	let states: number[] = [AT_BOUNDARY];
-	for (let i = 0; i < cells.length; i++) {
-		const nextIsBytes = cells[i + 1]?.kind === 'bytes';
-		const steps: RereadStep[] = [];
-		const next = new Set<number>();
-		for (const from of states) {
-			for (const step of rereadSteps(cells[i], from, nextIsBytes)) {
-				steps.push(step);
-				next.add(step.to);
-			}
-		}
-		if (next.size === 0) return null;
-		stepsAt.push(steps);
-		states = [...next];
-	}
-	if (!states.includes(AT_BOUNDARY)) return null;
-
-	// 後ろから: それぞれの状態から最後まで読み切れるか。読み切れるなら、そこから先のかなの数の最大。
-	const restAt: Map<number, number>[] = new Array(cells.length + 1);
-	restAt[cells.length] = new Map([[AT_BOUNDARY, 0]]);
-	for (let i = cells.length - 1; i >= 0; i--) {
-		const cell = cells[i];
-		if (cell.kind === 'bytes' && cell.options.length > 1) {
-			// 同じ状態から最後まで読める読み方のうち、ここで始まる文字がいちばんありふれた種類になるものを残し、
-			// それよりまれな種類になる読み方は捨てる。種類の分からない読み方は、残すだけで手がかりにしない。
-			const commonest = new Map<number, number>();
-			for (const step of stepsAt[i]) {
-				const kind = charKind(step.started);
-				if (kind === KIND_UNKNOWN || !restAt[i + 1].has(step.to)) continue;
-				const current = commonest.get(step.from);
-				if (current === undefined || kind < current) {
-					commonest.set(step.from, kind);
-				}
-			}
-			if (commonest.size > 0) {
-				stepsAt[i] = stepsAt[i].filter((step) => {
-					const kind = charKind(step.started);
-					const limit = commonest.get(step.from);
-					return kind === KIND_UNKNOWN || limit === undefined || kind <= limit;
-				});
-			}
-		}
-		const rest = new Map<number, number>();
-		for (const step of stepsAt[i]) {
-			const after = restAt[i + 1].get(step.to);
-			if (after === undefined) continue;
-			const count = step.kana + after;
-			if (count > (rest.get(step.from) ?? -1)) rest.set(step.from, count);
-		}
-		restAt[i] = rest;
-	}
-	// かながいちばん多い読み方の、かなの数。
-	const most = restAt[0].get(AT_BOUNDARY);
-	if (most === undefined) return null;
-
-	// 前から: 最後まで読み切れる読み方だけをたどり、単位ごとに出す文字を決める。
-	let out = '';
-	let soFar = new Map<number, number>([[AT_BOUNDARY, 0]]);
-	for (let i = 0; i < cells.length; i++) {
-		const next = new Map<number, number>();
-		let common: string | undefined;
-		let ascii = '';
-		let same = true;
-		let sameAscii = true;
-		for (const step of stepsAt[i]) {
-			const before = soFar.get(step.from);
-			const after = restAt[i + 1].get(step.to);
-			if (before === undefined || after === undefined) continue;
-			const reached = before + step.kana;
-			if (reached > (next.get(step.to) ?? -1)) next.set(step.to, reached);
-			// ここを通る読み方のうち、かながいちばん多いものでも足りなければ、この読み方は捨てる。
-			if (reached + after <= most - KANA_MARGIN) continue;
-			if (common === undefined) {
-				common = step.text;
-				ascii = asciiOnly(step.text);
-			} else if (step.text !== common) {
-				same = false;
-				if (asciiOnly(step.text) !== ascii) sameAscii = false;
-			}
-		}
-		if (common === undefined) return null;
-		// 読み方によって文字が変わる箇所は「�」。続けて読まれた ASCII は、どの読み方でも同じときだけ残す。
-		out += same ? common : sameAscii ? `\ufffd${ascii}` : '\ufffd';
-		soFar = next;
-	}
-	return out;
-}
-
 const ESC = '\u001b';
 
 const MIDDLE_DOT = '・';
@@ -984,50 +537,6 @@ function countScored(text: string): number {
 }
 
 /**
- * EUC-JP の文章を Shift_JIS として読んだ表示に現れる文字だけでできているか。
- * EUC-JP の2バイトの文字は A1〜FE のバイトだけでできているので、Shift_JIS として読むと、半角カタカナ・
- * 半角の記号（U+FF61〜U+FF9F）、1バイト目が E0 以上の文字（第2水準の漢字・IBM拡張漢字・私用領域の文字）、
- * 「�」のどれかになる。ASCII はそのまま残る。漢字や私用領域の文字がまじる表示は、半角カタカナも
- * 含むときだけ当てはまるものとする（半角カタカナのない表示は、ふつうの文章と区別できない）。
- */
-function looksLikeEucJpReadAsShiftJis(text: string): boolean {
-	const table = getTable('shift_jis');
-	let halfWidthKatakana = false;
-	let others = false;
-	for (const char of text) {
-		const cp = char.codePointAt(0) as number;
-		if (cp < 0x80 || cp === REPLACEMENT) continue;
-		if (cp >= 0xff61 && cp <= 0xff9f) {
-			halfWidthKatakana = true;
-			continue;
-		}
-		const bytes = table.get(cp);
-		if (bytes?.length !== 2 || bytes[0] < 0xe0) return false;
-		others = true;
-	}
-	return halfWidthKatakana || !others;
-}
-
-function countKanji(text: string): number {
-	let count = 0;
-	for (let i = 0; i < text.length; i++) {
-		const code = text.charCodeAt(i);
-		if (code >= 0x4e00 && code <= 0x9fff) count++;
-	}
-	return count;
-}
-
-/**
- * 半角カタカナの並ぶ表示を「Shift_JIS の文章を EUC-JP として読んだもの」とみなすときの、漢字の数の上限。
- * この読み方では、半角カタカナ1文字が、Shift_JIS で1バイト目が 8E の漢字（「実」「写」「漆」など）
- * 1文字になる。文章がこの漢字ばかりでできていることは考えにくいので、短い語（「実写」など）だけを候補にする。
- * 半角カタカナが並ぶ表示の多くは、EUC-JP の文章を Shift_JIS として読んだもの。
- */
-const MAX_KANJI_FROM_HALF_WIDTH_KATAKANA = 2;
-/** 逆向きの読み方の候補を、正しい向きの候補のすぐ下に置くときの、順位の点数の差。 */
-const REVERSE_RANK_STEP = 0.01;
-
-/**
  * 文字化けしたテキストから、元の文の候補を日本語らしい順に返す。
  * 入力は変更しない。
  */
@@ -1054,54 +563,20 @@ export function analyzeMojibake(input: string): MojibakeResult {
 	// 跡のほかに残る文字。「�ｽ�ｽ」の並びを跡として扱うのは、ほかに読み直せる文字がないときだけ。
 	const outsideTraces = traceOnly ? restWithoutRuns : rest;
 	const attempts: Attempt[] = [];
-	// EUC-JP と Shift_JIS の取り違えの候補の作り方（下の2つ）は、跡を含まない入力だけで変える。
-	// 跡として知らせるかは、欠けのない候補があるかで決まるので、跡を含む入力で候補を変えると、その判定も変わってしまう。
-	const rereadEucJp = !garbledReplacement;
-	const eucJpDisplay = rereadEucJp && looksLikeEucJpReadAsShiftJis(input);
-	// EUC-JP として読み直した結果に、同じ表示になる読み方が2通りあって決められない箇所（「�」）があるか。
-	let ambiguousReread = false;
 
 	if (hasNonAscii(input) && !traceOnly) {
 		for (const pair of PAIRS) {
-			// 半角カタカナが並ぶ表示（EUC-JP の文章を Shift_JIS として読んだもの）は、文字の区切りと、
-			// 複数のバイト列を持つ文字の戻し方を、EUC-JP の決まりから決める。決まりに当てはまらない並び
-			// （EUC-JP の文章ではない、途中で切れている、など）は、ほかの組み合わせと同じ読み方のまま。
-			const reread =
-				rereadEucJp && pair.shownAs === 'shift_jis' && pair.actual === 'euc-jp'
-					? rereadShiftJisAsEucJp(input)
-					: null;
 			// Windows は Shift_JIS として読めないバイトを「・」に置き換える（「繝・せ繝・」「縺ｧ縺・」など）。
 			// 本物の「・」（UTF-8 の 81 45 の並び。「チE」など）とは入力から区別できず、
 			// 置き換えのほうがずっと多いので、UTF-8 に戻すときは常に欠けとして扱い、誤った文字を作らない。
-			const text =
-				reread !== null
-					? collapseReplacement(reread)
-					: reinterpret(
-							input,
-							pair.shownAs,
-							pair.actual,
-							pair.shownAs === 'shift_jis' && pair.actual === 'utf-8'
-								? MIDDLE_DOT_CODE_POINT
-								: undefined,
-						);
-			// 入力に「�」がないのに読み直した結果に「�」があれば、同じ表示になる読み方が2通りあって決められない箇所。
-			if (reread?.includes('\ufffd') && !input.includes('\ufffd')) {
-				ambiguousReread = true;
-			}
-			// EUC-JP の文章を Shift_JIS として読んだ表示（半角カタカナの並び。漢字や私用領域の文字がまじることもある）
-			// では、逆向き（Shift_JIS の文章を EUC-JP として読んだ）の候補を、欠けがなく漢字が少ないときだけ出す。
-			// この読み方では、半角カタカナだけが決まった漢字になり、入力の「�」や漢字は読めずに残るので、
-			// 元の文章にない文字の並びになる。
-			if (
-				eucJpDisplay &&
-				pair.shownAs === 'euc-jp' &&
-				pair.actual === 'shift_jis' &&
-				(input.includes('\ufffd') ||
-					text.includes('\ufffd') ||
-					countKanji(text) > MAX_KANJI_FROM_HALF_WIDTH_KATAKANA)
-			) {
-				continue;
-			}
+			const text = reinterpret(
+				input,
+				pair.shownAs,
+				pair.actual,
+				pair.shownAs === 'shift_jis' && pair.actual === 'utf-8'
+					? MIDDLE_DOT_CODE_POINT
+					: undefined,
+			);
 			attempts.push({ ...pair, times: 1, text });
 			// UTF-8 を Windows-1252 として読んで保存し直す取り違えは、2〜3回重なることがある。
 			if (pair.shownAs === 'windows-1252' && pair.actual === 'utf-8') {
@@ -1174,18 +649,6 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		});
 	}
 
-	if (eucJpDisplay) {
-		// 逆向きの読み方の候補（短い語だけが残っている）は、正しい向きの候補より上に置かない。
-		const same = ranked.find(
-			(item) => item.candidate.id === 'euc-jp@shift_jis',
-		);
-		const reverse = ranked.find(
-			(item) => item.candidate.id === 'shift_jis@euc-jp',
-		);
-		if (same && reverse && reverse.rank >= same.rank) {
-			reverse.rank = same.rank - REVERSE_RANK_STEP;
-		}
-	}
 	ranked.sort(
 		(a, b) => b.rank - a.rank || a.candidate.lostCount - b.candidate.lostCount,
 	);
@@ -1226,14 +689,7 @@ export function analyzeMojibake(input: string): MojibakeResult {
 			reasons.push('has-middle-dot');
 		}
 		if (reasons.length === 0) {
-			if (
-				ambiguousReread &&
-				(top.length === 0 ||
-					top.some((candidate) => candidate.id === 'euc-jp@shift_jis'))
-			) {
-				// 入力に欠けはなく、同じ表示になる読み方が2通りあって決められない箇所だけが「�」になっている。
-				reasons.push('ambiguous-reading');
-			} else if (top.length > 0) {
+			if (top.length > 0) {
 				reasons.push('partial-loss');
 			} else {
 				reasons.push(hasNonAscii(input) ? 'no-pattern' : 'ascii-only');
@@ -1261,8 +717,6 @@ export const MOJIBAKE_REASON_MESSAGES: Record<MojibakeReason, string> = {
 		'Windows は、読み取れなかったデータを「・」に置き換えて表示します。元のデータと区別できないため、入力の「・」の箇所は復元できません（候補では「�」で示します）。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
 	'partial-loss':
 		'入力の一部が欠けている（文字の途中で切れている、表示のときに一部の文字が消えた、など）ため、「�」の箇所は復元できません。文字化けしている範囲を選び直して、コピーし直してください。',
-	'ambiguous-reading':
-		'この表示になる元の文章が2通りあり、表示からは決められない箇所があります（EUC-JP の文章を Shift_JIS として読み込むと、別々の漢字の並びが同じ表示になることがあります）。その箇所は「�」で示し、候補に出せる文字が残らないときは候補を出しません。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
 	'no-pattern':
 		'対応している文字コードの取り違えには当てはまりませんでした。文字化けしていないか、途中で一部の文字が失われている可能性があります。',
 };
@@ -1330,12 +784,6 @@ export type GarbledText = {
 	 * partial のときは復元の候補で欠ける箇所、none のときは表示に現れる「�」の箇所。full のときは 0。
 	 */
 	lostCount: number;
-	/**
-	 * partial の欠けが、同じ表示になる文章が2通りあって決められない箇所によるものか
-	 * （復元の理由が ambiguous-reading。EUC-JP の文章を Shift_JIS として読んだ表示の「作り」と「笹占」など）。
-	 * このとき、表示に「�」はない。
-	 */
-	ambiguous: boolean;
 	/** 保存する文字コードで表せず「?」に置き換えた文字の数。 */
 	unsupportedCount: number;
 	/**
@@ -1520,10 +968,9 @@ export function garbleText(input: string): GarbleResult {
 			unsupportedCount === 0 && altered.length === 0
 				? source
 				: decodeBytes(actual, bytes);
-		const { candidates, reasons } = analyzeMojibake(text);
+		const { candidates } = analyzeMojibake(text);
 		let restore: GarbleRestore = 'none';
 		let lostCount = countReplacement(collapseReplacement(text));
-		let ambiguous = false;
 		if (candidates.some((candidate) => candidate.text === source)) {
 			restore = 'full';
 			lostCount = 0;
@@ -1533,11 +980,6 @@ export function garbleText(input: string): GarbleResult {
 			if (same && matchesExceptLost(same.text, saved)) {
 				restore = 'partial';
 				lostCount = same.lostCount;
-				// ambiguous-reading は、EUC-JP の文章を Shift_JIS として読んだ候補の欠けにだけ付く理由。
-				ambiguous =
-					actual === 'euc-jp' &&
-					shownAs === 'shift_jis' &&
-					reasons.includes('ambiguous-reading');
 			}
 		}
 		results.push({
@@ -1549,7 +991,6 @@ export function garbleText(input: string): GarbleResult {
 			restore,
 			altered,
 			lostCount,
-			ambiguous,
 			unsupportedCount,
 			hiddenCount: countHidden(text),
 		});
@@ -1635,9 +1076,7 @@ export function garbleNotes(item: GarbledText): string[] {
 		// 違うときで、その理由は上で入れている。
 		if (item.lostCount > 0) {
 			notes.push(
-				item.ambiguous
-					? '同じ表示になる文章が2通りあり、表示からは決められない箇所は、元に戻せません。'
-					: '読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
+				'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
 			);
 		}
 	} else if (item.restore === 'none') {
