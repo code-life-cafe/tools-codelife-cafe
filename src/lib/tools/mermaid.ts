@@ -200,18 +200,33 @@ const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 	},
 };
 
-// Mermaid v13 は「標準」と「ダーク」を新しい配色に変え、これまでの配色を別の名前にした
-const V12_THEME_NAMES: Record<string, string> = {
-	default: 'classic',
-	dark: 'classic-dark',
-};
+// v12 と v13 で同じ配色を指す名前と、v13 で付いた名前（classic は「標準」、classic-dark は「ダーク」）
+const V13_THEMES = [
+	'base',
+	'classic',
+	'classic-dark',
+	'forest',
+	'neo',
+	'neo-dark',
+	'neutral',
+	'redux',
+	'redux-color',
+	'redux-dark',
+	'redux-dark-color',
+];
 const DARK_THEMES = [
-	'dark',
 	'classic-dark',
 	'neo-dark',
 	'redux-dark',
 	'redux-dark-color',
 ];
+
+/** v12 までと同じ配色で描く、v13 のテーマ名。v13 の default と dark は新しい配色を指す */
+function toV13Theme(theme: string): string {
+	if (theme === 'dark') return 'classic-dark';
+	// 知らない名前も、v12 までは「標準」の配色で描かれた
+	return V13_THEMES.includes(theme) ? theme : 'classic';
+}
 
 /** Mermaid 11.17.2 の src/preprocess.ts の cleanupText と同じ順序で正規化する。 */
 function normalizeMermaidText(code: string): string {
@@ -461,8 +476,7 @@ export async function renderMermaidSvg(
 	// 図の中でテーマを指定した図は、その配色だけで描く。画面側の色も渡すと、
 	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
-	const drawnTheme = ownTheme ?? theme;
-	const v13Theme = V12_THEME_NAMES[drawnTheme] ?? drawnTheme;
+	const v13Theme = toV13Theme(ownTheme ?? theme);
 	const colors: Record<string, string> = {
 		...GANTT_THEME_VARIABLES[v13Theme],
 		...(!ownTheme && themeVariables),
@@ -509,7 +523,7 @@ export async function renderMermaidSvg(
 	if (!ownTheme) return { svg };
 	const ownBackground: string =
 		prepared.config.themeVariables?.background ??
-		(DARK_THEMES.includes(ownTheme) ? '#333333' : '#ffffff');
+		(DARK_THEMES.includes(v13Theme) ? '#333333' : '#ffffff');
 	return { svg, ownBackground };
 }
 
