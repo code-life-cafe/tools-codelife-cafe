@@ -4,6 +4,10 @@ import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { legacyToolRoutes } from '../../src/lib/seo/legacy-tools.ts';
 import {
+	UPSCALE_ORT_FILES,
+	UPSCALE_ORT_WASM_BASE,
+} from '../../src/lib/tools/upscale-ort.ts';
+import {
 	listAllowedModelPaths,
 	listAllowedRuntimePaths,
 } from '../../src/lib/transcribe/model-manifest.ts';
@@ -79,6 +83,7 @@ test('ページ・旧URL・API・モデル配信では Functions を呼び出す
 		'/api/event',
 		...listAllowedModelPaths(),
 		...listAllowedRuntimePaths(),
+		...UPSCALE_ORT_FILES.map((file) => `${UPSCALE_ORT_WASM_BASE}${file.path}`),
 	];
 	assert.deepStrictEqual(
 		[...pages, ...legacy, ...dynamic].filter(
