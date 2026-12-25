@@ -159,6 +159,12 @@ export const MONO_THEME_VARIABLES = {
 	},
 } as const;
 
+// 図の中でだけ指定できる暗い配色。週末などの帯が明るいままで、その上に出たタスク名が読めない
+const OTHER_DARK_GANTT = {
+	excludeBkgColor: '#303030',
+	taskTextOutsideColor: 'lightgrey',
+};
+
 // v13 は、同じ配色でもガントチャートの棒と帯の色を変えた。v12 までの色に戻す。
 // v12 の色では棒の中の名前が読めないところ（「標準」の通常の棒の白い字）だけ、名前の色を変えている
 const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
@@ -199,6 +205,9 @@ const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 		activeTaskBkgColor: '#cde498',
 		activeTaskBorderColor: '#13540c',
 	},
+	'neo-dark': OTHER_DARK_GANTT,
+	'redux-dark': OTHER_DARK_GANTT,
+	'redux-dark-color': OTHER_DARK_GANTT,
 };
 
 // v12 と v13 で同じ配色を指す名前と、v13 で付いた名前（classic は「標準」、classic-dark は「ダーク」）
@@ -538,7 +547,7 @@ export async function renderMermaidSvg(
 		rendered.diagramType === 'gantt'
 			? recolorGanttLabels(
 					rendered.svg,
-					isDark ? (colors.taskTextOutsideColor ?? 'lightgrey') : undefined,
+					isDark ? colors.taskTextOutsideColor : undefined,
 				)
 			: rendered.svg,
 	);
