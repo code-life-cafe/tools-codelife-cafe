@@ -572,4 +572,79 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			}
 		});
 	});
+
+	/** 正しく書いた図と同じ絵になるか。描かずに直したコードも、同じ絵になるか */
+	const assertSamePicture = async (cases: [code: string, right: string][]) => {
+		// 図のIDは、描くたびに変わる
+		const readSvg = (svg = '') =>
+			svg.replace(/(mermaid-render-\w+)-\d+/g, '$1');
+		for (const [code, right] of cases) {
+			const { svg } = await draw(right);
+			const { drawing, error } = await drawWithRepair(code, true, draw);
+			assert.equal(error, undefined, code);
+			assert.equal(readSvg(drawing?.svg), readSvg(svg), code);
+			const repaired = await draw(repairMermaidCode(code).repairedCode);
+			assert.equal(readSvg(repaired.svg), readSvg(svg), code);
+		}
+	};
+
+	test('全角の混ざった線のあとに、同じ行で別の線があっても直す', async () => {
+		const links = [
+			['--＞', '-->'],
+			['ーー＞', '-->'],
+			['-ー>', '--->'],
+			['==＞', '==>'],
+			['--＞|はい|', '-->|はい|'],
+			['--はい--＞', '--はい-->'],
+			['-- はい --＞', '-- はい -->'],
+			['--はい→', '--はい-->'],
+			['-->', '-->'],
+			['-- 在庫、確認 -->', '-- 在庫、確認 -->'],
+		];
+		const cases: [string, string][] = [];
+		for (const [wide, link] of links) {
+			for (const [nextWide, next] of links) {
+				const write = (a: string, b: string, stock = '在庫あり？') => [
+					`flowchart LR\n  A[受付] ${a} B{${stock}} ${b} C[出荷]`,
+					`flowchart LR\n  A[受付]${a}B{${stock}} & C[出荷]${b}D[完了]`,
+					`graph TD;A[受付]${a}B[確認];B${b}C[出荷];`,
+					`flowchart LR\n  受付 ${a} 確認 ${b} 出荷`,
+					`flowchart LR\n  A[受付]:::重要 ${a} B[確認]:::通常 ${b} C\n  classDef 重要 fill:#fdd\n  classDef 通常 fill:#ddd`,
+				];
+				const right = write(link, next);
+				for (const [i, code] of write(wide, nextWide).entries()) {
+					if (code !== right[i]) cases.push([code, right[i]]);
+				}
+			}
+		}
+		assert.equal(cases.length, 480);
+		await assertSamePicture(cases);
+	});
+
+	test('全角と半角のかっこが混ざった箱が、1行に2つあっても直す', async () => {
+		await assertSamePicture([
+			[
+				'flowchart TD\n  A［受付] --> B([確認］) --> C[完了]',
+				'flowchart TD\n  A[受付] --> B([確認]) --> C[完了]',
+			],
+			[
+				'flowchart TD\n  A｛受付} --> B{{確認｝} --> C[完了]',
+				'flowchart TD\n  A{受付} --> B{{確認}} --> C[完了]',
+			],
+		]);
+	});
+
+	test('読み上げ用の題名と説明は、コロンが全角でも、箱にしない', async () => {
+		for (const name of ['accTitle', 'accDescr']) {
+			for (const text of [
+				'受付→審査の流れ',
+				'受付(窓口)の流れ',
+				'受付 --> 審査',
+			]) {
+				const write = (colon: string) =>
+					`flowchart LR\n  ${name}${colon}${text}\n  A[受付] --> B[審査]`;
+				await assertSamePicture([[write('：'), write(': ')]]);
+			}
+		}
+	});
 });

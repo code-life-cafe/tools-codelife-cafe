@@ -783,6 +783,28 @@ flowchart TD
 		await expect(frame.locator('g.node')).toHaveCount(3);
 	});
 
+	test('全角の混ざった線のあとに、同じ行で別の線があっても、箱を欠かさずに描く（#1028）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		for (const code of [
+			'flowchart LR\n  A[受付(窓口)] --＞ B[確認] --> C[出荷]',
+			'flowchart LR\n  A[受付(窓口)] --＞|はい| B[確認] -->|OK| C[出荷]',
+			'graph LR;A[受付(窓口)]--＞B[確認];B-->C[出荷];',
+		]) {
+			await enterCode(page, code);
+			for (const label of ['受付(窓口)', '確認', '出荷']) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }), code)
+					.toBeVisible();
+			}
+			await expect.soft(frame.locator('g.node'), code).toHaveCount(3);
+			await expect.soft(page.getByText(/自動修復しました/), code).toBeVisible();
+		}
+	});
+
 	test('コードの囲みだけの入力は、空の入力と同じに扱う（#1011）', async ({
 		page,
 		createToolPage,
