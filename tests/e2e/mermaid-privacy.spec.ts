@@ -90,7 +90,7 @@ test.describe('Mermaidの外部画像防止（dist + astro preview）', () => {
 		expect(images).toEqual([]);
 	});
 
-	test('ラベルの<img>は文字のまま表示し、distのCSPを注入すると画像とCSSの外部画像をブラウザが遮断する', async ({
+	test('ラベルの<img>は図に出さず、distのCSPを注入すると画像とCSSの外部画像をブラウザが遮断する', async ({
 		page,
 	}) => {
 		// astro previewは_headersを配信に適用しない。distのルールだけを文書応答に注入。
@@ -143,9 +143,8 @@ test.describe('Mermaidの外部画像防止（dist + astro preview）', () => {
 		const preview = page.locator(
 			'[aria-label^="Mermaidダイアグラムのプレビュー"]',
 		);
-		// 長いラベルは行に分かれるので、タグの始めと終わりで確かめる
-		await expect(preview.locator('svg')).toContainText('<img');
-		await expect(preview.locator('svg')).toContainText("'>");
+		// 文字は「完了」だけになり、タグは文字としても残らない（#1001）
+		await expect(preview.locator('svg')).toHaveText('完了');
 		await expect(preview.locator('img, image')).toHaveCount(0);
 		expect(
 			await page.evaluate(

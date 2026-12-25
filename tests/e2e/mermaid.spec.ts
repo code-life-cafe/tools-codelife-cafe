@@ -617,7 +617,8 @@ flowchart TD
 			],
 			[
 				'flowchart LR\n  A[“1行目(前半)\n  2行目”] --> B[“終了”]',
-				'1行目(前半) 2行目',
+				'1行目(前半)',
+				'2行目',
 			],
 			[
 				'classDiagram\n  class User[利用者(会員)]\n  顧客“1” --> “0..*”User : 登録',
@@ -752,6 +753,9 @@ flowchart TD
 
 		await expect(page.getByText(/自動修復しました/)).toHaveCount(0);
 		await expect(page.locator('textarea')).toHaveValue(code);
+		// スマホ幅では、コピーのボタンが別のタブに隠れている
+		const editorTab = page.getByRole('tab', { name: 'コード入力' });
+		if (await editorTab.isVisible()) await editorTab.click();
 		await page.getByRole('button', { name: 'コピー' }).click();
 		await expect
 			.poll(() => page.evaluate(() => navigator.clipboard.readText()))

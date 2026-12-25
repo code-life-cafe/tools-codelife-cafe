@@ -542,10 +542,13 @@ ${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\
 	expect(
 		requests.filter((request) => !/\/saved\.svg$|^data:/.test(request)),
 	).toEqual([]);
-	// ラベルのタグは、文字のまま表示される
+	// video などのタグは、文字のまま表示される。img や span などは、描く直前に外れる（#1001）
 	await expect(
-		viewer.locator('text').filter({ hasText: 'img-src' }),
+		viewer.locator('text').filter({ hasText: 'video-poster' }),
 	).toHaveCount(1);
+	await expect(
+		viewer.locator('text').filter({ hasText: /img-src|<span/ }),
+	).toHaveCount(0);
 	await expect(viewer.locator('img, image, video, foreignObject')).toHaveCount(
 		0,
 	);
