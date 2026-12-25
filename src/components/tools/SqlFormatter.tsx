@@ -6,12 +6,12 @@ import {
 	Minimize2,
 	MoveDiagonal2,
 	Rows2,
-	Share2,
 	Trash2,
 } from 'lucide-react';
 import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CodeBlock from '@/components/common/CodeBlock';
 import CopyButton from '@/components/common/CopyButton';
+import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { downloadBlob } from '@/lib/download';
+import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import type { formatSql as FormatSql } from '@/lib/tools/sql-format';
@@ -36,7 +37,6 @@ import {
 	sanitizeSqlFormatterSettings,
 } from '@/lib/tools/sql-formatter';
 import { sqlFormatterMcpTool } from '@/lib/tools/sql-formatter.mcp';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
@@ -98,9 +98,6 @@ export default function SqlFormatter() {
 		},
 		[updateSettings],
 	);
-	const { state: shareState, copy: copyShareUrl } = useCopyFeedback();
-	const shareCopied = shareState === 'copied';
-	const shareCopyFailed = shareState === 'failed';
 
 	const [manualOutput, setManualOutput] = useState('');
 	const [manualError, setManualError] = useState<string | null>(null);
@@ -174,12 +171,7 @@ export default function SqlFormatter() {
 		}
 	}, [input, dialect, indent, uppercase, compress, trackRun, ensureFormatSql]);
 
-	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		if (params.has('settings')) {
-			trackSharedUrlOpen();
-		}
-	}, [trackSharedUrlOpen]);
+	useSharedUrlOpenTracking(trackSharedUrlOpen);
 
 	// 自動整形（デフォルト有効）は入力のたびにライブ整形されるため、
 	// 手動ボタンとは別にこちらでも成功時の実行を計測する
@@ -195,11 +187,6 @@ export default function SqlFormatter() {
 			setManualError(null);
 		}
 	}, [autoFormat]);
-
-	const handleShare = useCallback(async () => {
-		const shareUrl = generateShareUrl();
-		await copyShareUrl(shareUrl);
-	}, [generateShareUrl, copyShareUrl]);
 
 	const applyLayoutWidth = useCallback((expanded: boolean) => {
 		const container = document.getElementById('tool-layout-container');
@@ -437,19 +424,13 @@ export default function SqlFormatter() {
 						</ToggleGroupItem>
 					</ToggleGroup>
 
-					<Button
-						variant="outline"
+					<ShareSettingsButton
+						getShareUrl={generateShareUrl}
 						size="sm"
-						onClick={handleShare}
-						className={`hidden sm:flex ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-					>
-						<Share2 className="h-4 w-4 mr-2" />
-						{shareCopyFailed
-							? 'コピーに失敗しました'
-							: shareCopied
-								? 'コピー完了！'
-								: '設定を共有'}
-					</Button>
+						className="hidden sm:flex"
+						iconClassName="h-4 w-4 mr-2"
+						bareLabel
+					/>
 
 					<Button
 						variant="outline"
@@ -470,19 +451,13 @@ export default function SqlFormatter() {
 
 			{/* スマホレイアウト用フルサイズボタン (小さい画面では非表示でもよいが、一応用意しておきたい場合は配置。現状は sm:hidden で出さない or ここで出す) */}
 			<div className="sm:hidden flex justify-end">
-				<Button
-					variant="outline"
+				<ShareSettingsButton
+					getShareUrl={generateShareUrl}
 					size="sm"
-					onClick={handleShare}
-					className={`w-full ${shareCopyFailed ? 'text-destructive border-destructive/50' : ''}`}
-				>
-					<Share2 className="h-4 w-4 mr-2" />
-					{shareCopyFailed
-						? 'コピーに失敗しました'
-						: shareCopied
-							? 'コピー完了！'
-							: '設定を共有'}
-				</Button>
+					className="w-full"
+					iconClassName="h-4 w-4 mr-2"
+					bareLabel
+				/>
 			</div>
 
 			<div className="sm:hidden flex justify-end">
