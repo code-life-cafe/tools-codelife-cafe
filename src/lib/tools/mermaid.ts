@@ -138,13 +138,51 @@ export const MONO_THEME_VARIABLES = {
 		// 指定しないと、Mermaid が mainBkg を明るくした色（ER図の奇数行が #e5e5e5）を作り、文字が読めない
 		rowOdd: '#262626',
 		rowEven: '#333333',
+		// 指定しないと、ガントチャートの週末などの帯が #eeeeee になり、その上に出たタスク名が読めない
+		excludeBkgColor: '#404040',
 	},
 } as const;
 
-// Mermaid 12.4.1 の「ダーク」は、ガントチャートの棒の外に出た進行中のタスク名にも、
-// 棒の中と同じ暗い文字色を使う。棒の外のほかのタスク名と同じ色にする。
-const DARK_THEME_CSS =
-	'.taskTextOutsideLeft[class*="active"], .taskTextOutsideRight[class*="active"] { fill: lightgrey !important; }';
+// 「ダーク」の、週末などの帯。Mermaid 12.4.1 の色（#9f9558）では、その上に出たタスク名（lightgrey）が読めない。
+// 色合いを変えずに、名前との比が 4.5 になる暗さまで下げる。
+const DARK_THEME_VARIABLES = { excludeBkgColor: '#3b3821' };
+
+// Mermaid 12.4.1 は、ガントチャートの棒の外に出たタスク名でも、リンク付き（濃い紺）と「ダーク」の進行中のものには、
+// 棒の中と同じ色を使う。暗い背景では読めないので、棒の外のほかの名前と同じ色にする。棒の中の色は変えない。
+const outsideTaskCss = (kind: string, color: string) =>
+	`.taskTextOutsideLeft${kind}, .taskTextOutsideRight${kind} { fill: ${color} !important; }`;
+
+/** 配色の設定。暗い背景では読めない、ガントチャートの色を補う。own は、図の中で指定した色 */
+function themeConfig(
+	theme: MermaidConfig['theme'],
+	themeVariables?: Record<string, string>,
+	own?: MermaidConfig['themeVariables'],
+): MermaidConfig {
+	const isDark = theme === 'dark';
+	const outsideColor = isDark
+		? 'lightgrey'
+		: themeVariables === MONO_THEME_VARIABLES.dark
+			? MONO_THEME_VARIABLES.dark.textColor
+			: undefined;
+	const themeCSS = [
+		isDark && outsideTaskCss('[class*="active"]:not(.clickable)', 'lightgrey'),
+		// 図の中でリンクの色を指定した図は、その色のまま描く
+		outsideColor &&
+			!own?.taskTextClickableColor &&
+			outsideTaskCss('.clickable', outsideColor),
+	]
+		.filter(Boolean)
+		.join('\n');
+	return {
+		theme,
+		themeVariables: {
+			...(isDark && DARK_THEME_VARIABLES),
+			...themeVariables,
+			...own,
+		},
+		themeCSS: themeCSS || undefined,
+	};
+}
 
 /** Mermaid 11.17.2 の src/preprocess.ts の cleanupText と同じ順序で正規化する。 */
 function normalizeMermaidText(code: string): string {
@@ -380,9 +418,9 @@ export async function renderMermaidSvg(
 			// 図ごとの frontmatter / init で layout・look を指定した場合はそちらが優先される。
 			layout: 'dagre',
 			look: 'classic',
-			theme,
-			themeVariables,
-			themeCSS: theme === 'dark' ? DARK_THEME_CSS : undefined,
+			// 角の丸い箱などの輪郭は、乱数で描かれる。同じ図はいつも同じ絵にして、自動修復の前後を比べられるようにする
+			handDrawnSeed: 1,
+			...themeConfig(theme, themeVariables),
 			...renderLimits,
 			fontFamily:
 				'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif',
@@ -399,11 +437,17 @@ export async function renderMermaidSvg(
 		if (ownTheme) {
 			mermaid.initialize({
 				...siteConfig,
-				theme: ownTheme,
-				themeVariables: { ...config.themeVariables },
-				themeCSS: ownTheme === 'dark' ? DARK_THEME_CSS : undefined,
+				...themeConfig(ownTheme, undefined, config.themeVariables),
 			});
 			ownBackground = mermaid.mermaidAPI.getConfig().themeVariables.background;
+		} else if (config.themeVariables?.taskTextClickableColor) {
+			// 図の中の色を themeVariables にも足すと、そこから計算し直されて、ほかの色も変わる
+			const { themeCSS } = themeConfig(
+				theme,
+				themeVariables,
+				config.themeVariables,
+			);
+			mermaid.initialize({ ...siteConfig, themeCSS });
 		}
 		const diagram =
 			typeof mermaid.mermaidAPI?.getDiagramFromText === 'function'

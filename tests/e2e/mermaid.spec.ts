@@ -522,6 +522,218 @@ flowchart TD
 		await expect(textarea).toHaveValue('flowchart TD\n  A[開始] --> B[終了]');
 	});
 
+	test('正しい図は、自動修復がオンでも、オフのときと同じに描ける（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		// 15の図を、2回ずつ描く
+		test.slow();
+		await createToolPage('mermaid').goto();
+		const autoRepair = page.getByRole('switch', { name: '日本語・AI修復' });
+		const notice = page.getByText(/自動修復しました/);
+		for (const [label, code] of [
+			[
+				'サービスを使う人',
+				'C4Context\n  title 全体\n  Person(customer, "顧客", "サービスを使う人")\n  System(web, "画面")\n  Rel(customer, web, "使う")',
+			],
+			[
+				'帯の中',
+				'sequenceDiagram\n  rect rgba(255,200,0,0.3)\n  客->>店: 帯の中\n  end',
+			],
+			[
+				'小説',
+				'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)\n    SNS（広告）',
+			],
+			['三つ目', 'block-beta\n  a["一つ目"] b(("二つ目")) c[("三つ目")]'],
+			[
+				'10：30 設計',
+				'---\nconfig:\n  gantt:\n    barHeight: 40\n---\ngantt\n  dateFormat YYYY-MM-DD\n  10：30 設計 :a1, 2026-03-02, 30d',
+			],
+			[
+				'未着手',
+				'---\nconfig:\n  kanban:\n    sectionWidth: 300\n---\nkanban\n  todo[未着手]\n    t1[調査]',
+			],
+			['平行四辺形', 'flowchart TD\n  A[/平行四辺形/] --> B[\\出力\\]'],
+			['開始', 'flowchart TD\n  開始([開始]) --> 終了([終了])'],
+			[
+				'差し戻し',
+				'flowchart TD\n  受付(書類を預かる) --> 審査[審査]\n  審査 -. 差し戻し .-> 受付',
+			],
+			['全角の字下げ', 'flowchart TD\n　　A(全角の字下げ) --> B([乙])'],
+			[
+				'API(v2 まで)',
+				'flowchart LR\n  A["API(v2 まで)"] -- はい(承認) --> B(完了)',
+			],
+			['サーバー→DB', 'stateDiagram-v2\n  通信中 : サーバー→DB'],
+			['break', 'stateDiagram-v2\n  work --> break\n  break --> work'],
+			[
+				'成長期：海外展開',
+				'timeline\n  section 創業期\n    2020 : 設立\n  section 成長期：海外展開\n    2022 : 上場',
+			],
+			['朝食：和食', 'journey\n  section 食事\n    朝食：和食: 5: 私'],
+		]) {
+			await autoRepair.uncheck();
+			const svg = await drawDiagram(page, code, label);
+			// id は描くたびに変わる
+			const readPicture = () =>
+				svg.evaluate((el) =>
+					el.outerHTML.replaceAll(el.id, '').replace(/ id="[^"]*"/g, ''),
+				);
+			const asWritten = await readPicture();
+			const id = await svg.evaluate((el) => el.id);
+			await autoRepair.check();
+			await expect.soft(svg, code).not.toHaveAttribute('id', id);
+			expect.soft((await readPicture()) === asWritten, code).toBe(true);
+			await expect.soft(notice, code).toHaveCount(0);
+		}
+	});
+
+	test('そのまま描けても、全角の矢印が線にならない図は、直して知らせる（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const svg = await drawDiagram(
+			page,
+			'stateDiagram-v2\n  待機 → 処理中',
+			'処理中',
+		);
+		await expect(svg.locator('.transition')).toHaveCount(1);
+		await expect(page.getByText(/自動修復しました/)).toBeVisible();
+	});
+
+	test('記号の間違いや囲み忘れのある図は、文字を欠かさずに描いて知らせる（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const frame = previewFrame(page);
+		for (const [code, ...labels] of [
+			[
+				'flowchart LR\n  受付(窓口) --> 審査(担当者)\n  審査(担当者) --> B[ステップ2（確認）]',
+				'受付(窓口)',
+				'審査(担当者)',
+				'ステップ2（確認）',
+			],
+			[
+				'flowchart LR\n  A[“1行目(前半)\n  2行目”] --> B[“終了”]',
+				'1行目(前半) 2行目',
+			],
+			[
+				'classDiagram\n  class User[利用者(会員)]\n  顧客“1” --> “0..*”User : 登録',
+				'利用者(会員)',
+				'0..*',
+			],
+			[
+				'mindmap\n  root((学習計画))\n    数学(週3回)\n    HTML/CSS(基礎)\n    確認([確認])',
+				'数学(週3回)',
+				'HTML/CSS(基礎)',
+				'確認([確認])',
+			],
+			[
+				'flowchart LR\n  A[注文] -- 在庫あり → B[出荷(当日)]\n  B --> C[完了]',
+				'在庫あり',
+				'出荷(当日)',
+			],
+			[
+				'flowchart LR\n  CI/CD(自動化):::blue -. 連絡 .-> 本番(デプロイ)\n  本番(デプロイ) <--> CI/CD(自動化)\n  classDef blue fill:#ddf',
+				'CI/CD(自動化)',
+				'本番(デプロイ)',
+			],
+			['kanban\n  未着手\n    t1［API1（認証）を作る］', 'API1（認証）を作る'],
+			[
+				'erDiagram\n  CUSTOMER[顧客 情報]\n  CUSTOMER ||--o{ ORDER : 注文 する',
+				'顧客 情報',
+				'注文 する',
+			],
+			['block-beta\n  columns 1\n  受付(窓口)', '受付(窓口)'],
+			[
+				'gantt\n  dateFormat YYYY-MM-DD\n  設計→実装 ：a1，2026-03-02（月），3d',
+				'設計→実装',
+			],
+		]) {
+			await enterCode(page, code);
+			for (const label of labels) {
+				await expect
+					.soft(frame.getByText(label, { exact: true }).first(), code)
+					.toBeVisible();
+			}
+			await expect.soft(page.getByText(/自動修復しました/), code).toBeVisible();
+		}
+	});
+
+	test('コードの囲みだけの入力は、空の入力と同じに扱う（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		await enterCode(page, '```mermaid');
+		await expect(previewFrame(page)).toContainText(
+			'コードを入力するとプレビュー',
+		);
+	});
+
+	test('コピーと反映は、いまの入力を直したコードだけを使う（#1011）', async ({
+		page,
+		context,
+		createToolPage,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		const apply = page.getByRole('button', {
+			name: '修復コードをエディタに反映',
+		});
+		await textarea.fill('flowchart TD\n  A[開始] → B[終了]');
+		await expect(apply).toBeVisible();
+		await page.getByRole('button', { name: 'コピー' }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe('flowchart TD\n  A[開始] --> B[終了]');
+
+		// 自動修復をオフにすると、描き直しを待たずに押しても、入力がそのまま写る
+		const autoRepair = page.getByRole('switch', { name: '日本語・AI修復' });
+		await autoRepair.uncheck();
+		await page.getByRole('button', { name: 'コピー' }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe('flowchart TD\n  A[開始] → B[終了]');
+		await autoRepair.check();
+		await expect(apply).toBeVisible();
+
+		// 描き直しを待たずに押しても、書き足した行は消えない
+		await textarea.fill('flowchart TD\n  A[開始] → B[終了]\n  B --> C[次へ]');
+		await apply.click();
+		await expect(textarea).toHaveValue(/次へ/);
+	});
+
+	test('反映したコードに、同じ書き方で続きを書いても、箱の名前とつながりが残る（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		await drawDiagram(
+			page,
+			'flowchart TD\n  受付(窓口) --> 審査(担当者)',
+			'審査(担当者)',
+		);
+		await page
+			.getByRole('button', { name: '修復コードをエディタに反映' })
+			.click();
+		await expect(textarea).not.toHaveValue(/ 受付\(窓口\)/);
+		const svg = await drawDiagram(
+			page,
+			`${await textarea.inputValue()}\n  審査(担当者) --> 完了(通知)`,
+			'完了(通知)',
+		);
+		await expect(svg.locator('.node')).toHaveText([
+			'受付(窓口)',
+			'審査(担当者)',
+			'完了(通知)',
+		]);
+	});
+
 	test('図の先頭の %%{init: …}%% の設定が、修復ONでも図に反映される（#990）', async ({
 		page,
 		createToolPage,

@@ -150,6 +150,23 @@ test('Mermaid: SVG生成と構文エラーをブラウザで確認', async ({ pa
 		}, text);
 	const result = await run('flowchart TD\nA[開始] --> B[終了]');
 	expect(result.svg).toContain('<svg');
+	// 正しい図は書き換えず、記号が構文として働かない図は直す
+	for (const [text, code] of [
+		[
+			'flowchart TD\nA[/入力/] --> B[確認（仮）]',
+			'flowchart TD\nA[/入力/] --> B[確認（仮）]',
+		],
+		[
+			'sequenceDiagram\nrect rgba(255,200,0,0.3)\nA->>B: 依頼\nend',
+			'sequenceDiagram\nrect rgba(255,200,0,0.3)\nA->>B: 依頼\nend',
+		],
+		['flowchart TD\nA[東京(本社)] → B', 'flowchart TD\nA["東京(本社)"] --> B'],
+	]) {
+		const drawn = await run(text);
+		expect(drawn.isError).toBeUndefined();
+		expect(drawn.code).toBe(code);
+		expect(drawn.modified).toBe(text !== code);
+	}
 	const label = await run('flowchart TD\nA[研究開発 R&D] --> B[x < y]');
 	expect(label.isError).toBeUndefined();
 	expect(label.svg).toContain('<svg');

@@ -430,7 +430,7 @@
           },
           "autoRepair": {
             "type": "boolean",
-            "description": "描画前に修復する（省略時true）",
+            "description": "必要なら修復して描画する（省略時true）",
             "default": true
           }
         },

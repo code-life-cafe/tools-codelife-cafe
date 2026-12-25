@@ -1,13 +1,14 @@
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { defineMcpTool } from '../webmcp/define-tool.ts';
 import { renderMermaidSvg } from './mermaid.ts';
+import { drawWithRepair } from './mermaid-auto-repair.ts';
 import {
 	assertMermaidRenderBudget,
 	MERMAID_RENDER_MAX_CHARACTERS,
 	MERMAID_RENDER_MAX_EDGES,
 	MERMAID_RENDER_MAX_SVG_BYTES,
 } from './mermaid-render-budget.ts';
-import { type RepairChange, repairMermaidCode } from './mermaid-repair.ts';
+import type { RepairChange } from './mermaid-repair.ts';
 import type { MermaidRepairOutput } from './mermaid-repair-output.ts';
 import { repairMermaidInWorker } from './mermaid-repair-worker.ts';
 
@@ -80,7 +81,7 @@ export const mermaidRenderMcpTool = defineMcpTool<
 			type: 'boolean',
 			required: false,
 			default: true,
-			description: '描画前に修復する（省略時true）',
+			description: '必要なら修復して描画する（省略時true）',
 		},
 	},
 	returns,
@@ -89,26 +90,32 @@ export const mermaidRenderMcpTool = defineMcpTool<
 		if (!input.text.trim())
 			throw new Error('Mermaidコードを入力してください。');
 		assertMermaidRenderBudget(input.text);
-		const repaired = input.autoRepair ? repairMermaidCode(input.text) : null;
-		const code = repaired ? repaired.repairedCode : input.text;
-		assertMermaidRenderBudget(code);
-		const { svg } = await renderMermaidSvg(
-			code,
-			`webmcp-${crypto.randomUUID()}`,
-			'default',
-			undefined,
-			{
-				maxEdges: MERMAID_RENDER_MAX_EDGES,
-				htmlLabels: false,
-				maxTextSize: MERMAID_RENDER_MAX_CHARACTERS * 2,
+		const { repair, drawing, error } = await drawWithRepair(
+			input.text,
+			input.autoRepair,
+			(code) => {
+				assertMermaidRenderBudget(code);
+				return renderMermaidSvg(
+					code,
+					`webmcp-${crypto.randomUUID()}`,
+					'default',
+					undefined,
+					{
+						maxEdges: MERMAID_RENDER_MAX_EDGES,
+						htmlLabels: false,
+						maxTextSize: MERMAID_RENDER_MAX_CHARACTERS * 2,
+					},
+				);
 			},
 		);
+		if (!drawing) throw error;
+		const { svg } = drawing;
 		if (new TextEncoder().encode(svg).byteLength > MERMAID_RENDER_MAX_SVG_BYTES)
 			throw new Error('SVG出力の上限は1MiBです。');
 		return {
-			code,
-			modified: repaired?.isModified ?? false,
-			changes: repaired?.changes ?? [],
+			code: repair.repairedCode,
+			modified: repair.isModified,
+			changes: repair.changes,
 			svg,
 		};
 	},
