@@ -581,6 +581,33 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		assert.ok(MOJIBAKE_REASON_MESSAGES['ambiguous-reading'].includes('2通り'));
 	});
 
+	test('2通りに読める箇所で、片方の読み方だけが規格の外の文字（IBM拡張漢字）になるときは、第2水準の漢字のほうで読む', () => {
+		// [元の文章, 同じ表示になるもう1つの文章]。もう1つのほうの2文字目（「皞」「晗」）は、JIS X 0208 にない文字。
+		for (const [source, other] of [
+			['野澤', '愉皞'],
+			['川渕', '旋晗'],
+		]) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				display,
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', source, 0]],
+				source,
+			);
+			assert.deepEqual(result.reasons, [], source);
+		}
+		// どちらの読み方も第2水準の漢字になるとき（「川嵜」と「旋鮨」）は、選ばない。
+		assert.equal(eucJpShownAsShiftJis('旋鮨'), eucJpShownAsShiftJis('川嵜'));
+		const tie = analyzeMojibake(eucJpShownAsShiftJis('川嵜'));
+		assert.deepEqual(tie.candidates, []);
+		assert.deepEqual(tie.reasons, ['ambiguous-reading']);
+	});
+
 	test('「�」が複数あって文字の区切りが決まらない範囲は「�」にし、ASCII で区切られた別の範囲は読む', () => {
 		// 「日本語」の範囲は、「�」が1バイトか2バイトかで2通りに読めて、どちらも EUC-JP の文章として成り立つ。
 		// 半角スペースのあとは、新しい文字から始まるので、前の範囲に関係なく読める。
