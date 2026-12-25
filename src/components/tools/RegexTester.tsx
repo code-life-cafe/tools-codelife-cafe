@@ -198,7 +198,11 @@ export default function RegexTester() {
 			onKeyDownCapture={markRunInteraction}
 			onInputCapture={markRunInteraction}
 		>
-			<TypingErrorStatus message={result.error} resetKey={result} />
+			{/* 判定は非同期なので、待ち直しの起点は結果ではなく入力にする */}
+			<TypingErrorStatus
+				message={result.error}
+				resetKey={`${pattern}\n${flags}\n${text}`}
+			/>
 			{/* Pattern Input Area */}
 			<div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
 				<div className="lg:col-span-3 space-y-4">
