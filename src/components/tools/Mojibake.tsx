@@ -23,6 +23,7 @@ import {
 	GARBLE_REASON_MESSAGES,
 	garbleNotes,
 	garbleRestoreLabel,
+	garbleSkippedNote,
 	garbleText,
 	MAX_GARBLE_INPUT_LENGTH,
 	MAX_MOJIBAKE_INPUT_LENGTH,
@@ -128,7 +129,8 @@ export default function Mojibake() {
 	const garbleTooLong = garbled.reason === 'too-long';
 	let garbleSummary = '文章を入力すると、ここに文字化けした表示が出ます。';
 	if (garbled.results.length > 0) {
-		garbleSummary = `${garbled.results.length}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。`;
+		// 一部の組み合わせしか作れなかったときは、残りが作れない理由を続ける（すべて作れたときは何も足さない）。
+		garbleSummary = `${garbled.results.length}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。${garbleSkippedNote(garbled)}`;
 	} else if (garbleTooLong) {
 		garbleSummary = '';
 	} else if (garbled.reason === 'ascii-only') {
