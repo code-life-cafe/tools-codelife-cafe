@@ -94,6 +94,63 @@ describe('v13 が描けないラベルの書き方は、図に文字のまま出
 		);
 	});
 
+	test('旗・雲・爆発の形と subgraph の見出しも、アイコンやタグだけなら空にする', async () => {
+		for (const [written, expected] of [
+			[
+				'flowchart TD\n  A>fa:fa-flag] --> B><small></small>]',
+				'flowchart TD\n  A>#160;] --> B>#160;]',
+			],
+			[
+				'mindmap\n  root((計画))\n    a)fa:fa-cloud(\n    b))fa:fa-bolt((',
+				'mindmap\n  root((計画))\n    a)#160;(\n    b))#160;((',
+			],
+			[
+				'flowchart TD\n  subgraph fa:fa-home\n    A --> B\n  end',
+				'flowchart TD\n  subgraph "#160;"\n    A --> B\n  end',
+			],
+			// 文字の前後で改行しない
+			['flowchart TD\n  A><div>旗</div>]', 'flowchart TD\n  A>旗]'],
+			[
+				'mindmap\n  root((計画))\n    a)<div>雲</div>(',
+				'mindmap\n  root((計画))\n    a)雲(',
+			],
+			// 文字の中のかっこと「>」は、形の囲みではない
+			[
+				'flowchart TD\n  A["受注(EC)<p>詳細</p>(仮)"] --> B["甲 -><p>乙</p>"]',
+				'flowchart TD\n  A["受注(EC)<br>詳細<br>(仮)"] --> B["甲 -><br>乙"]',
+			],
+		]) {
+			await assertSameDrawing(written, expected);
+		}
+	});
+
+	test('箱の名前が link などの行と、「icon:」で始まる文字のタグも外す', async () => {
+		for (const [written, expected] of [
+			[
+				'flowchart TD\n  link --> C["<small>小さい字</small>"]\n  callback -- <small>線</small> --> C\n  link & D --> E[<small>戊</small>]',
+				'flowchart TD\n  link --> C["小さい字"]\n  callback -- 線 --> C\n  link & D --> E[戊]',
+			],
+			[
+				'stateDiagram-v2\n  link --> 次 : <small>移る</small>\n  link : <small>説明</small>',
+				'stateDiagram-v2\n  link --> 次 : 移る\n  link : 説明',
+			],
+			[
+				'mindmap\n  root((中心))\n    link building<small>（外部）</small>',
+				'mindmap\n  root((中心))\n    link building（外部）',
+			],
+			[
+				'erDiagram\n  link ||--o{ B : "<small>持つ</small>"',
+				'erDiagram\n  link ||--o{ B : "持つ"',
+			],
+			[
+				'flowchart TD\n  A["icon: <small>小</small>"] --> B["icon: fa:fa-car 車"]',
+				'flowchart TD\n  A["icon: 小"] --> B["icon: 車"]',
+			],
+		]) {
+			await assertSameDrawing(written, expected);
+		}
+	});
+
 	test('マインドマップとカンバンの ::icon(…) は、文字や「?」を出さない', async () => {
 		await assertSameDrawing(
 			'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)\n    図鑑\n　　::icon(mdi mdi-leaf)',
@@ -143,10 +200,20 @@ describe('ラベルの書き方を外しても、ほかの所は変えない（#
 		assert.doesNotMatch(result.value.svg, /fa-user/);
 	});
 
+	test('指定を外すと描けなくなる図は、書いたとおりの本文で描く', async () => {
+		// 5万文字以内でも、改行のタグに替えると上限を超える
+		const long = `flowchart TD\n  A["${'<p>x'.repeat(12_000)}"]`;
+		assert.match(await draw(long), /&lt;p&gt;x/);
+		// 名前だけの箱は、名前がなくなると読めない
+		const named = 'flowchart TD\n  A[<small>甲</small>] --> fa:fa-car';
+		assert.match(await drawnText(named), /<small>甲[\s\S]*fa:fa-car/);
+	});
+
 	test('外す前に画像がある図も、外すと画像が現れる図も拒否する', async () => {
 		for (const code of [
 			'flowchart LR\n  A@{ img: "https://example.com/<small>a</small>.png" }',
 			'flowchart LR\n  A["@<small></small>{ img: /pixel }"]',
+			'flowchart LR\n  A["@<small></small>{ img: /pixel }"] --> fa:fa-car',
 		]) {
 			await assert.rejects(draw(code), /外部リソース/);
 		}
@@ -203,7 +270,10 @@ describe('描く直前の本文の書き換え（#1001）', () => {
 			'%%{init: {"themeVariables":\n {"x": "<small>fa:fa-car"}}}%%\nflowchart LR\n  A[甲]',
 			'flowchart LR\n  %% <small>メモ</small> fa:fa-car\n  A[甲]',
 			'flowchart LR\n  A[甲]\n  click A "https://example.com/?q=<small>&i=fa:fa-car" "<small>題</small>"',
+			'classDiagram\n  class 注文\n  link 注文 "https://example.com/?q=<small>" "<small>題</small>"\n  callback 注文 "open" "<small>題</small>"',
+			'flowchart LR\n  o--x\n  click o-1 href "https://example.com/?q=<small>"\n  click 受付 call open("<small>")',
 			'flowchart LR\n  A@{ shape: icon, icon: "fa:fa-car", label: "車" }',
+			'flowchart LR\n  A@{ "icon" : \'fa:fa-car\' }\n  B@{\n    icon: fa:fa-car\n    label: 車\n  }',
 			'flowchart LR\n  A[前<br/><br/>後] --> B[<b>太字</b><sub>2</sub>]',
 			'flowchart LR\n  A[&lt;small&gt;] --> B[#lt;div#gt;]',
 			'flowchart LR\n  A[x <p ] --> B[y> z]',
@@ -255,7 +325,10 @@ describe('描く直前の本文の書き換え（#1001）', () => {
 			'</div> ',
 			'<p a="',
 			'fa:fa-a ',
+			'>fa:fa-a',
+			')<small>',
 			' ',
+			'　',
 			'あ_',
 		]) {
 			const code = `flowchart LR\n  A[<p fa:fa-a${part.repeat(50_000 / part.length)}`;
