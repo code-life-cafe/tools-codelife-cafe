@@ -157,8 +157,15 @@ export const MONO_THEME_VARIABLES = {
 		// 指定しないと、完了の棒が明るい灰色になり、中のタスク名が読めない
 		doneTaskBkgColor: '#404040',
 		taskTextOutsideColor: '#f5f5f5',
+		// 指定しないと、パケット図の題と番号が、背景の上で黒くなる
+		packetTitleColor: '#f5f5f5',
+		packetStartByteColor: '#f5f5f5',
+		packetEndByteColor: '#f5f5f5',
 	},
 } as const;
+
+// C4 の境界の名前の色。暗いモノクロで使う
+const DARK_C4_BOUNDARY_TEXT = '#a3a3a3';
 
 // 図の中でだけ指定できる暗い配色。週末などの帯が明るいままで、その上に出たタスク名が読めない
 const OTHER_DARK_GANTT = {
@@ -212,6 +219,45 @@ const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 	'redux-dark': OTHER_DARK_GANTT,
 	'redux-dark-color': OTHER_DARK_GANTT,
 };
+
+// 年表・マインドマップ・ツリーマップ（cScaleLabel）と、Gitグラフ（gitBranchLabel）は、番号ごとに箱の色が
+// 決まっている。v12 から続く文字の色のうち、箱の色に近くて読めない番号だけを、黒か白に替える。
+// マインドマップの中心は、gitBranchLabel0 で描かれる
+const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
+	classic: {
+		cScaleLabel0: 'black',
+		cScaleLabel3: 'black',
+		gitBranchLabel3: 'black',
+	},
+	'classic-dark': {
+		gitBranchLabel0: 'black',
+		gitBranchLabel2: 'black',
+		gitBranchLabel3: 'white',
+		gitBranchLabel4: 'white',
+		gitBranchLabel6: 'black',
+		gitBranchLabel7: 'black',
+	},
+	forest: {
+		gitBranchLabel0: 'black',
+		gitBranchLabel3: 'black',
+		gitBranchLabel5: 'white',
+	},
+};
+
+// C4 の箱のうち、白い文字が読めない、薄い色のもの。色は v13 の既定と同じ。v13 が文字の色を
+// 白と c4ElementAltTextColor から選ぶのは、箱の色を設定で渡したときだけなので、同じ色を渡す
+const C4_LIGHT_BOXES = {
+	container: '#438DD5',
+	component: '#85BBF0',
+	external_system: '#999999',
+	external_container: '#B3B3B3',
+	external_component: '#CCCCCC',
+};
+const C4_BOX_COLORS = Object.fromEntries(
+	Object.entries(C4_LIGHT_BOXES).flatMap(([kind, color]) =>
+		['', '_db', '_queue'].map((shape) => [`${kind}${shape}_bg_color`, color]),
+	),
+);
 
 // v12 と v13 で同じ配色を指す名前と、v13 で付いた名前（classic は「標準」、classic-dark は「ダーク」）
 const V13_THEMES = [
@@ -448,6 +494,44 @@ function recolorGanttLabels(svg: string, outsideColor?: string): string {
 }
 
 /**
+ * ガントチャートの右端の節目（ひし形）の名前を、ひし形の左に離す。v13 は、名前を左右のどちらに出すかと
+ * その位置を、別々の幅から決める。食い違うと、右に出すはずの位置から左へ書かれて、ひし形に重なる。
+ * ひし形と背景にまたがる名前は、どの色でも読めない
+ */
+function separateMilestoneLabels(svg: string): string {
+	const lefts = new Map<string, number>();
+	for (const [, id, x] of svg.matchAll(
+		/<rect class="task milestone [^>]* data-id="([^"]*)"[^>]* x="([^"]*)"/g,
+	)) {
+		lefts.set(id, Number(x));
+	}
+	return svg.replace(
+		/(<text class="[^"]*\btaskTextOutsideLeft [^>]* data-id="([^"]*)"[^>]* x=")([^"]*)/g,
+		(label, start: string, id: string, x: string) => {
+			const left = lefts.get(id);
+			// 5 は、v13 が棒と名前の間に空ける幅
+			return left !== undefined && Number(x) > left
+				? `${start}${left - 5}`
+				: label;
+		},
+	);
+}
+
+/**
+ * C4 の境界の名前を、暗い背景の上でも読める色に替える。配色の設定（c4BoundaryColor）では、線の色も一緒に変わる。
+ * 境界の色を図の本文で塗った図は、名前がその色の上に載るので、Mermaid が選んだ色のままにする
+ */
+function recolorC4Boundaries(svg: string, color: string): string {
+	if (/<g class="c4-boundary"[^>]*><rect [^>]* fill="(?!none")/.test(svg)) {
+		return svg;
+	}
+	return svg.replace(
+		/(<text class="c4-boundary-[^>]* fill=")#444444/g,
+		`$1${color}`,
+	);
+}
+
+/**
  * 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする。
  * v13 が付ける img の役割では、中の文字とリンクが読み上げに出ないので、v12 までと同じ役割に戻す
  */
@@ -531,15 +615,20 @@ export async function renderMermaidSvg(
 	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
 	const v13Theme = toV13Theme(ownTheme ?? theme);
+	// 図の中で色を指定した図は、箱の色も変わりうる。こちらで選んだ文字の色は混ぜない
+	const hasOwnColors = own.config.themeVariables !== undefined;
 	const colors: Record<string, string> = {
 		...GANTT_THEME_VARIABLES[v13Theme],
+		...(!hasOwnColors && {
+			...LABEL_THEME_VARIABLES[v13Theme],
+			c4ElementAltTextColor: '#171717',
+		}),
 		...(!ownTheme && themeVariables),
 		// v13 のブロック図の円柱は、ふたの分の高さが足りず、文字がふたの線に重なる
 		...(own.diagramType === 'block' && { cylinderPaddingY: '20' }),
 	};
-	const isDark =
-		DARK_THEMES.includes(v13Theme) ||
-		(!ownTheme && themeVariables === MONO_THEME_VARIABLES.dark);
+	const isDarkMono = !ownTheme && themeVariables === MONO_THEME_VARIABLES.dark;
+	const isDark = DARK_THEMES.includes(v13Theme) || isDarkMono;
 	const config: InitializeConfig = {
 		securityLevel: 'strict',
 		theme: v13Theme as MermaidConfig['theme'],
@@ -555,6 +644,7 @@ export async function renderMermaidSvg(
 		// v12 までの C4 の図は、画面の幅で折り返した。v13 は幅を見ないので、入る数を渡す。
 		// 箱1つは、余白を入れて幅316。4つは、もともとの上限
 		c4: {
+			...(!hasOwnColors && C4_BOX_COLORS),
 			c4ShapeInRow: Math.min(
 				4,
 				Math.max(
@@ -608,14 +698,15 @@ export async function renderMermaidSvg(
 		})
 		.catch(explainLimit);
 	assertMermaidSvgNoExternalImages(rendered.svg);
-	const svg = nameMermaidSvg(
-		rendered.diagramType === 'gantt'
-			? recolorGanttLabels(
-					rendered.svg,
-					isDark ? colors.taskTextOutsideColor : undefined,
-				)
-			: rendered.svg,
-	);
+	let { svg } = rendered;
+	if (rendered.diagramType === 'gantt') {
+		svg = separateMilestoneLabels(
+			recolorGanttLabels(svg, isDark ? colors.taskTextOutsideColor : undefined),
+		);
+	} else if (rendered.diagramType === 'c4' && isDarkMono && !hasOwnColors) {
+		svg = recolorC4Boundaries(svg, DARK_C4_BOUNDARY_TEXT);
+	}
+	svg = nameMermaidSvg(svg);
 	if (!ownTheme) return { svg };
 	const ownBackground: string =
 		prepared.config.themeVariables?.background ??
