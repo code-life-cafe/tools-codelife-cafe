@@ -208,7 +208,7 @@ test.describe('Mermaidの外部画像防止（dist + astro preview）', () => {
 			const preview = page.getByRole('tab', { name: /プレビュー/ });
 			if (await preview.isVisible()) await preview.click();
 			const svg = page
-				.getByRole('img', { name: /Mermaidダイアグラム/ })
+				.getByRole('group', { name: /Mermaidダイアグラム/ })
 				.locator('svg');
 			await expect(svg).toContainText(label);
 			await expect(

@@ -4,7 +4,7 @@ import { expect, test } from './fixtures/base.ts';
 import { textContrast } from './helpers/contrast.ts';
 
 function previewFrame(page: Page) {
-	return page.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ });
+	return page.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ });
 }
 
 async function enterCode(page: Page, code: string) {
@@ -193,7 +193,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 
 		// ラベル本文はそのまま描画され、正常な図に対する自動修復バナーは出ない
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -224,7 +224,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 			await previewTab.click();
 		}
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toContainText('東京→大阪');
@@ -251,7 +251,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 			const previewTab = page.getByRole('tab', { name: /プレビュー/ });
 			if (await previewTab.isVisible()) await previewTab.click();
 			const svg = page
-				.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+				.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 				.locator('svg')
 				.first();
 			await expect(svg).toContainText('東京→大阪', { timeout: 10000 });
@@ -271,7 +271,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		const previewTab = page.getByRole('tab', { name: /プレビュー/ });
 		if (await previewTab.isVisible()) await previewTab.click();
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toContainText('東京→大阪', { timeout: 10000 });
@@ -333,7 +333,7 @@ flowchart TD
 		}
 
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -362,7 +362,7 @@ flowchart TD
 		}
 
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
@@ -390,7 +390,7 @@ flowchart TD
 		const previewTab = page.getByRole('tab', { name: /プレビュー/ });
 		if (await previewTab.isVisible()) await previewTab.click();
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg.locator('g.node')).toHaveCount(6, { timeout: 10000 });
@@ -434,7 +434,7 @@ flowchart TD
 			}
 
 			const svg = page
-				.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+				.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 				.locator('svg')
 				.first();
 			await expect(svg).toBeVisible({ timeout: 10000 });
@@ -462,7 +462,7 @@ flowchart TD
 		}
 
 		const svg = page
-			.getByRole('img', { name: /Mermaidダイアグラムのプレビュー/ })
+			.getByRole('group', { name: /Mermaidダイアグラムのプレビュー/ })
 			.locator('svg')
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });

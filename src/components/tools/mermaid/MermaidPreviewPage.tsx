@@ -936,9 +936,10 @@ export function MermaidPreviewPage() {
 					    追従し、標準・フォレストテーマは淡色配色のため、ページがダークモードでも
 					    キャンバスは白背景に固定してコントラスト崩れによる視認性低下を防ぐ。
 					    マウスホイールで拡大縮小、ドラッグで移動できる（MermaidLiveEditor同様）。 */}
+					{/* biome-ignore lint/a11y/useSemanticElements: 図とエラーの枠で、入力欄をまとめる fieldset ではない。img にすると、図の中のリンクが読み上げに出ない */}
 					<div
 						ref={previewContainerRef}
-						role="img"
+						role="group"
 						aria-label="Mermaidダイアグラムのプレビュー（マウスドラッグで移動、ホイールで拡大縮小できます）"
 						onMouseDown={handlePreviewMouseDown}
 						onMouseMove={handlePreviewMouseMove}

@@ -444,12 +444,17 @@ function recolorGanttLabels(svg: string, outsideColor?: string): string {
 	);
 }
 
-/** 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする */
+/**
+ * 読み上げに使う名前のない図に、名前を付ける。図の中で名前（accTitle）を付けた図は、その名前のままにする。
+ * v13 が付ける img の役割では、中の文字とリンクが読み上げに出ないので、v12 までと同じ役割に戻す
+ */
 function nameMermaidSvg(svg: string): string {
-	return svg.replace(
-		/^<svg (?![^>]*aria-labelledby=)/,
-		'<svg aria-label="Mermaidの図" ',
-	);
+	return svg
+		.replace(
+			/^<svg (?![^>]*aria-labelledby=)/,
+			'<svg aria-label="Mermaidの図" ',
+		)
+		.replace(/^(<svg [^>]*)role="img"/, '$1role="graphics-document document"');
 }
 
 /** 図の中で指定したテーマ。図の種類の欄（flowchart など）の指定は、全体の指定より優先される */
@@ -567,6 +572,12 @@ export async function renderMermaidSvg(
 	const rendered = await mermaid
 		.render(`mermaid-render-${containerId}-${Date.now()}`, drawnCode, {
 			config,
+			// v13 は、幅を渡さないと 1200 で組む。狭い画面で文字が小さくなりすぎないよう、v12 までと同じく
+			// ページの幅で組む。ほかの図は、渡すと v12 までと違う向きに組み替わる
+			availableWidth:
+				own.diagramType === 'gantt'
+					? globalThis.document?.body.clientWidth
+					: undefined,
 		})
 		.catch(explainLimit);
 	assertMermaidSvgNoExternalImages(rendered.svg);
