@@ -274,7 +274,10 @@ export function CipherPage({
 				sharedPanel
 			>
 				<div className="overflow-x-auto pb-2">
-					<TabsList className="w-full justify-start md:w-auto h-12">
+					<TabsList
+						aria-label="暗号の種類"
+						className="w-full justify-start md:w-auto h-12"
+					>
 						<TabsTrigger value="caesar" className="text-base px-6 py-2">
 							シーザー暗号
 						</TabsTrigger>

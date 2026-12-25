@@ -255,7 +255,10 @@ export function TaxCalcPage() {
 					panelIdBase={modeTabsId}
 					sharedPanel
 				>
-					<TabsList className="w-full grid grid-cols-2">
+					<TabsList
+						aria-label="計算する対象"
+						className="w-full grid grid-cols-2"
+					>
 						<TabsTrigger value="single">単一金額</TabsTrigger>
 						<TabsTrigger value="invoice">複数明細（インボイス）</TabsTrigger>
 					</TabsList>
@@ -287,7 +290,10 @@ export function TaxCalcPage() {
 					panelIdBase={directionTabsId}
 					sharedPanel
 				>
-					<TabsList className="w-full grid grid-cols-2">
+					<TabsList
+						aria-label="税込・税抜の変換の向き"
+						className="w-full grid grid-cols-2"
+					>
 						<TabsTrigger value="exclusive-to-inclusive">
 							税抜 → 税込
 						</TabsTrigger>

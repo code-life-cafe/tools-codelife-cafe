@@ -22,7 +22,7 @@ export default function ModeTabs({
 			panelIdBase={panelIdBase}
 			sharedPanel
 		>
-			<TabsList>
+			<TabsList aria-label="読み取りの方法">
 				<TabsTrigger value="camera" className="gap-1.5">
 					<Camera className="h-4 w-4" aria-hidden="true" />
 					カメラで読み取り

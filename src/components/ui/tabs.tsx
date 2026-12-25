@@ -104,12 +104,16 @@ const tabsListVariants = cva(
 	},
 );
 
+/** 何を切り替える並びかを読み上げで伝えるため、名前を必須にする（#983） */
+type TabsListName = { 'aria-label': string } | { 'aria-labelledby': string };
+
 function TabsList({
 	className,
 	variant = 'default',
 	...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
-	VariantProps<typeof tabsListVariants>) {
+	VariantProps<typeof tabsListVariants> &
+	TabsListName) {
 	return (
 		<TabsPrimitive.List
 			data-slot="tabs-list"

@@ -20,7 +20,10 @@ export function IdGeneratorPage() {
 	return (
 		<div className="space-y-6">
 			<Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
-				<TabsList className="w-full grid grid-cols-2">
+				<TabsList
+					aria-label="生成と判定の切り替え"
+					className="w-full grid grid-cols-2"
+				>
 					<TabsTrigger value="generate">生成</TabsTrigger>
 					<TabsTrigger value="analyze">判定・解析</TabsTrigger>
 				</TabsList>

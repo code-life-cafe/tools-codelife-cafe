@@ -317,7 +317,10 @@ export function DripCoffeeGuidePage() {
 			)}
 
 			<Tabs value={activeTab} onValueChange={setActiveTab}>
-				<TabsList className="w-full grid grid-cols-4">
+				<TabsList
+					aria-label="画面の切り替え"
+					className="w-full grid grid-cols-4"
+				>
 					<TabsTrigger value="brew">抽出</TabsTrigger>
 					<TabsTrigger value="history">履歴</TabsTrigger>
 					<TabsTrigger value="recipes">レシピ</TabsTrigger>

@@ -144,7 +144,7 @@ export default function TextDiff() {
 						panelIdBase={modeTabsId}
 						sharedPanel
 					>
-						<TabsList>
+						<TabsList aria-label="比較モード">
 							<TabsTrigger value="lines">行単位</TabsTrigger>
 							<TabsTrigger value="chars">文字単位</TabsTrigger>
 						</TabsList>
@@ -156,7 +156,7 @@ export default function TextDiff() {
 						panelIdBase={viewTabsId}
 						sharedPanel
 					>
-						<TabsList>
+						<TabsList aria-label="差分の表示形式">
 							<TabsTrigger value="unified">Unified</TabsTrigger>
 							<TabsTrigger value="split">Split</TabsTrigger>
 						</TabsList>
