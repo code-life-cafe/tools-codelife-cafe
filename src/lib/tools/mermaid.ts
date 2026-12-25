@@ -439,10 +439,13 @@ export async function renderMermaidSvg(
 			});
 			ownBackground = mermaid.mermaidAPI.getConfig().themeVariables.background;
 		} else if (config.themeVariables?.taskTextClickableColor) {
-			mermaid.initialize({
-				...siteConfig,
-				...themeConfig(theme, themeVariables, config.themeVariables),
-			});
+			// 図の中の色を themeVariables にも足すと、そこから計算し直されて、ほかの色も変わる
+			const { themeCSS } = themeConfig(
+				theme,
+				themeVariables,
+				config.themeVariables,
+			);
+			mermaid.initialize({ ...siteConfig, themeCSS });
 		}
 		const diagram =
 			typeof mermaid.mermaidAPI?.getDiagramFromText === 'function'

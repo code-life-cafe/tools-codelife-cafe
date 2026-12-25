@@ -14,11 +14,16 @@ function readDrawnText(svg: string): string {
 
 /** 全角と半角・矢印・引用符の、書き方の違いをなくす */
 function unifySymbols(text: string): string {
-	return text
-		.normalize('NFKC')
-		.replace(/→|[ー=-]+(?:&gt;|>)+/g, '>')
-		.replace(/[“”]/g, '"')
-		.replace(/[‘’]/g, "'");
+	return (
+		text
+			.normalize('NFKC')
+			// 矢印の前の「ー」は、語の終わり（サーバー→DB）か線（ーー＞）かを決められないので、一緒に扱う
+			.replace(/(?<![ー=-])[ー=-]*(?:→|(?:&gt;|>)+)/g, '>')
+			// 長い文は、折り返す所に「-」が入る
+			.replace(/-/g, '')
+			.replace(/[“”]/g, '"')
+			.replace(/[‘’]/g, "'")
+	);
 }
 
 /** 図の文字の中の、記号の書き方だけが変わったか */
@@ -71,15 +76,15 @@ export async function drawWithRepair<T extends { svg: string }>(
 	};
 
 	const asIs = await attempt(repairMermaidCode(input, 'extract'));
-	const symbols = await widen(asIs, 'symbols');
-	// 全角の矢印は、線にならずに文字として描かれることがある。
-	// 直すと、文字の中の記号のほかも変わるときは、直したほうを使う
-	if (
-		asIs.drawing &&
-		(!symbols.drawing ||
-			isOnlySymbolStyleChanged(asIs.drawing.svg, symbols.drawing.svg))
-	) {
-		return asIs;
+	if (asIs.drawing) {
+		// 全角の矢印は、線にならずに文字として描かれることがある。
+		// 直すと、文字の中の記号のほかも変わるときは、直したほうを使う
+		const symbols = await widen(asIs, 'symbols');
+		return !symbols.drawing ||
+			isOnlySymbolStyleChanged(asIs.drawing.svg, symbols.drawing.svg)
+			? asIs
+			: symbols;
 	}
-	return symbols.drawing ? symbols : widen(symbols, 'all');
+	const closed = await widen(asIs, 'blocks');
+	return closed.drawing ? closed : widen(closed, 'all');
 }

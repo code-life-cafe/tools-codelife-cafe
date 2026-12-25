@@ -31,6 +31,11 @@ export const MAX_REPAIR_INPUT_LENGTH = 100_000;
 const DIAGRAM_HEADER_REGEX =
 	/^(?:(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram\b|classDiagram(?:-v2)?\b|stateDiagram(?:-v2)?\b|erDiagram\b|gantt\b|pie(?:\s+title)?\b|gitGraph\b|mindmap\b|quadrantChart\b|timeline\b|C4(?:Context|Container|Component|Dynamic|Deployment)\b|sankey-beta\b|kanban\b|architecture-beta\b|block-beta\b|packet-beta\b|requirementDiagram\b)/i;
 
+// 宣言だけの行で見分ける種類。journey や block は会話文にも出てくる語なので、
+// 行の途中まででは決めず、見出しの「Architecture」とも区別する（Mermaid の宣言は、大文字と小文字を分ける）
+const BARE_HEADER_REGEX =
+	/^(?:flowchart(?:-elk)?|graph|agentflow|swimlane|journey|xychart|sankey|packet|block|architecture|radar|treemap|treeView|ishikawa|venn|eventmodeling|usecase|wardley|cynefin|railroad(?:-(?:ebnf|abnf|peg))?)(?:-beta)?(?:\s+(?:TB|TD|BT|RL|LR|horizontal|vertical))?\s*;?$/;
+
 /** Mermaidが解釈するfrontmatterのトップレベルキー */
 const FRONTMATTER_KEY_REGEX =
 	/^(?:"(?:title|config|displayMode)"|'(?:title|config|displayMode)'|title|config|displayMode)\s*:(?:\s|$)/;
@@ -64,7 +69,9 @@ function isMermaidFrontmatterBody(body: string[]): boolean {
 function findDiagramHeader(lines: string[]): number {
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i].trim();
-		if (DIAGRAM_HEADER_REGEX.test(line)) return i;
+		if (DIAGRAM_HEADER_REGEX.test(line) || BARE_HEADER_REGEX.test(line)) {
+			return i;
+		}
 		if (line !== '---') continue;
 		let end = i + 1;
 		while (end < lines.length && lines[end].trim() !== '---') end++;
@@ -811,26 +818,43 @@ type DiagramKind =
 	| 'sequence'
 	| 'gantt'
 	| 'timeline'
+	| 'journey'
 	/** 行がそのまま文字になる図 */
 	| 'outline'
 	| 'other';
 
-/** 行の先頭から続く、全角記号を直さない本文 */
+/** 行の先頭から続く、図にそのまま出る本文 */
 const LEADING_TEXT: Partial<Record<DiagramKind, RegExp>> = {
-	// 作業の名前（「10：30 朝礼 :a1, 2026-03-01, 1d」など）
-	gantt: /^(?!\s*click\s)[^:]*(?=:)/,
+	// ブロックの見出しと、参加者を囲む枠の色と名前。
+	// 枠の名前の（）を半角にすると、色の rgb(...) との境目が分からなくなる
+	sequence:
+		/^\s*(?:(?:loop|alt|else|opt|par|and|critical|option|break)\b|box\s+(?:rgb|hsl)a?\([^)），]*\)).*$/i,
+	// 題名と区切りの行と、作業の名前（「10：30 朝礼 :a1, 2026-03-01, 1d」など）。
+	// 半角のコロンが時刻（10:00）にしかなければ、名前との区切りは全角のほう
+	gantt:
+		/^\s*(?:title|section)\s.*$|^(?!\s*click\s)[^:]*(?=:)(?!(?<=\d):\d\d(?!\d))/,
 	// 時期と出来事
-	timeline: /^.*:.*$/,
-	// 囲みのない行。「SNS（広告）」も文字で、丸い箱ではない
-	outline: /^[^［｛]*$/,
+	timeline: /^\s*(?:title|section)\s.*$|^.*:.*$/,
+	// 作業の名前。後ろに点数が続く。名前の最後の文字は、区切りの全角コロンを直す手がかりに残す
+	journey: /^\s*(?:title|section)\s.*$|^.*(?=\S\s*[:：]\s*\d+\s*(?:[:：]|$))/,
 };
 
 function getDiagramKind(header: string): DiagramKind {
 	if (/^sequenceDiagram\b/i.test(header)) return 'sequence';
 	if (/^gantt\b/i.test(header)) return 'gantt';
 	if (/^timeline\b/i.test(header)) return 'timeline';
+	if (/^journey\b/i.test(header)) return 'journey';
 	if (/^(?:mindmap|kanban)\b/i.test(header)) return 'outline';
 	return 'other';
+}
+
+/** 図の種類が kind か。header は宣言の行で、空なら種類が分からないので、どの種類ともみなす */
+function isKind(header: string, kind: RegExp): boolean {
+	return header === '' || kind.test(header);
+}
+
+function readLeadingText(line: string, kind: DiagramKind = 'other'): string {
+	return LEADING_TEXT[kind]?.exec(line)?.[0] ?? '';
 }
 
 /** 行頭の全角スペースを、同じ幅の半角スペースにする */
@@ -842,9 +866,12 @@ export function replaceSyntaxZenkaku(
 	line: string,
 	diagramKind?: DiagramKind,
 ): string {
-	const leadingText = LEADING_TEXT[diagramKind ?? 'other'];
-	if (leadingText) {
-		const text = leadingText.exec(line)?.[0] ?? '';
+	// 囲みのない行は、「SNS（広告）」も文字で、丸い箱ではない
+	if (diagramKind === 'outline' && !/[［｛]/.test(line)) {
+		return normalizeIndent(line);
+	}
+	const text = readLeadingText(line, diagramKind);
+	if (text !== '') {
 		const rest = replaceSyntaxZenkaku(line.slice(text.length), 'other');
 		return normalizeIndent(text) + rest;
 	}
@@ -1128,23 +1155,44 @@ function quoteBracketedLabels(line: string, spaced: boolean): string {
 	return res;
 }
 
+// 箱をつなぐ線と、並べる記号
+const NODE_SEPARATOR =
+	/(?:-{2,}|={2,}|-\.+-)[>＞xo]?|~~~|→|(?<!ー)ー+[>＞]|[&;,]/;
+
+/** 形を書かずに、名前だけで書いた箱のID。フローチャートでは、同じIDの箱を指す */
+function findBareIds(lines: string[]): Set<string> {
+	const ids = new Set<string>();
+	for (const line of lines) {
+		for (const part of line.split(NODE_SEPARATOR)) {
+			// 線の文字（|はい|）と、箱の飾りの命令（style など）の後ろから読む
+			const id = /^(?:\|[^|]*\|\s*|(?:style|class|click)\s+)?([^\s:|]+)/.exec(
+				part.trim(),
+			)?.[1];
+			if (id) ids.add(id);
+		}
+	}
+	return ids;
+}
+
 /**
  * ノードラベル内に未クォートの丸括弧・角括弧・セミコロン・スラッシュ等が含まれている場合、
  * ラベル全体を安全に ["..."] で囲む
  */
 export function safeQuoteNodeLabels(
 	line: string,
-	/** 図の種類の宣言。その種類にない書き方は直さない。空なら、種類が分からないものとして、すべて直す */
+	/** 図の種類の宣言。その種類にない書き方は直さない */
 	header = '',
 	/** false なら、引用符で囲む修復をしない */
 	quoteLabels = true,
+	/** 名前だけで書かれている箱のID */
+	bareIds: ReadonlySet<string> = new Set(),
 ): string {
-	const isKind = (kind: RegExp) => header === '' || kind.test(header);
 	let res = line;
 
 	if (
 		quoteLabels &&
 		isKind(
+			header,
 			/^(?:flowchart|graph|swimlane|agentflow|mindmap|kanban|block|usecase)/i,
 		) &&
 		// マインドマップの ::icon(...) と、色の rgb(...) は、ノードではない
@@ -1167,29 +1215,29 @@ export function safeQuoteNodeLabels(
 		);
 	}
 
-	// 4. ガントチャートの日付行に混入した日本語曜日 (月) (火) などを除去
-	// 文の途中の曜日は残し、日付の欄の終わりにあるものだけを除く
-	if (isKind(/^gantt/i)) {
-		res = res.replace(
-			/(\d{4}-\d{2}-\d{2})\s*\([日月火水木金土]\)(?=\s*(?:,|$))/g,
-			'$1',
-		);
-	} else if (quoteLabels) {
-		// ほかの図では、引用符で囲めなかった (月) が構文エラーになる
-		res = withProtectedStrings(res, (syntaxLine) =>
-			syntaxLine.replace(/(\d{4}-\d{2}-\d{2})\s*\([日月火水木金土]\)/g, '$1'),
-		);
+	// 4. 日付に付いた曜日 (月) (火) などを除去
+	// ガントチャートは、描けても期間を読み違える。ほかの図は、引用符で囲めなかったものが構文エラーになる
+	const kind = getDiagramKind(header);
+	if (quoteLabels || kind === 'gantt') {
+		const text = readLeadingText(res, kind);
+		res =
+			text +
+			withProtectedStrings(res.slice(text.length), (syntaxLine) =>
+				syntaxLine.replace(/(\d{4}-\d{2}-\d{2})\s*\([日月火水木金土]\)/g, '$1'),
+			);
 	}
 
 	// 5. ノードID自体に日本語括弧が直接使われている場合の補正
 	// 行頭・矢印の直後（始点）かつ行末・矢印の直前（終点）のいずれの位置でも検出する
 	// （例: A(x) --> B(y) --> C(z) のような3ノード以上の連鎖でも中間ノードを取りこぼさない）
-	if (isKind(/^(?:flowchart|graph)/i)) {
+	if (isKind(header, /^(?:flowchart|graph)/i)) {
 		res = res.replace(
 			/(?:^|(?<=-->|---|==>|-\.->|--|==))(\s*)([^\s\->[({;]+)\(([^)]+)\)(?=\s*(?:-->|---|==>|-\.->|--|==|;|$))/g,
 			(match, ws, name, note) => {
 				// ASCII/underscoreのみのIDはルール2で既にクォート済みのため対象外（多重ラップ防止）
 				if (/^[A-Za-z0-9_]+$/.test(name)) return match;
+				// 「開始([開始])」や「開始("開始")」と、ほかの所が名前だけで指す箱は、IDに形が続く正しい書き方
+				if (/^\s*["[(]/.test(note) || bareIds.has(name)) return match;
 				return `${ws}node_${name}["${name}(${note})"]`;
 			},
 		);
@@ -1207,10 +1255,15 @@ interface BlockScope {
  * 未完了ブロック（subgraphのend閉じ忘れ、class/stateの{}閉じ忘れ）を
  * ネストスタックに基づいて堅牢に追跡・補完する
  */
-export function autoCloseBlocks(lines: string[]): {
+export function autoCloseBlocks(
+	lines: string[],
+	/** 図の種類の宣言。シーケンス図のほかでは、行の先頭の loop や break は本文 */
+	header = '',
+): {
 	lines: string[];
 	added: string[];
 } {
+	const hasSequenceBlocks = isKind(header, /^sequenceDiagram/i);
 	const result = [...lines];
 	const added: string[] = [];
 	const stack: (BlockScope & { closed: boolean })[] = [];
@@ -1236,7 +1289,10 @@ export function autoCloseBlocks(lines: string[]): {
 		}
 
 		// 2. sequenceDiagram のブロック構文 (opt, alt, loop, rect, par, critical, break)
-		if (/^(?:opt|alt|loop|rect|par|critical|break)\b/.test(line)) {
+		if (
+			hasSequenceBlocks &&
+			/^(?:opt|alt|loop|rect|par|critical|break)\b/.test(line)
+		) {
 			pushScope({ type: 'sequence_block', indent });
 			continue;
 		}
@@ -1281,8 +1337,11 @@ export function autoCloseBlocks(lines: string[]): {
 	return { lines: result, added };
 }
 
-/** 直す範囲。extract は会話文と囲みを外すだけ、symbols は記号と閉じ忘れも直し、all はラベルも引用符で囲む */
-export type RepairScope = 'extract' | 'symbols' | 'all';
+/**
+ * 直す範囲。extract は会話文と囲みを外すだけ、symbols は記号も直し、
+ * blocks はブロックの閉じ忘れも補い、all はラベルも引用符で囲む
+ */
+export type RepairScope = 'extract' | 'symbols' | 'blocks' | 'all';
 
 /**
  * Mermaidコード全体の自動修復を実行するメイン純粋関数
@@ -1330,8 +1389,7 @@ export function repairMermaidCode(
 	const rawLines = extractedCode.split(/\r?\n/);
 	const headerIndex = findDiagramHeader(rawLines);
 	const diagramHeader = rawLines[headerIndex]?.trim();
-	// 宣言の一覧にない種類（journey など）は、先頭の語で見分ける
-	const kindName = diagramHeader ?? /^[\w-]+(?=\s|$)/.exec(extractedCode)?.[0];
+	const bareIds = findBareIds(rawLines);
 	// 同じ「actor arrow actor:」形でも、flowchartではclass指定等の構文。
 	// 実際の図種が分かる場合はsequenceの本文保護を他の文法へ適用しない。
 	const diagramKind =
@@ -1339,6 +1397,7 @@ export function repairMermaidCode(
 	const processedLines: string[] = [];
 	// 宣言より前のfrontmatter・設定・コメントは、文言や設定の値を改変しない
 	const preambleEnd = Math.max(headerIndex, 0);
+	let inDescription = false;
 
 	for (let i = 0; i < rawLines.length; i++) {
 		const origLine = rawLines[i];
@@ -1359,14 +1418,21 @@ export function repairMermaidCode(
 			continue;
 		}
 
-		// コメントは、図に出ないので直さない
-		if (/^\s*%%(?!\{)/.test(curLine)) {
+		// コメントと、読み上げ用の題名・説明は、図の記号ではないので直さない
+		inDescription ||= /^[ \t]*accDescr\s*\{/.test(curLine);
+		if (
+			inDescription ||
+			/^\s*%%(?!\{)|^[ \t]*acc(?:Title|Descr)\s*:/.test(curLine)
+		) {
+			inDescription &&= !curLine.includes('}');
 			processedLines.push(curLine);
 			continue;
 		}
 
-		// Step 2: スマートクォート正規化
-		const normalizedQuote = normalizeSmartQuotes(curLine);
+		// Step 2: スマートクォート正規化（構文位置のみ）
+		const text = readLeadingText(curLine, diagramKind);
+		const normalizedQuote =
+			text + normalizeSmartQuotes(curLine.slice(text.length));
 		if (normalizedQuote !== curLine) {
 			changes.push({
 				lineNumber: i + 1,
@@ -1394,7 +1460,12 @@ export function repairMermaidCode(
 		}
 
 		// Step 4: 未クォートノードラベルの安全なクォート
-		const quotedLine = safeQuoteNodeLabels(curLine, kindName, scope === 'all');
+		const quotedLine = safeQuoteNodeLabels(
+			curLine,
+			diagramHeader,
+			scope === 'all',
+			bareIds,
+		);
 		if (quotedLine !== curLine) {
 			changes.push({
 				lineNumber: i + 1,
@@ -1413,7 +1484,10 @@ export function repairMermaidCode(
 	// Step 5: ブロックの閉じ忘れ補完（宣言より前は対象外、図本文のみに適用）
 	const preambleLines = processedLines.slice(0, preambleEnd);
 	const bodyLines = processedLines.slice(preambleEnd);
-	const { lines: closedBody, added } = autoCloseBlocks(bodyLines);
+	const { lines: closedBody, added } =
+		scope === 'symbols'
+			? { lines: bodyLines, added: [] }
+			: autoCloseBlocks(bodyLines, diagramHeader);
 	const finalLines = [...preambleLines, ...closedBody];
 	for (const [index, addMsg] of added.entries()) {
 		changes.push({

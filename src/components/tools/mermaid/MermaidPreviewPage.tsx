@@ -182,8 +182,9 @@ export function MermaidPreviewPage() {
 	}>({ svg: '' });
 	const [renderError, setRenderError] = useState<string | null>(null);
 	const [repair, setRepair] = useState<MermaidRepairResult | null>(null);
-	// 入力を変えてから描き終わるまでの repair は、前の入力のもの
-	const currentRepair = repair?.originalCode === input ? repair : null;
+	// 入力やスイッチを変えてから描き終わるまでの repair は、前のもの
+	const currentRepair =
+		settings.autoRepair && repair?.originalCode === input ? repair : null;
 	// PNGにできなかった図。今の図と同じ間だけエラーを出し、図が変われば消える
 	const [pngFailedSvg, setPngFailedSvg] = useState<string | null>(null);
 	const [zoom, setZoom] = useState<number>(1);
