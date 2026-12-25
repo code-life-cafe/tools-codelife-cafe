@@ -623,6 +623,20 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		await assertSamePicture(cases);
 	});
 
+	test('全角と半角が混ざり、かっこの数も合わない箱は、外側の1組を囲みとして描く', async () => {
+		await assertDrawn([
+			['flowchart TD\n  A（1）受付) --> B[確認]', '1）受付確認'],
+			['flowchart TD\n  A[申請] --> B（株）山田)', '申請株）山田'],
+			['flowchart TD\n  A（1)受付） --> B[確認]', '1)受付確認'],
+			['flowchart TD\n  A（受付(窓口） --> B[確認]', '受付(窓口確認'],
+			// かっこの数が合う「SNS（広告）運用（仮）」は、1つの文字
+			[
+				'flowchart TD\n  SNS（広告）運用（仮） --> B[確認]',
+				'SNS（広告）運用（仮）確認',
+			],
+		]);
+	});
+
 	test('全角と半角のかっこが混ざった箱が、1行に2つあっても直す', async () => {
 		await assertSamePicture([
 			[
@@ -811,10 +825,7 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			const code = `flowchart TD\n${chart}\n\n${note}`;
 			const { repair, error } = await drawWithRepair(code, true, draw);
 			assert.ok(error, code);
-			assert.ok(
-				repair.repairedCode.endsWith(note.replace('→', '-->')),
-				code,
-			);
+			assert.ok(repair.repairedCode.endsWith(note.replace('→', '-->')), code);
 		}
 	});
 });
