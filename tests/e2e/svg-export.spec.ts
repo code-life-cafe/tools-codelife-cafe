@@ -286,8 +286,10 @@ for (const [theme, colorScheme, init] of [
 	['モノクロ（自動）', 'dark', ''],
 	// 図の中でテーマを指定した図
 	['標準', 'light', "%%{init: {'theme': 'dark'}}%%\n"],
+	['標準', 'light', "%%{init: {'theme': 'neo-dark'}}%%\n"],
+	['標準', 'light', "%%{init: {'theme': 'redux-dark-color'}}%%\n"],
 ] as const) {
-	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出たタスク名を、週末の帯の上でも読める（${theme}${init && '・図の中で dark を指定'}、#978・#987）`, async ({
+	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出たタスク名を、週末の帯の上でも読める（${theme}${init && `・図の中で ${init.split("'")[3]} を指定`}、#978・#987）`, async ({
 		page,
 		createToolPage,
 	}) => {
