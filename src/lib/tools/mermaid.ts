@@ -251,6 +251,11 @@ const LABEL_THEME_VARIABLES: Record<string, Record<string, string>> = {
 	},
 };
 
+// 図の中で指定しても色が変わらない、大きさと書体の設定（fontSize・fontFamily・strokeWidth など）の名前。
+// v13 の色の設定に、この終わり方の名前はない。ほかの名前は、色の指定とみなす
+const SIZE_OR_FONT_VARIABLE =
+	/(?:size|family|weight|width|height|radius|padding)$/i;
+
 // C4 の箱のうち、白い文字が読めない、薄い色のもの。色は v13 の既定と同じ。v13 が文字の色を
 // 白と c4ElementAltTextColor から選ぶのは、箱の色を設定で渡したときだけなので、同じ色を渡す
 const C4_LIGHT_BOXES = {
@@ -623,7 +628,9 @@ export async function renderMermaidSvg(
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
 	const v13Theme = toV13Theme(ownTheme ?? theme);
 	// 図の中で色を指定した図は、箱の色も変わりうる。こちらで選んだ文字の色は混ぜない
-	const hasOwnColors = own.config.themeVariables !== undefined;
+	const hasOwnColors = Object.keys(own.config.themeVariables ?? {}).some(
+		(name) => !SIZE_OR_FONT_VARIABLE.test(name),
+	);
 	const isDarkMono = !ownTheme && themeVariables === MONO_THEME_VARIABLES.dark;
 	const colors: Record<string, string> = {
 		...GANTT_THEME_VARIABLES[v13Theme],
