@@ -842,6 +842,47 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		);
 	});
 
+	test('英字が隠れている箇所が3つ以上あっても、読み直しをやめずに、ASCII で区切られた範囲ごとに読む', () => {
+		// 検証（4回目）の指摘。隠れた英字を 2 までしか数えていなかったので、3つ目で成り立つ読み方がなくなり、
+		// 文章全体が、これまでの読み方（「数試」「南」などの誤った文字が入る）に戻っていた。
+		const top = (source: string) =>
+			analyzeMojibake(eucJpShownAsShiftJis(source)).candidates[0];
+		for (const source of [
+			'数字A 数字A 数字A',
+			'1日AM 2日AM 3日AM',
+			'数字Aを数字Bに、数字Cを数字Dに置き換えます。',
+		]) {
+			assert.equal(top(source).id, 'euc-jp@shift_jis', source);
+			assert.equal(top(source).text, source, source);
+		}
+		// 決められない箇所は「�」になり、ほかの範囲の読み方には響かない。元の文章にない文字は出さない。
+		assert.equal(
+			top(
+				'月曜日AM、火曜日AM、水曜日AMは不在です。今月の予定は文字列で送ります。',
+			).text,
+			'月曜日AM、火曜日AM、水曜日AMは不在です。今\ufffd予定は文\ufffdで送ります。',
+		);
+		assert.equal(top('文字a 文字b 文字c').text, '文\ufffd 文\ufffd 文\ufffd');
+		// 1つでも3つでも、同じ読み方になる（本番は「自作PC」と読む。決められない形として「�」にする）。
+		assert.equal(top('自作PC').text, '自\ufffdC');
+		assert.equal(
+			top('自作PC 自作PC 自作PC').text,
+			'自\ufffdC 自\ufffdC 自\ufffdC',
+		);
+	});
+
+	test('限界: 「�」と、辣と同じ形のあいだにかながないと、あいだの文字は欠ける', () => {
+		const top = (source: string) =>
+			analyzeMojibake(eucJpShownAsShiftJis(source)).candidates[0]?.text;
+		// 「牛蒡」（B5 ED・E8 BD）は、2字にまたがって辣と同じ形になる。すぐあとの「を」の2バイト目が「�」になる
+		// （本番は「この牛蒡�3本」と読む）。
+		assert.equal(top('この牛蒡を3本'), 'この\ufffd3本');
+		// あいだにかながあれば、欠けない。
+		assert.equal(top('この牛蒡は3本'), 'この牛蒡は3本');
+		// 辣と同じ形が1つの範囲に2つあると、2つ目までが欠ける（本番は「�点辛辣で逞しい評価」と読む）。
+		assert.equal(top('満点辛辣で逞しい評価'), '\ufffdしい評価');
+	});
+
 	test('「�」のある範囲で、英字が隠れている読み方と隠れていない読み方のかなの数が同じときは、どちらとも決めずに「�」にする', () => {
 		// 「数字A件」の表示は、「数試襍」＋欠けた1文字、とも読める（本番は、こちらの文字を出す）。かなが1つもなく、
 		// 手がかりがないので、元の文章にない文字を出さない。
