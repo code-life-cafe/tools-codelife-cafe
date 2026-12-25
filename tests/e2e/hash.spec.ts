@@ -950,4 +950,81 @@ test.describe('Hash Generator Tool', () => {
 			'テキストを入力するか、ファイルを選択すると照合します',
 		);
 	});
+
+	test('方式ごとの桁数の表が、実際に計算した値の桁数と一致する（#1004）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('hash').goto();
+		await expect(
+			page.getByRole('heading', { level: 2, name: 'ハッシュ値とは' }),
+		).toBeVisible();
+
+		await page.getByRole('tab', { name: 'ファイル' }).click();
+		await page.getByTestId('hash-file-input').setInputFiles(FIXTURE.path);
+		const table = page.getByRole('table', { name: /方式ごとの桁数/ });
+		for (const [name, id] of [
+			['SHA-256', 'sha256'],
+			['SHA-512', 'sha512'],
+			['SHA-1', 'sha1'],
+			['MD5', 'md5'],
+			['CRC32', 'crc32'],
+		]) {
+			const checkbox = page.getByRole('checkbox', { name, exact: true });
+			if (!(await checkbox.isChecked())) await checkbox.click();
+			const result = page.getByTestId(`hash-result-${id}`);
+			await expect(result).toContainText(/[0-9a-f]{8,}/);
+			const hash = (await result.textContent())?.match(/[0-9a-f]{8,}/)?.[0];
+			const row = table.getByRole('row').filter({
+				has: page.getByRole('rowheader', { name, exact: true }),
+			});
+			await expect(row).toContainText(`${hash?.length}桁`);
+		}
+	});
+
+	test('Windows・Mac・Linuxのコマンドで確認する方法を表示する（#1004）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('hash').goto();
+		const section = page.getByRole('region', {
+			name: 'コマンドでハッシュ値を確認する方法（Windows・Mac・Linux）',
+		});
+		for (const [os, sha256, md5] of [
+			[
+				'Windows（PowerShell）',
+				'Get-FileHash "ファイル名" -Algorithm SHA256',
+				'Get-FileHash "ファイル名" -Algorithm MD5',
+			],
+			[
+				'Windows（コマンドプロンプト）',
+				'certutil -hashfile "ファイル名" SHA256',
+				'certutil -hashfile "ファイル名" MD5',
+			],
+			['Mac（ターミナル）', 'shasum -a 256 "ファイル名"', 'md5 "ファイル名"'],
+			['Linux', 'sha256sum "ファイル名"', 'md5sum "ファイル名"'],
+		]) {
+			const card = section.getByRole('listitem').filter({
+				has: page.getByRole('heading', { level: 3, name: os, exact: true }),
+			});
+			await expect(card.getByRole('code')).toHaveText([sha256, md5]);
+		}
+	});
+
+	test('説明を足しても、375px幅で横にはみ出さない（#1004）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width: 375, height: 800 });
+		await createToolPage('hash').goto();
+		await expect(
+			page.getByRole('heading', { name: /コマンドでハッシュ値を確認する方法/ }),
+		).toBeVisible();
+		const overflow = await page.evaluate(
+			() =>
+				document.documentElement.scrollWidth -
+				document.documentElement.clientWidth,
+		);
+		expect(overflow).toBe(0);
+	});
 });
