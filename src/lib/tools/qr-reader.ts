@@ -437,10 +437,47 @@ export function evaluateCameraDetection(
 
 export type { DecodedSymbol as DecodeSymbolResult };
 
+/** Worker の読み込みに失敗したなど、Worker 自体が使えないときのエラー */
+export class QrWorkerFailureError extends Error {
+	constructor() {
+		super(WORKER_FAILURE_MESSAGE);
+		this.name = 'QrWorkerFailureError';
+	}
+}
+
+/**
+ * カメラの読み取りを止めるまでの、Worker の失敗が続いた回数。
+ * 一時的な失敗なら、次のフレームで作り直した Worker が動くので、1回では止めない。
+ */
+const MAX_CONSECUTIVE_WORKER_FAILURES = 3;
+
+/**
+ * フレームの読み取り結果から、Worker の失敗が続いた回数を数え直す。
+ * 画像側のエラー（Worker からの応答）は、Worker が動いている証拠なので 0 に戻す。
+ * @param error 読み取りに成功したときは undefined
+ */
+export function countWorkerFailures(count: number, error?: unknown): number {
+	return error instanceof QrWorkerFailureError ? count + 1 : 0;
+}
+
+/** Worker の失敗が続き、作り直しても使える見込みがないか */
+export function shouldGiveUpWorker(count: number): boolean {
+	return count >= MAX_CONSECUTIVE_WORKER_FAILURES;
+}
+
+type PendingCall = {
+	kind: 'frame' | 'image';
+	fail: (error: Error) => void;
+};
+
 let worker: Worker | null = null;
 
-/** Worker の応答を待っている画像の id */
-const readingImageIds = new Set<string>();
+/** いまの Worker の応答を待っている呼び出し */
+const pendingCalls = new Map<string, PendingCall>();
+
+function failPendingCalls(error: Error): void {
+	for (const call of [...pendingCalls.values()]) call.fail(error);
+}
 
 function getWorker(): Worker {
 	if (!worker) {
@@ -451,27 +488,74 @@ function getWorker(): Worker {
 		// 失敗した Worker は再利用せず、次回の呼び出しで作り直す
 		onWorkerFailure(created, () => {
 			created.terminate();
-			if (worker === created) worker = null;
+			// 終了済みの Worker の失敗で、作り直した Worker の呼び出しを巻き込まない
+			if (worker !== created) return;
+			worker = null;
+			failPendingCalls(new QrWorkerFailureError());
 		});
 		worker = created;
 	}
 	return worker;
 }
 
+/** Worker を終了する。応答を待っている呼び出しは、待ち続けないようエラーで終える */
 export function terminateWorker(): void {
-	readingImageIds.clear();
 	if (worker) {
 		worker.terminate();
 		worker = null;
 	}
+	failPendingCalls(new Error('読み取りを中止しました'));
 }
 
 /**
  * 画像の読み取り中でなければ Worker を終了する（カメラを止めるときに使う）。
- * 読み取り中に終了すると応答が返らなくなり、残りの画像がすべて読み取れないまま止まる。
+ * 読み取り中に終了すると、残りの画像が読み取れなくなる。
  */
 export function terminateWorkerUnlessReadingImage(): void {
-	if (readingImageIds.size === 0) terminateWorker();
+	const readingImage = [...pendingCalls.values()].some(
+		(call) => call.kind === 'image',
+	);
+	if (!readingImage) terminateWorker();
+}
+
+/** Worker へ1件送り、同じ id の応答・Worker の失敗・Worker の終了のどれかで終わる */
+function callWorker(
+	kind: PendingCall['kind'],
+	createRequest: (id: string) => WorkerRequest,
+): Promise<DecodedSymbol[]> {
+	return new Promise((resolve, reject) => {
+		const w = getWorker();
+		const id = crypto.randomUUID();
+
+		const cleanup = () => {
+			w.removeEventListener('message', handler);
+			pendingCalls.delete(id);
+		};
+		const fail = (error: Error) => {
+			cleanup();
+			reject(error);
+		};
+		const handler = (
+			e: MessageEvent<WorkerResultMessage | WorkerErrorMessage>,
+		) => {
+			const msg = e.data;
+			if (msg.id !== id) return;
+			if (msg.type === 'result') {
+				cleanup();
+				resolve(msg.symbols);
+			} else {
+				fail(new Error(msg.message));
+			}
+		};
+
+		pendingCalls.set(id, { kind, fail });
+		w.addEventListener('message', handler);
+		try {
+			w.postMessage(createRequest(id));
+		} catch (error) {
+			fail(error instanceof Error ? error : new Error(String(error)));
+		}
+	});
 }
 
 /**
@@ -482,38 +566,12 @@ export function decodeFrame(
 	imageData: ImageData,
 	maxSymbols = 64,
 ): Promise<DecodedSymbol[]> {
-	return new Promise((resolve, reject) => {
-		const w = getWorker();
-		const id = crypto.randomUUID();
-
-		// 読み込み失敗等で結果が返らない場合も Promise を終わらせる
-		const stopFailureWatch = onWorkerFailure(w, () => {
-			w.removeEventListener('message', handler);
-			reject(new Error(WORKER_FAILURE_MESSAGE));
-		});
-
-		const handler = (
-			e: MessageEvent<WorkerResultMessage | WorkerErrorMessage>,
-		) => {
-			const msg = e.data;
-			if (msg.id !== id) return;
-			w.removeEventListener('message', handler);
-			stopFailureWatch();
-			if (msg.type === 'result') {
-				resolve(msg.symbols);
-			} else {
-				reject(new Error(msg.message));
-			}
-		};
-
-		w.addEventListener('message', handler);
-		w.postMessage({
-			type: 'decodeFrame',
-			id,
-			imageData,
-			maxSymbols,
-		} satisfies WorkerRequest);
-	});
+	return callWorker('frame', (id) => ({
+		type: 'decodeFrame',
+		id,
+		imageData,
+		maxSymbols,
+	}));
 }
 
 /**
@@ -524,40 +582,11 @@ export function decodeImageFile(
 	blob: Blob,
 	maxSymbols = 64,
 ): Promise<DecodedSymbol[]> {
-	return new Promise((resolve, reject) => {
-		const w = getWorker();
-		const id = crypto.randomUUID();
-		readingImageIds.add(id);
-
-		// 読み込み失敗等で結果が返らない場合も Promise を終わらせる
-		const stopFailureWatch = onWorkerFailure(w, () => {
-			w.removeEventListener('message', handler);
-			readingImageIds.delete(id);
-			reject(new Error(WORKER_FAILURE_MESSAGE));
-		});
-
-		const handler = (
-			e: MessageEvent<WorkerResultMessage | WorkerErrorMessage>,
-		) => {
-			const msg = e.data;
-			if (msg.id !== id) return;
-			w.removeEventListener('message', handler);
-			readingImageIds.delete(id);
-			stopFailureWatch();
-			if (msg.type === 'result') {
-				resolve(msg.symbols);
-			} else {
-				reject(new Error(msg.message));
-			}
-		};
-
-		w.addEventListener('message', handler);
-		w.postMessage({
-			type: 'decodeImageFile',
-			id,
-			fileName,
-			blob,
-			maxSymbols,
-		} satisfies WorkerRequest);
-	});
+	return callWorker('image', (id) => ({
+		type: 'decodeImageFile',
+		id,
+		fileName,
+		blob,
+		maxSymbols,
+	}));
 }

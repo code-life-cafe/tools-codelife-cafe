@@ -40,7 +40,9 @@ export default function ShareSettingsButton({
 			disabled={disabled}
 			className={cn(
 				className,
-				state === 'failed' && 'text-destructive border-destructive/50',
+				// 乗せたときの配色が勝つと赤が消えるので、背景とともに乗せる前の色を保つ
+				state === 'failed' &&
+					'border-destructive/50 bg-background text-destructive hover:bg-background hover:text-destructive dark:bg-background dark:hover:bg-background dark:hover:text-destructive',
 			)}
 		>
 			<Share2 className={iconClassName} />
