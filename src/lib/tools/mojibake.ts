@@ -486,6 +486,11 @@ type RereadStep = {
 	text: string;
 	/** 読めた文字のうち、ひらがな・カタカナの数。成り立つ読み方が複数あるときの手がかりにする。 */
 	kana: number;
+	/**
+	 * この単位のなかで始まった文字の1バイト目（なければ 0）。同じ表示になる読み方が2通りあるときの
+	 * 手がかりにする（charKind）。
+	 */
+	started: number;
 };
 
 /** 文字の区切りにいる。 */
@@ -522,13 +527,13 @@ function rereadSteps(
 	if (cell.kind === 'ascii') {
 		// 文字の途中に ASCII は入らない。
 		return from === AT_BOUNDARY
-			? [{ from, to: AT_BOUNDARY, text: cell.text, kana: 0 }]
+			? [{ from, to: AT_BOUNDARY, text: cell.text, kana: 0, started: 0 }]
 			: [];
 	}
 	if (cell.kind === 'gap') {
 		// 区切りから始まる欠けは、文字をまるごと隠している（FD・FE は文字の1バイト目にならない）。
 		if (from === AT_BOUNDARY) {
-			return [{ from, to: AT_BOUNDARY, text: '\ufffd', kana: 0 }];
+			return [{ from, to: AT_BOUNDARY, text: '\ufffd', kana: 0, started: 0 }];
 		}
 		if ((from & HAS_FIRST) === 0) return [];
 		const first = from & 0xff;
@@ -537,7 +542,13 @@ function rereadSteps(
 		const steps: RereadStep[] = [];
 		// 欠けが、残っていた1バイト目の相手で終わる読み方。
 		if (!cell.single || canComplete(first, nextIsBytes)) {
-			steps.push({ from, to: AT_BOUNDARY, text: '\ufffd', kana: 0 });
+			steps.push({
+				from,
+				to: AT_BOUNDARY,
+				text: '\ufffd',
+				kana: 0,
+				started: 0,
+			});
 		}
 		// 欠けが次の文字の1バイト目まで含む読み方。次に2バイト目が残っているときだけ。
 		if (nextIsBytes) {
@@ -546,6 +557,7 @@ function rereadSteps(
 				to: FIRST_IN_GAP | (cell.single ? first : 0),
 				text: '\ufffd',
 				kana: 0,
+				started: 0,
 			});
 		}
 		return steps;
@@ -556,6 +568,7 @@ function rereadSteps(
 		let state = from;
 		let text = '';
 		let kana = 0;
+		let started = 0;
 		let valid = true;
 		for (const byte of option) {
 			if (byte < 0x80) {
@@ -566,6 +579,7 @@ function rereadSteps(
 				text += String.fromCharCode(byte);
 			} else if (state === AT_BOUNDARY) {
 				state = HAS_FIRST | byte;
+				started = byte;
 			} else if (state & FIRST_IN_GAP) {
 				const before = state & 0xff;
 				// 1バイト目は欠けのなかにあるので、文字は「�」のままになる。
@@ -604,36 +618,34 @@ function rereadSteps(
 				state = AT_BOUNDARY;
 			}
 		}
-		if (valid) steps.push({ from, to: state, text, kana });
+		if (valid) steps.push({ from, to: state, text, kana, started });
 	}
 	return steps;
 }
 
-/** 次の文字の種類（nextCharKind）。数が大きいほど、まれな文字。 */
-const NEXT_UNKNOWN = 0;
-const NEXT_ORDINARY = 1;
-const NEXT_RARE = 2;
-const NEXT_EXTENDED = 3;
+/** 文字の種類（charKind）。数が大きいほど、まれな文字。 */
+const KIND_UNKNOWN = 0;
+const KIND_ORDINARY = 1;
+const KIND_RARE = 2;
+const KIND_EXTENDED = 3;
 
 /**
- * 文字の1バイト目まで読んだ状態から、その文字の種類を分ける。同じ表示になる読み方が2通りあるときの手がかりにする。
- * ありふれた文字（NEXT_ORDINARY）: 記号・全角の英数字・かな（A1〜A5）と、第1水準の漢字（B0〜CF）。
- * まれな文字（NEXT_RARE）: ギリシャ文字・キリル文字（A6・A7）と、第2水準の漢字（D0〜F4）。
- * 規格の外の文字（NEXT_EXTENDED）: JIS X 0208 にない文字（F5〜FE。IBM拡張漢字など）。
+ * EUC-JP の文字の1バイト目から、その文字の種類を分ける。同じ表示になる読み方が2通りあるときの手がかりにする。
+ * ありふれた文字（KIND_ORDINARY）: 記号・全角の英数字・かな（A1〜A5）と、第1水準の漢字（B0〜CF）。
+ * まれな文字（KIND_RARE）: ギリシャ文字・キリル文字（A6・A7）と、第2水準の漢字（D0〜F4）。
+ * 規格の外の文字（KIND_EXTENDED）: JIS X 0208 にない文字（F5〜FE。IBM拡張漢字など）。
  * 罫線（A8）と機種依存の記号（AD。丸数字など）は、表や注の番号として漢字のすぐあとにも現れるので、
- * どれにも入れない（手がかりにしない）。
+ * どれにも入れない（手がかりにしない）。文字が始まらなかったとき（first が 0）も、手がかりにしない。
  */
-function nextCharKind(state: number): number {
-	if ((state & ~0xff) !== HAS_FIRST) return NEXT_UNKNOWN;
-	const first = state & 0xff;
+function charKind(first: number): number {
 	if ((first >= 0xa1 && first <= 0xa5) || (first >= 0xb0 && first <= 0xcf)) {
-		return NEXT_ORDINARY;
+		return KIND_ORDINARY;
 	}
 	if (first === 0xa6 || first === 0xa7 || (first >= 0xd0 && first <= 0xf4)) {
-		return NEXT_RARE;
+		return KIND_RARE;
 	}
-	if (first >= 0xf5 && first <= 0xfe) return NEXT_EXTENDED;
-	return NEXT_UNKNOWN;
+	if (first >= 0xf5 && first <= 0xfe) return KIND_EXTENDED;
+	return KIND_UNKNOWN;
 }
 
 function asciiOnly(text: string): string {
@@ -659,12 +671,15 @@ function asciiOnly(text: string): string {
  * かなの並ぶ部分が漢字や記号の並びになる）。これがないと、欠けのあとに続く長い部分がまるごと「�」になる。
  *
  * 同じ文字に Shift_JIS のバイト列が2つある文字（IBM拡張漢字）では、文字の区切りが同じまま、2通りの文章が
- * 同じ表示になる（「博物」と「縛罟」、「既存」と「喜Ω」）。違うのは前後の2文字だけで、1文字目は同じ区の漢字、
- * 2文字目は1バイト目が 1C だけ離れた文字になる。2文字目の種類（nextCharKind）が違うときだけ、よりありふれた
- * 種類になるほうで読む（ありふれた文字 ＞ まれな文字 ＞ 規格の外の文字。「野澤」は、もう片方の2文字目が
- * 規格の外の文字になるので「野澤」と読む）。同じ種類のとき（「作り」と「笹占」、「丁目」と「注移」）は
- * 選ばずに「�」にする。限界: 元の文章の2文字目のほうがまれな種類のとき（第2水準の漢字の「寺澤」。
- * もう片方は「試歎」）は、誤ったほうを選ぶ。
+ * 同じ表示になる。その文字の2バイトが、前の文字の2バイト目と次の文字の1バイト目に当たるときは、前後の
+ * 2文字が違う（「博物」と「縛罟」、「既存」と「喜Ω」。1文字目は同じ区の漢字、2文字目は1バイト目が 1C だけ
+ * 離れた文字）。2バイトがちょうど1文字に当たるときは、その1文字だけが違う（「邊」と「綷」。1バイト目が
+ * ED・EE の第2水準の漢字と、FA〜FC の規格の外の文字）。どちらの場合も、その2バイトのなかで始まる文字
+ * （前者は2文字目、後者はその1文字）の種類（charKind）が違うときだけ、よりありふれた種類になるほうで読む
+ * （ありふれた文字 ＞ まれな文字 ＞ 規格の外の文字。「野澤」は、もう片方の2文字目が規格の外の文字になるので
+ * 「野澤」と読み、「渡邊」は「渡邊」と読む）。同じ種類のとき（「作り」と「笹占」、「丁目」と「注移」）は
+ * 選ばずに「�」にする。限界: 元の文章の側がまれな種類のとき（2文字目が第2水準の漢字の「寺澤」。もう片方は
+ * 「試歎」。規格の外の文字の「濵」は「輳」）は、誤ったほうを選ぶ。
  */
 function rereadShiftJisAsEucJp(text: string): string | null {
 	const table = getTable('shift_jis');
@@ -718,12 +733,12 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 	for (let i = cells.length - 1; i >= 0; i--) {
 		const cell = cells[i];
 		if (cell.kind === 'bytes' && cell.options.length > 1) {
-			// 同じ状態から最後まで読める読み方のうち、次の文字がいちばんありふれた種類になるものを残し、
+			// 同じ状態から最後まで読める読み方のうち、ここで始まる文字がいちばんありふれた種類になるものを残し、
 			// それよりまれな種類になる読み方は捨てる。種類の分からない読み方は、残すだけで手がかりにしない。
 			const commonest = new Map<number, number>();
 			for (const step of stepsAt[i]) {
-				const kind = nextCharKind(step.to);
-				if (kind === NEXT_UNKNOWN || !restAt[i + 1].has(step.to)) continue;
+				const kind = charKind(step.started);
+				if (kind === KIND_UNKNOWN || !restAt[i + 1].has(step.to)) continue;
 				const current = commonest.get(step.from);
 				if (current === undefined || kind < current) {
 					commonest.set(step.from, kind);
@@ -731,9 +746,9 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 			}
 			if (commonest.size > 0) {
 				stepsAt[i] = stepsAt[i].filter((step) => {
-					const kind = nextCharKind(step.to);
+					const kind = charKind(step.started);
 					const limit = commonest.get(step.from);
-					return kind === NEXT_UNKNOWN || limit === undefined || kind <= limit;
+					return kind === KIND_UNKNOWN || limit === undefined || kind <= limit;
 				});
 			}
 		}
@@ -1315,6 +1330,12 @@ export type GarbledText = {
 	 * partial のときは復元の候補で欠ける箇所、none のときは表示に現れる「�」の箇所。full のときは 0。
 	 */
 	lostCount: number;
+	/**
+	 * partial の欠けが、同じ表示になる文章が2通りあって決められない箇所によるものか
+	 * （復元の理由が ambiguous-reading。EUC-JP の文章を Shift_JIS として読んだ表示の「作り」と「笹占」など）。
+	 * このとき、表示に「�」はない。
+	 */
+	ambiguous: boolean;
 	/** 保存する文字コードで表せず「?」に置き換えた文字の数。 */
 	unsupportedCount: number;
 	/**
@@ -1499,9 +1520,10 @@ export function garbleText(input: string): GarbleResult {
 			unsupportedCount === 0 && altered.length === 0
 				? source
 				: decodeBytes(actual, bytes);
-		const { candidates } = analyzeMojibake(text);
+		const { candidates, reasons } = analyzeMojibake(text);
 		let restore: GarbleRestore = 'none';
 		let lostCount = countReplacement(collapseReplacement(text));
+		let ambiguous = false;
 		if (candidates.some((candidate) => candidate.text === source)) {
 			restore = 'full';
 			lostCount = 0;
@@ -1511,6 +1533,11 @@ export function garbleText(input: string): GarbleResult {
 			if (same && matchesExceptLost(same.text, saved)) {
 				restore = 'partial';
 				lostCount = same.lostCount;
+				// ambiguous-reading は、EUC-JP の文章を Shift_JIS として読んだ候補の欠けにだけ付く理由。
+				ambiguous =
+					actual === 'euc-jp' &&
+					shownAs === 'shift_jis' &&
+					reasons.includes('ambiguous-reading');
 			}
 		}
 		results.push({
@@ -1522,6 +1549,7 @@ export function garbleText(input: string): GarbleResult {
 			restore,
 			altered,
 			lostCount,
+			ambiguous,
 			unsupportedCount,
 			hiddenCount: countHidden(text),
 		});
@@ -1607,7 +1635,9 @@ export function garbleNotes(item: GarbledText): string[] {
 		// 違うときで、その理由は上で入れている。
 		if (item.lostCount > 0) {
 			notes.push(
-				'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
+				item.ambiguous
+					? '同じ表示になる文章が2通りあり、表示からは決められない箇所は、元に戻せません。'
+					: '読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
 			);
 		}
 	} else if (item.restore === 'none') {

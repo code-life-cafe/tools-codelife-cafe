@@ -843,6 +843,8 @@ const GARBLE_CORPUS = [
 	'日本語',
 	'株式会社サンプル 営業部\n担当: 佐藤（内線 1234）',
 	'価格は￥1,200（税込）です！',
+	// EUC-JP を Shift_JIS として読んだ表示が「笹占ます」と同じになり、決められない箇所が欠ける（#973）。
+	'作ります',
 ];
 
 function garbled(source: string, id: string): GarbledText {
@@ -1640,14 +1642,16 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.ok(!tie.text.includes('\ufffd'), tie.text);
 		assert.equal(tie.restore, 'partial');
 		assert.equal(tie.lostCount, 1);
+		assert.equal(tie.ambiguous, true);
 		assert.equal(garbleRestoreLabel(tie), '一部が欠けます（1か所）');
 		assert.deepEqual(garbleNotes(tie), [
 			'同じ表示になる文章が2通りあり、表示からは決められない箇所は、元に戻せません。',
 		]);
-		// 表示に「�」があるときは、これまでの注意書きのまま。
-		const lost = garbled('川の流れ', 'euc-jp@shift_jis');
+		// 表示に「�」があるとき（「東」の2バイト目と「京」の1バイト目が読めない）は、これまでの注意書きのまま。
+		const lost = garbled('東京都の天気', 'euc-jp@shift_jis');
 		assert.ok(lost.text.includes('\ufffd'), lost.text);
 		assert.equal(lost.restore, 'partial');
+		assert.equal(lost.ambiguous, false);
 		assert.deepEqual(garbleNotes(lost), [
 			'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
 			'Windows のアプリでは、「�」の箇所が「・」と表示されます。',
@@ -1655,6 +1659,7 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		// 2通りに読める箇所がちょうど1文字に当たる「渡邊」は、欠けなく戻せるので、注意書きはない。
 		const full = garbled('渡邊', 'euc-jp@shift_jis');
 		assert.equal(full.restore, 'full');
+		assert.equal(full.ambiguous, false);
 		assert.deepEqual(garbleNotes(full), []);
 	});
 
@@ -1725,7 +1730,13 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 			'EUC-JP にない文字が2文字あり、「?」に置き換えました。この文字は元に戻せません。',
 		]);
 
-		const counts = { withNotes: 0, withoutNotes: 0, middleDot: 0, partial: 0 };
+		const counts = {
+			withNotes: 0,
+			withoutNotes: 0,
+			middleDot: 0,
+			partial: 0,
+			ambiguous: 0,
+		};
 		for (const source of GARBLE_CORPUS) {
 			for (const item of garbleText(source).results) {
 				const label = `${source} ${item.id}`;
@@ -1740,11 +1751,23 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 				if (item.restore === 'partial') {
 					counts.partial++;
 					assert.ok(item.lostCount > 0 || item.unsupportedCount > 0, label);
+					// 欠けの理由は1つ。2通りに読めて決められない箇所による欠け（#973）か、「�」に置き換わった箇所か。
 					assert.equal(
 						notes.some((note) => note.includes('「�」に置き換わった箇所')),
-						item.lostCount > 0,
+						item.lostCount > 0 && !item.ambiguous,
 						label,
 					);
+					assert.equal(
+						notes.some((note) => note.includes('文章が2通りあり')),
+						item.ambiguous,
+						label,
+					);
+					if (item.ambiguous) {
+						counts.ambiguous++;
+						assert.ok(item.lostCount > 0, label);
+						assert.ok(!item.text.includes('\ufffd'), label);
+						assert.equal(item.id, 'euc-jp@shift_jis', label);
+					}
 				}
 				if (item.restore === 'none') {
 					assert.ok(
@@ -1784,6 +1807,7 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.ok(counts.withoutNotes >= 10, `注意書きなし ${counts.withoutNotes}`);
 		assert.ok(counts.middleDot >= 5, `「・」の注記 ${counts.middleDot}`);
 		assert.ok(counts.partial >= 5, `一部が欠ける結果 ${counts.partial}`);
+		assert.ok(counts.ambiguous >= 1, `決められない箇所 ${counts.ambiguous}`);
 	});
 
 	test('5,000文字の変換が1秒以内に終わる', () => {
