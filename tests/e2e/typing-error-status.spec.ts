@@ -152,10 +152,8 @@ test.describe('入力中のエラーの読み上げ', () => {
 					const worker = await spawned;
 					await expect.poll(() => page.workers().includes(worker)).toBe(false);
 				}
-				// 非同期の判定（正規表現・SQL）が画面に出てから時間を進める
-				if (c.path === 'regex-tester' || c.path === 'sql-formatter') {
-					await expect(visibleError.first()).toBeVisible();
-				}
+				// 非同期の判定（正規表現・SQL）があるので、画面に出てから時間を進める
+				await expect(visibleError.first()).toBeVisible();
 				await page.clock.runFor(900);
 				await expect(status).toHaveCount(0);
 			}
@@ -222,4 +220,23 @@ test.describe('入力中のエラーの読み上げ', () => {
 			await expect(input).not.toHaveAttribute('aria-describedby', /.+/);
 		});
 	}
+
+	test('sql-formatter: 長いエラーは全文を画面に出し、入力欄の説明と読み上げは先頭だけにする', async ({
+		page,
+	}) => {
+		await page.goto('/sql-formatter');
+		const input = page.locator('textarea').first();
+		await input.fill('SELECT )');
+		// パーサーの内部状態の一覧。数万字になることがある
+		const details = /Instead, I was expecting/;
+		await expect(
+			page.getByText(details).and(page.locator(':not([role="status"])')),
+		).toBeVisible();
+		await expect(input).toHaveAccessibleDescription(
+			/^SQLの構文エラー:\s+Parse error[^\n]{0,200}$/,
+		);
+		await expect(input).not.toHaveAccessibleDescription(details);
+		await expect(announced(page, 'SQLの構文エラー')).toHaveCount(1);
+		await expect(announced(page, details)).toHaveCount(0);
+	});
 });

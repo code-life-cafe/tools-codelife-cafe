@@ -186,6 +186,7 @@ test.describe('生成件数の入力と項目の並べ替え（#814）', () => {
 		await count.press('Backspace');
 		await count.press('Backspace');
 		await expect(count).toHaveValue('');
+		await expect(page.getByTestId('dummy-data-error')).toBeVisible();
 		await expect(page.getByTestId('dummy-data-error')).toHaveText(
 			'生成件数は 1〜1000 件の範囲で指定してください。',
 		);
