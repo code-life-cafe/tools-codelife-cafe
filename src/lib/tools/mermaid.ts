@@ -405,23 +405,19 @@ const RESOURCE_ATTRIBUTES = new Set([
 	'src',
 	'srcset',
 ]);
-// CSS の中の、外部のファイルへの参照
-const EXTERNAL_CSS_REFERENCE = new RegExp(
-	[
-		// url(…)。url(%23…) は、埋め込んだSVG画像の中の参照なので残す（% で始まる参照は、外部のサーバーを指せない）
-		/url\((?!\s*(?:["']\s*)?(?:[#%]|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?/,
-		// 埋め込んだSVGの一部分（data:…#…）。Firefox は、画像ではなく文書として開き、中に書かれた外部のファイルも読み込む
-		/url\(\s*(?:"\s*data:[^"#]*#[^"]*"?|'\s*data:[^'#]*#[^']*'?|data:[^()#]*#[^)]*)\s*\)?/,
-		// 文字列だけでも画像を読み込む image-set(…)。使う図はまずないので、中を見ずに外す
-		/(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/,
-	]
-		.map(({ source }) => source)
-		.join('|'),
-	'gi',
-);
-// エスケープ1つ、またはふつうの1文字
+// CSS の参照。正しく閉じた url(…) は、中身（1〜3番目）を見て決める。閉じ方がおかしい url(…) と、
+// 文字列だけでも画像を読み込む image-set(…) は、使う図がまずないので、中を見ずに外す
+const CSS_REFERENCE =
+	/url\([ \t\r\n]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^ \t\r\n"'()]+))[ \t\r\n]*(?:\)|$)|url\(\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+// 開いても通信しない参照。同じファイルの中（#…）、埋め込んだSVG画像の中（%23…）、埋め込みの画像（data:…）。
+// % で始まる参照は、外部のサーバーを指せない。data: に #… が付くと、Firefox は画像ではなく文書として開き、
+// その中に書かれた外部のファイルも読み込むので、残さない
+const LOCAL_CSS_REFERENCE = /^\s*(?:[#%]|data:[^#]*$)/i;
+// 参照の中の、別の参照。前後のコメントや引用符しだいで、ブラウザが中の参照のほうを読む
+const NESTED_CSS_REFERENCE = /url\((?!\s*["']?%)|image-set\(/i;
+// エスケープ1つ（文字列の途中の改行を消す「\」も）、またはふつうの1文字
 const CSS_CHARACTER =
-	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))|[\s\S]/gi;
+	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\s\S]))|[\s\S]/gi;
 
 /** CSS の中の、外部のファイルへの参照を none に替える。ほかの部分は変えない */
 export function removeExternalCssUrls(source: string): string {
@@ -440,7 +436,14 @@ export function removeExternalCssUrls(source: string): string {
 		// エスケープで書いた引用符やかっこは区切りにならないので、_ に替えておく
 		plain += escaped ? (/[\w#:/.-]/.test(escaped) ? escaped : '_') : part;
 	}
-	for (const match of plain.matchAll(EXTERNAL_CSS_REFERENCE)) {
+	for (const match of plain.matchAll(CSS_REFERENCE)) {
+		const target = match[1] ?? match[2] ?? match[3] ?? '';
+		if (
+			LOCAL_CSS_REFERENCE.test(target) &&
+			!NESTED_CSS_REFERENCE.test(target)
+		) {
+			continue;
+		}
 		parts.fill('', match.index, match.index + match[0].length);
 		parts[match.index] = 'none';
 	}
