@@ -141,6 +141,48 @@ function findDiagramStart(lines: string[], headerIndex: number): number {
 	return frontmatterStart >= 0 ? frontmatterStart : start;
 }
 
+/** 図の行にはなく、説明の文にだけある書き方。見出しと箇条書きは、文と並んでいるときだけ説明とみなす */
+const SENTENCE = /。[）」』)]*$/;
+const NOTE_MARK = /^(?:#+\s|\*\*|[-*・※]\s?|\d+[.)．]\s)|[:：]$/;
+/** 説明の文にはなく、図の行にだけある書き方。「確認する。 → 完了する。」は、箱の文字 */
+const DIAGRAM_SYNTAX =
+	/--|==|-\.|~~~|[[\]{}|";]|:::|^%%|^acc(?:Title|Descr)|。\s*(?:→|ー+[>＞])/;
+
+/**
+ * フローチャートの後ろに、空行をはさんで付いた説明の文を探す。
+ * 「。」で終わる行は、引用符やかっこがなければ、Mermaid では構文エラーになる。
+ */
+function findClosingText(lines: string[]): {
+	/** 始めの行。説明の文がなければ、行の数 */
+	start: number;
+	/** 取り除いてよいか。字下げのない図では、→ のある文を、図の行と見分けられない */
+	isCertain: boolean;
+} {
+	const header = findDiagramHeader(lines);
+	let start = lines.length;
+	let hasSentence = false;
+	if (!/^\s*(?:flowchart|graph)\b/i.test(lines[header] ?? '')) {
+		return { start, isCertain: false };
+	}
+	for (let i = lines.length - 1; i > header; i--) {
+		const line = lines[i].trim();
+		if (line === '') {
+			if (hasSentence) start = i;
+			continue;
+		}
+		const isMarked = NOTE_MARK.test(line);
+		const isSentence =
+			SENTENCE.test(line) && (isMarked || !/^\s/.test(lines[i]));
+		if (DIAGRAM_SYNTAX.test(line) || !(isMarked || isSentence)) break;
+		hasSentence ||= isSentence;
+	}
+	const isFlat = lines
+		.slice(header + 1, start)
+		.some((line) => /^\S.*(?:→|--|==|-\.)/.test(line));
+	const hasArrow = lines.slice(start).some((line) => line.includes('→'));
+	return { start, isCertain: start < lines.length && !(isFlat && hasArrow) };
+}
+
 /**
  * AIが出力したMarkdownコードフェンスや前後の会話テキストを検出し、
  * 純粋なMermaidコードブロックを抽出する
@@ -219,6 +261,11 @@ export function extractMermaidCode(rawText: string): {
 			continue;
 		}
 		break;
+	}
+	const closingText = findClosingText(lines);
+	if (closingText.isCertain) {
+		lines.splice(closingText.start);
+		extracted = true;
 	}
 
 	return {
@@ -1722,18 +1769,21 @@ export interface BoxNames {
 	counts: Map<string, number>;
 	/** 「東京(本社)」を囲んだ箱があったか。空白のある名前は、どの図でも囲むので数えない */
 	hasQuotedNames: boolean;
+	/** 囲んだあとで、ひし形などに形を変えた箱の名前 */
+	reshaped: Set<string>;
 }
 
-/** 前に囲んだ node_東京["東京(本社)"] を読む。直したコードをエディタに反映して、続きを書いた図で使う */
+/** 前に囲んだ node_東京["東京(本社)"] を、形を変えたものも読む。直したコードをエディタに反映して、続きを書いた図で使う */
 function readBoxNames(lines: string[]): BoxNames {
 	const boxes: BoxNames = {
 		byText: new Map(),
 		counts: new Map(),
 		hasQuotedNames: false,
+		reshaped: new Set(),
 	};
 	for (const line of lines) {
-		for (const { 1: id, 2: text } of line.matchAll(
-			/(?<![^\s;&>|])(node_[^\s"[\](){}|;>]+)(?:\["([^"]+)"\])?/g,
+		for (const [, id, open, quoted, text = quoted] of line.matchAll(
+			/(?<![^\s;&>|])(node_[^\s"[\](){}|;>]+)(?:([[({>/\\]+)(?:"([^"]+)"|([^"[\](){}|]+)))?/g,
 		)) {
 			// 文字を書き換えた箱の名前も、ほかの箱には使わない
 			boxes.counts.set(id, 1);
@@ -1741,6 +1791,7 @@ function readBoxNames(lines: string[]): BoxNames {
 			const base = toBoxName(label);
 			if (base === 'node_' || !id.startsWith(base)) continue;
 			boxes.byText.set(label.replace(/\s/g, ''), id);
+			if (open !== '[') boxes.reshaped.add(id);
 			boxes.hasQuotedNames ||= /^[^\s(]+\(/.test(label);
 		}
 	}
@@ -1762,6 +1813,12 @@ function nameBox(boxes: BoxNames, label: string): string {
 	return id;
 }
 
+/** 文字を囲んだ箱。形を変えた箱は、四角に戻さないように、名前だけで指す */
+function writeBox(boxes: BoxNames, label: string): string {
+	const id = nameBox(boxes, label);
+	return boxes.reshaped.has(id) ? id : `${id}[${quoteText(label)}]`;
+}
+
 /**
  * フローチャートの「東京(本社)」は、名前（東京）と文字（本社）を分ける正しい書き方でも、
  * 1つの文字の囲み忘れでもある。分けて書いた図なら true。どちらかは、図のほかの所から決める。
@@ -1772,6 +1829,10 @@ function separatesNamesFromText(
 ): boolean {
 	const notes = markNotes(lines);
 	const names = new Set<string>();
+	/** 「判定{OK?}」のような、囲み忘れではない形があるか */
+	let hasNamedShape = false;
+	/** 「在庫あり？」のような、名前を付けずに文字だけで書いた箱があるか */
+	let hasBareText = false;
 	const references: string[] = [];
 	for (const [index, line] of lines.entries()) {
 		if (notes[index] || /^\s*subgraph\b/.test(line)) continue;
@@ -1781,7 +1842,10 @@ function separatesNamesFromText(
 		const linked = markLinked(parts);
 		for (const [i, node] of parts.entries()) {
 			if (i % 2) continue;
-			if (readsBareText && linked[i] && readBareText(node)) continue;
+			if (readsBareText && linked[i] && readBareText(node)) {
+				hasBareText = true;
+				continue;
+			}
 			const named = readNamedText(node);
 			if (named && !isNamedNode(named.name, named.text)) {
 				// 「受付(受付を開始)」は、文字のほうに名前も書いてある
@@ -1810,14 +1874,15 @@ function separatesNamesFromText(
 				const [, id, shape = ''] =
 					/^(.*?)(:::.*|@\{.*|[[({].*)?$/.exec(word) ?? [];
 				if (shape.startsWith('()')) continue;
-				// 「判定{OK?}」のような、囲み忘れではない形がある
-				if (NON_ASCII.test(id) && /^[[({]/.test(shape)) return true;
+				hasNamedShape ||= NON_ASCII.test(id) && /^[[({]/.test(shape);
 				references.push(id);
 			}
 		}
 	}
-	// 名前だけで箱を指している
-	return references.some((id) => names.has(id));
+	// 名前だけで箱を指しているか、どの箱も名前と文字を分けている
+	return (
+		references.some((id) => names.has(id)) || (hasNamedShape && !hasBareText)
+	);
 }
 
 /**
@@ -1848,12 +1913,12 @@ export function safeQuoteNodeLabels(
 	if (isFlow && quoteLabels) res = quoteSubgraphTitle(res);
 
 	// 1. 囲み忘れた「東京(本社)」や「在庫あり？」を、1つの文字として囲む
-	const quoteName = (space: string, label: string) =>
-		`${space}${nameBox(boxes, label)}[${quoteText(label)}]`;
 	if (kind === 'outline') {
 		// 名前は図に出ず、ほかの行からも指さないので、名前のつもりでは書かない
 		res = res.replace(OUTLINE_TEXT, (match, space, name, text) =>
-			text.trim() === name ? match : quoteName(space, `${name}(${text})`),
+			text.trim() === name
+				? match
+				: `${space}${writeBox(boxes, `${name}(${text})`)}`,
 		);
 	} else if (
 		isKind(header, FLOW_HEADER) ||
@@ -1869,7 +1934,7 @@ export function safeQuoteNodeLabels(
 			const space = /^\s*/.exec(node)?.[0] ?? '';
 			const bare =
 				readsAnyName && readsBareText && isLinked ? readBareText(node) : null;
-			if (bare) return `${quoteName(space, bare.text)}${bare.suffix}`;
+			if (bare) return `${space}${writeBox(boxes, bare.text)}${bare.suffix}`;
 			const named = readNamedText(node);
 			if (!named || !(readsAnyName || isReadableNamedText(named))) return node;
 			const { name, text, suffix } = named;
@@ -1877,13 +1942,13 @@ export function safeQuoteNodeLabels(
 			// 名前と文字を分けた書き方。空白のある名前は、名前としては読めないので、文字とみなす
 			if (
 				!isBlock &&
-				(isNamedNode(name, text) || (!quoteNames && !/\s/.test(id)))
+				(isNamedNode(name, text) || (!quoteNames && !/\s/.test(name)))
 			) {
 				return `${space}${id}(${text})${suffix}`;
 			}
 			return !isBlock && text.trim() === name
 				? node
-				: `${quoteName(space, `${name}(${text})`)}${suffix}`;
+				: `${space}${writeBox(boxes, `${name}(${text})`)}${suffix}`;
 		});
 	}
 
@@ -2050,6 +2115,9 @@ export type RepairScope =
 const ZENKAKU_DESCRIPTION =
 	'構文位置の全角記号（矢印・括弧・コロン・スペース）を半角に置換しました';
 
+const SAFE_QUOTES_DESCRIPTION =
+	'特殊記号や括弧を含むノードラベルを安全に二重引用符で囲みました';
+
 /**
  * Mermaidコード全体の自動修復を実行するメイン純粋関数
  */
@@ -2120,6 +2188,9 @@ export function repairMermaidCode(
 		boxes.hasQuotedNames ||
 		!separatesNamesFromText(rawLines.slice(preambleEnd), readsBareText);
 	const notes = markNotes(rawLines.slice(preambleEnd));
+	const closingText = findClosingText(rawLines);
+	/** 名前として読めない文字だけの行。線でつないだ箱と同じ文字なら、あとで箱にする */
+	const loneTexts: { index: number; lineNumber: number; line: string }[] = [];
 	let nextLineNumber = 1;
 
 	for (let i = 0; i < rawLines.length; i++) {
@@ -2195,10 +2266,11 @@ export function repairMermaidCode(
 		}
 
 		// Step 3: 全角記号の置換（構文位置のみ）
+		const readsText = readsBareText && !isInLinkText && i < closingText.start;
 		const syntaxNormalized = replaceSyntaxZenkaku(
 			normalizeIndent(curLine),
 			diagramKind,
-			readsBareText && !isInLinkText,
+			readsText,
 		);
 		if (syntaxNormalized !== curLine) {
 			changes.push({
@@ -2218,14 +2290,13 @@ export function repairMermaidCode(
 			quoteLabels,
 			quoteNames,
 			boxes,
-			readsBareText && !isInLinkText,
+			readsText,
 		);
 		if (quotedLine !== curLine) {
 			changes.push({
 				lineNumber: lineNumber + findChangedLine(curLine, quotedLine),
 				rule: 'safe-quotes',
-				description:
-					'特殊記号や括弧を含むノードラベルを安全に二重引用符で囲みました',
+				description: SAFE_QUOTES_DESCRIPTION,
 				original: curLine.trim(),
 				fixed: quotedLine.trim(),
 			});
@@ -2235,11 +2306,30 @@ export function repairMermaidCode(
 		if (diagramKind === 'flow' && readsBareText) {
 			const lastJoint = splitNodes(curLine).at(-2);
 			if (lastJoint) isInLinkText = /^(?:--|==|-\.)$/.test(lastJoint);
+			if (readsText && quoteLabels && readBareText(origLine)) {
+				const line = normalizeIndent(origLine);
+				loneTexts.push({ index: processedLines.length, lineNumber, line });
+			}
 		}
 
 		processedLines.push(curLine);
 		if (comment !== undefined) processedLines.push(comment);
 	}
+
+	for (const { index, lineNumber, line } of loneTexts) {
+		if (!boxes.byText.has(line.replace(/\s/g, ''))) continue;
+		processedLines[index] = line.replace(/\S.*/, (text) =>
+			writeBox(boxes, text),
+		);
+		changes.push({
+			lineNumber,
+			rule: 'safe-quotes',
+			description: SAFE_QUOTES_DESCRIPTION,
+			original: line.trim(),
+			fixed: processedLines[index].trim(),
+		});
+	}
+	changes.sort((a, b) => a.lineNumber - b.lineNumber);
 
 	// Step 5: ブロックの閉じ忘れ補完（宣言より前は対象外、図本文のみに適用）
 	const preambleLines = processedLines.slice(0, preambleEnd);
