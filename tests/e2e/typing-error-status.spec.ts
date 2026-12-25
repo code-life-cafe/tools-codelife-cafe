@@ -38,7 +38,7 @@ const CASES: Case[] = [
 	{
 		name: '正規表現',
 		path: 'regex-tester',
-		message: /正規表現/,
+		message: /正規表現の構文が正しくありません/,
 		invalid: ['(', '(a'],
 		valid: '(a)',
 		input: (page) => page.getByPlaceholder('\\d{3}-\\d{4}'),
