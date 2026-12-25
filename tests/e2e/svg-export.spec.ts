@@ -137,8 +137,6 @@ test('Mermaid: 文字入りの図を、拡大率や表示タブに関係なく�
 		'flowchart LR\n A[RED]\n style A fill:#fff,stroke:#fff,color:#f00',
 		'RED',
 	);
-	// ラベルは foreignObject の中にあり、読み込み方によっては PNG にできない
-	await expect(svg.locator('foreignObject')).not.toHaveCount(0);
 	const viewBox = (await svg.getAttribute('viewBox'))?.split(' ').map(Number);
 	const size = {
 		width: Math.round((viewBox?.[2] ?? 0) * 2),
@@ -180,16 +178,16 @@ test('Mermaid: 画像の上限を超える大きな図は、収まる大きさ�
 	});
 });
 
-test('Mermaid: viewBoxを持たない図も、既定の大きさ（300×150）の2倍でPNG保存できる', async ({
+test('Mermaid: 図の種類がinfoでも、図の2倍の大きさでPNG保存できる', async ({
 	page,
 	createToolPage,
 }) => {
 	await createToolPage('mermaid').goto();
 	const svg = await drawMermaid(page, 'info', 'v');
-	await expect(svg).not.toHaveAttribute('viewBox');
+	await expect(svg).toHaveAttribute('viewBox', '0 0 400 100');
 	expect(await savePng(page, 'PNG保存')).toMatchObject({
-		width: 600,
-		height: 300,
+		width: 800,
+		height: 200,
 	});
 });
 
@@ -288,8 +286,10 @@ for (const [theme, colorScheme, init] of [
 	['モノクロ（自動）', 'dark', ''],
 	// 図の中でテーマを指定した図
 	['標準', 'light', "%%{init: {'theme': 'dark'}}%%\n"],
+	['標準', 'light', "%%{init: {'theme': 'neo-dark'}}%%\n"],
+	['標準', 'light', "%%{init: {'theme': 'redux-dark-color'}}%%\n"],
 ] as const) {
-	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出たタスク名を、週末の帯の上でも読める（${theme}${init && '・図の中で dark を指定'}、#978・#987）`, async ({
+	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出たタスク名を、週末の帯の上でも読める（${theme}${init && `・図の中で ${init.split("'")[3]} を指定`}、#978・#987）`, async ({
 		page,
 		createToolPage,
 	}) => {
@@ -332,7 +332,7 @@ ${GANTT_NAMES.map(({ leftTask }) => leftTask).join('\n')}
 			.evaluate((el) => getComputedStyle(el).fill.match(/\d+/g)?.map(Number));
 		expect(contrast(band ?? [], NEAR_BLACK.slice(0, 3))).toBeGreaterThan(1.3);
 
-		// 図の中でリンクの色を指定した図は、その色のまま
+		// 図の中でリンクの色を指定しても、Mermaid v13 は読み飛ばす。リンクのない名前と同じ色で読める
 		const linked = ['LINK RIGHT', 'LINK ACTIVE LEFT', 'LINK CRIT LEFT'];
 		await expectReadableOn(
 			NEAR_BLACK,
@@ -340,8 +340,53 @@ ${GANTT_NAMES.map(({ leftTask }) => leftTask).join('\n')}
 			`${init}%%{init: {'themeVariables': {'taskTextClickableColor': '#80bfff'}}}%%\n${gantt('OWN COLOR')}`,
 			['OWN COLOR', ...linked],
 		);
+		const fill = (name: string) =>
+			text(name).evaluate((el) => getComputedStyle(el).fill);
 		for (const name of linked) {
-			await expect(text(name)).toHaveCSS('fill', 'rgb(128, 191, 255)');
+			expect(await fill(name)).toBe(await fill('ACTIVE RIGHT'));
+		}
+	});
+}
+
+// 棒の中に収まるタスク名。状態の組み合わせごとに、リンクのないものとあるもの
+const GANTT_BARS = [
+	['PLAIN', ''],
+	['ACTIVE', 'active, '],
+	['DONE', 'done, '],
+	['CRIT', 'crit, '],
+	['ACTIVE CRIT', 'active, crit, '],
+	['DONE CRIT', 'done, crit, '],
+].map(([name, state], i) => ({ name, link: `LINK ${name}`, state, i }));
+
+for (const [theme, colorScheme, background] of [
+	['標準', 'light', WHITE],
+	['ダーク', 'light', NEAR_BLACK],
+	['フォレスト', 'light', WHITE],
+	['モノクロ（自動）', 'light', WHITE],
+	['モノクロ（自動）', 'dark', NEAR_BLACK],
+] as const) {
+	test(`Mermaid: ガントチャートの棒の中のタスク名を、リンク付きでも読める（${theme}、サイトの表示 ${colorScheme}、#1001）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		await expectReadableOn(
+			background,
+			page,
+			`gantt
+ title BARS
+ dateFormat YYYY-MM-DD
+ section S
+${GANTT_BARS.map(({ name, link, state, i }) => ` ${name} :${state}t${i}, 2026-01-05, 20d\n ${link} :${state}l${i}, 2026-01-05, 20d`).join('\n')}
+ click ${GANTT_BARS.map(({ i }) => `l${i}`).join(',')} href "https://example.com"`,
+			['BARS', ...GANTT_BARS.flatMap(({ name, link }) => [name, link])],
+		);
+		for (const { link } of GANTT_BARS) {
+			await expect(
+				mermaidPreview(page).getByText(link, { exact: true }),
+			).toHaveClass(/\btaskText\b/);
 		}
 	});
 }
@@ -378,7 +423,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 		for (const [theme, background] of [
 			['dark', NEAR_BLACK],
 			['forest', WHITE],
-			// 知らない名前は、既定の明るい配色で描かれる
+			// 知らない名前は、「標準」の配色で描かれる
 			['dark-mode', WHITE],
 		] as const) {
 			const init = `%%{init: {'theme': '${theme}'}}%%`;
@@ -386,8 +431,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				await expectReadableOn(
 					background,
 					page,
-					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[${theme} NODE]\n end`,
-					[`${theme} GROUP`, `${theme} NODE`],
+					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[NODE]\n end`,
+					[`${theme} GROUP`, 'NODE'],
 				);
 				await expectReadableOn(
 					background,
@@ -401,8 +446,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expectReadableOn(
 				NEAR_BLACK,
 				page,
-				`%%{init: {'flowchart': {'theme': 'dark'}}}%%\nflowchart LR\n subgraph G[SECTION GROUP]\n A[SECTION NODE]\n end`,
-				['SECTION GROUP', 'SECTION NODE'],
+				`%%{init: {'flowchart': {'theme': 'dark'}}}%%\nflowchart LR\n subgraph G[SECTION GROUP]\n A[IN SECTION]\n end`,
+				['SECTION GROUP', 'IN SECTION'],
 			));
 	});
 }
@@ -490,7 +535,7 @@ test('Mermaid: 図の先頭で色を指定した図は、背景に直接載る�
 	}
 });
 
-test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンク・矢印・埋め込みの画像は残る（#979）', async ({
+test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンク・矢印は残る（#979）', async ({
 	page,
 	context,
 	createToolPage,
@@ -531,7 +576,6 @@ ${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\
 		'完了',
 	);
 	const svg = await save(page, 'SVG保存');
-	expect(svg.toString()).not.toMatch(/embedded-part|data:video/);
 
 	const viewer = await context.newPage();
 	const requests: string[] = [];
@@ -545,17 +589,21 @@ ${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\
 	expect(
 		requests.filter((request) => !/\/saved\.svg$|^data:/.test(request)),
 	).toEqual([]);
-	await expect(viewer.locator('img[src]')).toHaveAttribute('src', embedded);
+	// video などのタグは、文字のまま表示される。img や span などは、描く直前に外れる（#1001）
+	await expect(
+		viewer.locator('text').filter({ hasText: 'video-poster' }),
+	).toHaveCount(1);
+	await expect(
+		viewer.locator('text').filter({ hasText: /img-src|<span/ }),
+	).toHaveCount(0);
+	await expect(viewer.locator('img, image, video, foreignObject')).toHaveCount(
+		0,
+	);
 	const link = viewer.locator('a').filter({ hasText: '完了' });
 	expect(
 		await link.evaluate((el) => (el as unknown as SVGAElement).href.baseVal),
 	).toBe('https://link.example.invalid/');
-	const arrow = await viewer
-		.locator('path[marker-end]')
-		.first()
-		.getAttribute('marker-end');
-	const markerId = arrow?.match(/^url\(#(.+)\)$/)?.[1];
-	await expect(viewer.locator(`marker[id="${markerId}"]`)).toHaveCount(1);
+	await expect(viewer.locator('.edge .marker')).toHaveCount(labels.length);
 });
 
 test('Mermaid: 画面では無効なリンクが、保存したSVGで javascript: のリンクに変わらない（#979）', async ({
@@ -571,13 +619,16 @@ test('Mermaid: 画面では無効なリンクが、保存したSVGで javascript
 		`flowchart TD
  A["<a href='${hidden}'>文字のリンク</a>"] --> B[箱のリンク]
  C["<form action='${hidden}'><button>送る</button></form>"]
- D["<a href='https://link.example.invalid/\u0001'>ふつうのリンク</a>"]
- click B href "${hidden}"`,
+ D[ふつうのリンク]
+ click B href "${hidden}"
+ click D href "https://link.example.invalid/"`,
 		'箱のリンク',
 	);
 	const svg = (await save(page, 'SVG保存')).toString();
-	expect(svg).not.toContain('javascript:');
-	expect(svg).toContain('href="https://link.example.invalid/"');
+	// ラベルのタグは文字のまま残るので、リンク先だけを見る
+	expect(svg.match(/href="[^"]*"/g)).toEqual([
+		'href="https://link.example.invalid/"',
+	]);
 });
 
 test('Mermaid: 改行入りのラベルでも、保存したSVGをファイルとして開ける', async ({

@@ -17,9 +17,11 @@ const MOBILE_PAGES = ['/', '/char-count/', '/phone-formatter/', '/unix-time/'];
 // 読み込み直後に一時的な表示（描画中の点滅など）が出るページは、通常の表示になるまで待つ
 const READY: Record<string, (page: Page) => Promise<void>> = {
 	'/mermaid/': async (page) => {
-		await expect(page.getByText('描画中...')).toHaveCount(0, {
+		// 描き始める前にも「描画中...」は出ていない。図が出てから点検する
+		await expect(page.locator('svg[id^="mermaid-render-"]')).toBeVisible({
 			timeout: 15_000,
 		});
+		await expect(page.getByText('描画中...')).toHaveCount(0);
 	},
 };
 

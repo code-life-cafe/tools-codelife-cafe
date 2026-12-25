@@ -90,7 +90,7 @@ test.describe('Mermaidの外部画像防止（dist + astro preview）', () => {
 		expect(images).toEqual([]);
 	});
 
-	test('distのCSPを注入するとHTMLラベルとCSSの外部画像をブラウザが遮断する', async ({
+	test('ラベルの<img>は図に出さず、distのCSPを注入すると画像とCSSの外部画像をブラウザが遮断する', async ({
 		page,
 	}) => {
 		// astro previewは_headersを配信に適用しない。distのルールだけを文書応答に注入。
@@ -139,6 +139,25 @@ test.describe('Mermaidの外部画像防止（dist + astro preview）', () => {
 		await page
 			.locator('textarea')
 			.fill(`flowchart TD\n A["<img src='${imageUrl}'>"] --> B[完了]`);
+		// スマホ幅では、プレビューが別のタブに隠れている
+		const preview = page.locator(
+			'[aria-label^="Mermaidダイアグラムのプレビュー"]',
+		);
+		// 文字は「完了」だけになり、タグは文字としても残らない（#1001）
+		await expect(preview.locator('svg')).toHaveText('完了');
+		await expect(preview.locator('img, image')).toHaveCount(0);
+		expect(
+			await page.evaluate(
+				() =>
+					(window as unknown as { imageViolations: string[] }).imageViolations,
+			),
+		).toEqual([]);
+		// Mermaid v13 は、画像の要素を図に出さない。最後の守りのCSPは、要素を直接入れて確かめる。
+		await page.evaluate((url) => {
+			const image = document.createElement('img');
+			image.src = url;
+			document.body.append(image);
+		}, imageUrl);
 		await expect
 			.poll(() =>
 				page.evaluate(
@@ -189,7 +208,7 @@ test.describe('Mermaidの外部画像防止（dist + astro preview）', () => {
 			const preview = page.getByRole('tab', { name: /プレビュー/ });
 			if (await preview.isVisible()) await preview.click();
 			const svg = page
-				.getByRole('img', { name: /Mermaidダイアグラム/ })
+				.getByRole('group', { name: /Mermaidダイアグラム/ })
 				.locator('svg');
 			await expect(svg).toContainText(label);
 			await expect(
