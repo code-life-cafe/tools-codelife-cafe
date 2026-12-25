@@ -406,24 +406,24 @@ const RESOURCE_ATTRIBUTES = new Set([
 	'srcset',
 ]);
 // CSS の参照。正しく閉じた url(…) は、中身（1〜3番目）を見て決める。閉じ方がおかしい url(…) と、
-// 文字列だけでも画像を読み込む image-set(…) は、使う図がまずないので、中を見ずに外す
+// 文字列だけでも外部のファイルを読み込む image-set(…)・@import は、使う図がまずないので、中を見ずに外す
 const CSS_REFERENCE =
-	/url\([ \t\r\n]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^ \t\r\n"'()]+))[ \t\r\n]*(?:\)|$)|url\(\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+	/@import|url\([ \t\r\n]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^ \t\r\n"'()]+))[ \t\r\n]*(?:\)|$)|url\(\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
 // 開いても通信しない参照。同じファイルの中（#…）、埋め込んだSVG画像の中（%23…）、埋め込みの画像（data:…）。
 // % で始まる参照は、外部のサーバーを指せない。data: に #… が付くと、Firefox は画像ではなく文書として開き、
 // その中に書かれた外部のファイルも読み込むので、残さない
 const LOCAL_CSS_REFERENCE = /^\s*(?:[#%]|data:[^#]*$)/i;
 // 参照の中の、別の参照。前後のコメントや引用符しだいで、ブラウザが中の参照のほうを読む
-const NESTED_CSS_REFERENCE = /url\((?!\s*["']?%)|image-set\(/i;
+const NESTED_CSS_REFERENCE = /@import|url\((?!\s*["']?%)|image-set\(/i;
 // エスケープ1つ（文字列の途中の改行を消す「\」も）、またはふつうの1文字
 const CSS_CHARACTER =
 	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\s\S]))|[\s\S]/gi;
 
-/** CSS の中の、外部のファイルへの参照を none に替える。ほかの部分は変えない */
+/** CSS の中の、外部のファイルへの参照を none に替える（@import は @none に）。ほかの部分は変えない */
 export function removeExternalCssUrls(source: string): string {
 	// 保存するときに消える文字（toSvgBlob）が url( の途中にあると、消えた後で参照に戻る。先に消してから探す
 	const css = source.replace(INVALID_XML_CHARS, '');
-	if (!css.includes('(')) return css;
+	if (!/[(@]/.test(css)) return css;
 	// \75rl(…) のようなエスケープも、ブラウザは url(…) と読む。
 	// エスケープを1文字に直した写しで参照を探し、元の文字列の同じ場所だけを替える
 	const parts: string[] = [];
@@ -445,7 +445,8 @@ export function removeExternalCssUrls(source: string): string {
 			continue;
 		}
 		parts.fill('', match.index, match.index + match[0].length);
-		parts[match.index] = 'none';
+		// 知らない名前の規則は、ブラウザが丸ごと無視する
+		parts[match.index] = match[0].startsWith('@') ? '@none' : 'none';
 	}
 	return parts.join('');
 }
