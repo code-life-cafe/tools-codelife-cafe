@@ -229,7 +229,11 @@ function toV13Theme(theme: string): string {
 	return V13_THEMES.includes(theme) ? theme : 'classic';
 }
 
-/** Mermaid 11.17.2 の src/preprocess.ts の cleanupText と同じ順序で正規化する。 */
+/**
+ * Mermaid v12 までの前処理（cleanupText）と同じ正規化。
+ * v13 はコードを書き換えず、改行・設定・コメントをその場で読み分ける。文字列の検査は、
+ * v12 までの読み方で現れる画像も拒否し続ける。v13 の読み方では、図の中身と、描いた図の検査が拒否する
+ */
 function normalizeMermaidText(code: string): string {
 	return code
 		.replace(/\r\n?/g, '\n')
@@ -240,11 +244,12 @@ function normalizeMermaidText(code: string): string {
 		);
 }
 
-// Mermaid 11.17.2: chunk-DU6HZSFF.mjs の directiveRegex と同一。
-// removeDirectives は行頭に限定せず、複数行も含め global に除去する。
+// v12 までの directiveRegex と同一。行頭に限らず、複数行のものも、閉じていないものも設定として除去する。
+// v13（@mermaid-js/core の preprocess/directives.js）が設定として読み飛ばす範囲も、これと同じ。
 const MERMAID_DIRECTIVE_REGEX =
 	/%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi;
-// 同版のfrontMatterRegex。ディレクティブより先に除去する。
+// v12 までの frontMatterRegex と同一。ディレクティブより先に除去する。
+// v13 では、その前に空行・コメント・設定だけの行があっても、frontmatter として読まれる。
 const MERMAID_FRONTMATTER_REGEX =
 	/^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/s;
 
@@ -326,7 +331,7 @@ export async function assertMermaidNoExternalImages(
 	code: string,
 ): Promise<void> {
 	await assertNoImagesInMermaidSource(code);
-	// cleanupText はコメント除去・構文解析より前に適用される。
+	// v12 までの cleanupText は、コメント除去・構文解析より前に適用された。
 	// 正規化で現れる画像も、逆に隠れる画像も許可しない。
 	const normalized = normalizeMermaidText(code);
 	if (normalized !== code) await assertNoImagesInMermaidSource(normalized);
@@ -634,8 +639,8 @@ function removeExternalReferences(element: Element): void {
 
 /**
  * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
- * renderMermaidSvg の戻り値はHTMLの表記（<br> など）を含み、そのまま保存するとXMLとして壊れる。
  * 画面ではCSPが外部の画像などを止めるが、保存したファイルにはCSPが付かないので、参照を取り除く。
+ * v13 が描く図に、取り除く参照は見つかっていない。assertMermaidSvgNoExternalImages と二重の守りとして残す。
  */
 export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
 	const saved = svgElement.cloneNode(true) as SVGSVGElement;
