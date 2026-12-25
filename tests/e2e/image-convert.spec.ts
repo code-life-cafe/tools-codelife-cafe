@@ -231,7 +231,8 @@ test.describe('画像形式変換', () => {
 
 		await expect(cancelButton).toBeHidden();
 		// 中断により、全件が処理し終わる前に止まっている（未処理アイテムが残る）
-		await expect(page.getByText('変換中…').first()).toBeVisible();
+		await expect(page.getByText('未変換').first()).toBeVisible();
+		await expect(page.getByText('変換中…')).toHaveCount(0);
 		await expect(page.getByTestId('convert-completion')).toBeHidden();
 	});
 

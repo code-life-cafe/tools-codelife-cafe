@@ -44,12 +44,14 @@ const TARGET_LABELS: Record<TargetFormat, string> = {
 
 interface ConvertResultListProps {
 	items: ConvertItem[];
+	processing: boolean;
 	target: TargetFormat;
 	onDownload: (item: ConvertItem) => void;
 }
 
 export function ConvertResultList({
 	items,
+	processing,
 	target,
 	onDownload,
 }: ConvertResultListProps) {
@@ -79,8 +81,10 @@ export function ConvertResultList({
 									/>
 								) : item.status === 'error' ? (
 									<AlertTriangle className="h-4 w-4 text-destructive" />
-								) : (
+								) : processing ? (
 									<Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+								) : (
+									<ImageIcon className="h-4 w-4 text-muted-foreground" />
 								)}
 							</div>
 						</div>
@@ -112,8 +116,14 @@ export function ConvertResultList({
 
 							{item.status === 'pending' && (
 								<p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-									<Loader2 className="h-3.5 w-3.5 animate-spin" />
-									変換中…
+									{processing ? (
+										<>
+											<Loader2 className="h-3.5 w-3.5 animate-spin" />
+											変換中…
+										</>
+									) : (
+										'未変換'
+									)}
 								</p>
 							)}
 
