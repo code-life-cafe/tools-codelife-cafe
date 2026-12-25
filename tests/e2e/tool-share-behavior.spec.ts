@@ -34,6 +34,10 @@ const shareTools: {
 			layout: 'vertical',
 		},
 	},
+	{
+		slug: 'mermaid',
+		settings: { autoRepair: false, theme: 'forest', isExpanded: false },
+	},
 	{ slug: 'csv-editor', settings: { delimiter: '\t', hasHeader: false } },
 	{
 		slug: 'tax',

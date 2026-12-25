@@ -360,4 +360,4 @@ npm run webmcp:generate
 - localStorage / URLに保存してよいのは、インデント、形式、税率、リサイズ値、トグル状態などの設定値だけ。入力本文、ファイル内容、画像データ、個人情報を保存してはいけない。
 - 共有URL対応を追加したツールでは、`src/lib/hooks/useSharedUrlOpenTracking.ts` に `useToolAnalytics(...).trackSharedUrlOpen` を渡して来訪を計測すること。
 - 共有ボタンは `src/components/common/ShareSettingsButton.tsx` を使う（文言とコピー失敗時の表示を含む）。
-- 表示幅を広げるツールは `src/lib/hooks/useToolLayoutWidth.ts` を使う（Mermaid は未移行）。
+- 表示幅を広げるツールは `src/lib/hooks/useToolLayoutWidth.ts` を使う。
