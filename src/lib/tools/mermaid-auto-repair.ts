@@ -110,7 +110,7 @@ export async function drawWithRepair<T extends { svg: string }>(
 		FULL_WIDTH_SYMBOL.test(readDrawnText(asIs.drawing.svg))
 	) {
 		// 矢印の先の文字だった所が箱に戻ると、ラベルに引用符が要ることがある
-		symbols = await widen(symbols, 'all');
+		symbols = await widen(symbols, 'labels');
 	}
 	return choose(choose(asIs, indented), symbols);
 }

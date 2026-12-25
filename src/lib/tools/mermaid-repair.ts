@@ -871,6 +871,7 @@ export function matchHeaderlessSequence(
 }
 
 const BRACKETS: Record<string, string> = { '[': ']', '(': ')', '{': '}' };
+const ALL_BRACKETS = { ...BRACKETS, '［': '］', '（': '）', '｛': '｝' };
 
 /** ["…"] と、平行四辺形などの [/"…"/]。引用符の中のかっこは数えない */
 const QUOTED_GROUP =
@@ -897,12 +898,12 @@ function matchBrackets(text: string, brackets = BRACKETS): Map<number, number> {
 	return pairs;
 }
 
-/** 半角のかっこの対の中にある位置を 1 にする */
-function markEnclosed(text: string): Uint8Array {
+/** かっこの対の中（始めと終わりのかっこは除く）にある位置を 1 にする */
+function markEnclosed(text: string, brackets = BRACKETS): Uint8Array {
 	const enclosed = new Uint8Array(text.length);
 	const depth = new Int32Array(text.length + 1);
-	for (const [start, end] of matchBrackets(text)) {
-		depth[start]++;
+	for (const [start, end] of matchBrackets(text, brackets)) {
+		depth[start + 1]++;
 		depth[end]--;
 	}
 	for (let index = 0, sum = 0; index < text.length; index++) {
@@ -910,6 +911,40 @@ function markEnclosed(text: string): Uint8Array {
 		enclosed[index] = sum > 0 ? 1 : 0;
 	}
 	return enclosed;
+}
+
+/** 箱の終わりの後ろに続くもの（線、区切り、色や形の指定、線の名前、別のかっこ） */
+const AFTER_NODE =
+	/\s*(?:$|[-=~<→&;%:：@[({]|ー+[>＞]|[xo](?:--|==|-\.)|[\w-]+@)/uy;
+
+/**
+ * 線でつないだ箱の、全角のかっこが、箱の囲みか。
+ * 「受付（申請書）」の（）と、「SNS（広告）運用」「お客 様［仮］」のかっこは、文字とみなす。
+ */
+function isFlowShape(
+	text: string,
+	start: number,
+	end: number,
+	isDoubled: boolean,
+): boolean {
+	AFTER_NODE.lastIndex = end + 1;
+	if (!AFTER_NODE.test(text)) return false;
+	const before = text[start - 1] ?? '';
+	if (before === '@') return true;
+	if (text[start] === '（' && !isDoubled) return /[A-Za-z0-9_]/.test(before);
+	let at = start;
+	while (
+		at > 0 &&
+		isReadableName(text[at - 1]) &&
+		!/[-.]-/.test(text.slice(at - 2, at))
+	)
+		at--;
+	if (at === start) return false;
+	while (at > 0 && /\s/.test(text[at - 1])) at--;
+	// 名前の前にあるのは、行の始めか、線や区切りか、線の文字を保護した印
+	return /^$|[-=~>＞→.&;|_]$|[-=.][xo]$/.test(
+		text.slice(Math.max(at - 2, 0), at),
+	);
 }
 
 /**
@@ -925,30 +960,35 @@ function replaceFullWidthBrackets(
 	requireId: boolean,
 	/** true なら、中のかっこの対を数え、A（（中心））も二重のかっこの形にする */
 	nested: boolean,
+	/** true なら、線でつないだ箱の行 */
+	isLinked: boolean,
 ): string {
 	if (!text.includes(open) || !text.includes(close)) return text;
 	const pairs = nested ? matchBrackets(text, { [open]: close }) : undefined;
 	const nextClose = new Int32Array(text.length + 1).fill(-1);
 	for (let index = text.length - 1; index >= 0; index--)
 		nextClose[index] = text[index] === close ? index : nextClose[index + 1];
-	const enclosed = markEnclosed(text);
+	const enclosed = markEnclosed(text, isLinked ? ALL_BRACKETS : BRACKETS);
 	const parts: string[] = [];
 	let start = 0;
 	for (let index = 0; index < text.length; index++) {
+		if (text[index] !== open) continue;
+		const end = pairs?.get(index) ?? nextClose[index + 1];
+		if (end < 0) break;
+		let depth = 1;
+		while (pairs?.get(index + depth) === end - depth) depth++;
 		const before = text[index - 1] ?? '';
-		if (
-			text[index] !== open ||
+		if (isLinked && !enclosed[index]) {
+			if (!isFlowShape(text, index, end, depth > 1)) continue;
+		} else if (
 			(requireId && !/[A-Za-z0-9_]/.test(before)) ||
 			// 「A[案1（仮）]」の（）は文字。「A{｛甲｝}」と、中が引用符で囲まれたものは、囲み
 			(enclosed[index] &&
 				before !== opening &&
 				!text.startsWith(STRING_MARKER, index + 1))
-		)
+		) {
 			continue;
-		const end = pairs?.get(index) ?? nextClose[index + 1];
-		if (end < 0) break;
-		let depth = 1;
-		while (pairs?.get(index + depth) === end - depth) depth++;
+		}
 		parts.push(
 			text.slice(start, index),
 			opening.repeat(depth),
@@ -990,6 +1030,12 @@ const LEADING_TEXT: Partial<Record<DiagramKind, RegExp>> = {
 	journey: /^\s*(?:title|section)\s.*$|^.*(?=\S\s*[:：]\s*\d+\s*(?:[:：]|$))/i,
 };
 
+/** 線になる記号。全角の矢印も含む */
+const LINK_LIKE = /--|==|-\.|~~~|→|ー[>＞]/;
+/** 文字のある線（--甲-->）。始めの記号・文字・終わりの記号に分ける */
+const TEXT_LINK =
+	/^([xo<]?(?:--|==|-\.))([^-=.>xo][\s\S]*?)((?:--+[-xo>]|==+[=xo>]|\.+-[xo>]?)(?:\s*\|[^|\n]*\|)?)$/;
+
 /** 線のない図。→ は、いつも文字 */
 const LINELESS_KINDS: ReadonlySet<DiagramKind | undefined> = new Set([
 	'gantt',
@@ -1028,6 +1074,8 @@ function normalizeIndent(line: string): string {
 export function replaceSyntaxZenkaku(
 	line: string,
 	diagramKind?: DiagramKind,
+	/** true なら、フローチャートの線でつないだ箱の「受付：確認」や「受付［申請書］」も読み分ける */
+	readsBareText = false,
 ): string {
 	// 囲みのない行は、「SNS（広告）」も文字で、丸い箱ではない。root は、中心の箱に付ける名前
 	if (
@@ -1113,13 +1161,55 @@ export function replaceSyntaxZenkaku(
 			linkTexts.push(text);
 			return `${linkPrefix}${linkTexts.length - 1}__`;
 		});
+		const isFlow = diagramKind === 'flow';
+		/** 線でつないだ箱の行か */
+		const isLinked =
+			isFlow &&
+			readsBareText &&
+			!/^\s*subgraph\s/.test(res) &&
+			LINK_LIKE.test(res);
+		// A -- 案1（仮） --> B の文字も同じ。かっこをまたぐものは、箱の中の文字
+		const lineTexts: string[] = [];
+		const linePrefix = markerPrefix(res, 'LINE');
+		if (isLinked) {
+			const protectText = (label: string) => {
+				if (breaksBrackets(label)) return label;
+				lineTexts.push(label);
+				return `${linePrefix}${lineTexts.length - 1}__`;
+			};
+			res = protectDashedEdgeLabels(res, protectText);
+			// 空白のない A --案1（仮）--> B も同じ。空白のある → は、線の終わり
+			res = replaceNodes(
+				res,
+				FLOW_JOINT,
+				(node) => node,
+				(link) =>
+					link.replace(TEXT_LINK, (match, start, label, end) =>
+						label.includes(linePrefix) || /\s(?:→|ー+[>＞])/.test(label)
+							? match
+							: `${start}${protectText(label)}${end}`,
+					),
+			);
+		}
 
 		// 3. ノード定義括弧の全角ブラケット・全角丸括弧・全角波括弧を半角化
-		const nested = diagramKind === 'flow';
-		res = replaceFullWidthBrackets(res, '［', '］', '[', ']', true, nested);
-		res = replaceFullWidthBrackets(res, '（', '）', '(', ')', true, nested);
-		res = replaceFullWidthBrackets(res, '｛', '｝', '{', '}', true, nested);
-		res = replaceFullWidthBrackets(res, '｛', '｝', '{', '}', false, nested);
+		for (const [open, close, opening, closing, requireId] of [
+			['［', '］', '[', ']', true],
+			['（', '）', '(', ')', true],
+			['｛', '｝', '{', '}', true],
+			['｛', '｝', '{', '}', false],
+		] as const) {
+			res = replaceFullWidthBrackets(
+				res,
+				open,
+				close,
+				opening,
+				closing,
+				requireId,
+				isFlow,
+				isLinked,
+			);
+		}
 
 		// 箱の後ろの、色などを指定する :::。箱の中の「(仮) ：：：」は文字
 		const enclosed = markEnclosed(res);
@@ -1158,18 +1248,28 @@ export function replaceSyntaxZenkaku(
 			if (!LINELESS_KINDS.has(diagramKind)) s = s.replace(/→/g, '-->');
 			s = s.replace(/==＞/g, '==>');
 			s = restoreMarkers(s, edgePrefix, edgeLabels);
+			s = restoreMarkers(s, linePrefix, lineTexts);
 
-			// 構文位置の全角コロン（ラベル本文は上記で保護済み）
-			s = s.replace(/(>>|-->>|->|-->|--|==|--x|-x)：/g, '$1: ');
-			s = s.replace(/(\S)\s*：\s*/g, '$1: ');
-
-			// gantt: 全角カンマ
-			s = s.replace(/，/g, ', ');
-
-			return s;
+			// 構文位置の全角コロン（ラベル本文は上記で保護済み）と、gantt の全角カンマ
+			const replaceSeparators = (syntax: string) =>
+				syntax
+					.replace(/(>>|-->>|->|-->|--|==|--x|-x)：/g, '$1: ')
+					.replace(/(\S)\s*：\s*/g, '$1: ')
+					.replace(/，/g, ', ');
+			// 線でつないだ箱の「受付：確認」は、文字
+			return isLinked
+				? replaceNodes(
+						s,
+						FLOW_JOINT,
+						(node, inLink) => (inLink ? node : replaceSeparators(node)),
+						replaceSeparators,
+					)
+				: replaceSeparators(s);
 		});
 
 		res = restoreMarkers(res, classPrefix, classNames);
+		// 箱の中の文字「A[甲 -- 乙 --> 丙]」も、線の文字として保護している
+		res = restoreMarkers(res, linePrefix, lineTexts);
 		return restoreMarkers(res, linkPrefix, linkTexts);
 	});
 }
@@ -1451,15 +1551,31 @@ function splitNodes(line: string, joint = FLOW_JOINT): string[] {
 	return parts;
 }
 
+/** splitNodes で分けたものが、線のある文（; で区切る）にあるか。線の文字の閉じ忘れ（A -- 文字）は、線ではない */
+function markLinked(parts: string[]): boolean[] {
+	const linked: boolean[] = [];
+	let hasLink = false;
+	for (let i = 1; i <= parts.length; i += 2) {
+		const joint = parts[i] ?? ';';
+		hasLink ||= !/^(?:;|\s?&|%%|(?:--|==|-\.)$)/.test(joint);
+		if (joint !== ';') continue;
+		while (linked.length <= i) linked.push(hasLink);
+		hasLink = false;
+	}
+	return linked;
+}
+
 /** 箱を fn の、箱の間にあるものを fnJoint の戻り値に置き換える */
 function replaceNodes(
 	line: string,
 	joint: RegExp,
-	fn: (node: string) => string,
+	fn: (node: string, isLinked: boolean) => string,
 	fnJoint = (between: string) => between,
 ): string {
-	return splitNodes(line, joint)
-		.map((part, i) => (i % 2 ? fnJoint(part) : fn(part)))
+	const parts = splitNodes(line, joint);
+	const linked = markLinked(parts);
+	return parts
+		.map((part, i) => (i % 2 ? fnJoint(part) : fn(part, linked[i])))
 		.join('');
 }
 
@@ -1518,38 +1634,61 @@ function isReadableName(name: string): boolean {
 	return name.search(NOT_IN_NAME) < 0;
 }
 
+/** 「在庫あり？」「お客 様」のような、囲みがなく、名前としても読めない文字。後ろは readNamedText と同じ */
+function readBareText(node: string): { text: string; suffix: string } | null {
+	const at = node.search(/:::|@\{|\s[^\s"@]+@$/);
+	const text = (at < 0 ? node : node.slice(0, at)).trim();
+	const suffix = node.slice(node.indexOf(text) + text.length);
+	if (/["[\](){}|<>]/.test(text) || isReadableName(text)) return null;
+	// 図の種類の宣言（flowchart TD）は、箱ではない
+	if (/^(?:flowchart|graph|swimlane|agentflow)\s/.test(text)) return null;
+	return NODE_SUFFIX.test(suffix) ? { text, suffix } : null;
+}
+
+/** 図に出す文字から作る、箱の名前。「東京(本社)」は「東京」を使う */
+function toBoxName(label: string): string {
+	return `node_${label.split('(')[0].trim().replace(NOT_IN_NAME, '_')}`;
+}
+
 /** 囲んだ箱に付ける名前 */
 export interface BoxNames {
 	/** 図に出す文字（空白を除く）から、名前を引く表 */
 	byText: Map<string, string>;
 	/** 名前ごとの、使った数 */
 	counts: Map<string, number>;
+	/** 「東京(本社)」を囲んだ箱があったか。空白のある名前は、どの図でも囲むので数えない */
+	hasQuotedNames: boolean;
 }
 
 /** 前に囲んだ node_東京["東京(本社)"] を読む。直したコードをエディタに反映して、続きを書いた図で使う */
 function readBoxNames(lines: string[]): BoxNames {
-	const boxes: BoxNames = { byText: new Map(), counts: new Map() };
+	const boxes: BoxNames = {
+		byText: new Map(),
+		counts: new Map(),
+		hasQuotedNames: false,
+	};
 	for (const line of lines) {
 		for (const { 1: id, 2: text } of line.matchAll(
-			/(?<![^\s;&>|])(node_[^\s"[\](){}|;>]+)\["([^"]+)"\]/g,
+			/(?<![^\s;&>|])(node_[^\s"[\](){}|;>]+)(?:\["([^"]+)"\])?/g,
 		)) {
-			const label = text.replaceAll('#quot;', '"').replace(/\s/g, '');
-			const name = label.slice(0, label.indexOf('('));
-			const base = `node_${name.replace(NOT_IN_NAME, '_')}`;
-			if (name === '' || !id.startsWith(base)) continue;
-			boxes.byText.set(label, id);
+			// 文字を書き換えた箱の名前も、ほかの箱には使わない
 			boxes.counts.set(id, 1);
+			const label = text?.replaceAll('#quot;', '"') ?? '';
+			const base = toBoxName(label);
+			if (base === 'node_' || !id.startsWith(base)) continue;
+			boxes.byText.set(label.replace(/\s/g, ''), id);
+			boxes.hasQuotedNames ||= /^[^\s(]+\(/.test(label);
 		}
 	}
 	return boxes;
 }
 
 /** 図に出す文字が同じ箱には同じ名前を、違う箱には違う名前を付ける */
-function nameBox(boxes: BoxNames, name: string, label: string): string {
+function nameBox(boxes: BoxNames, label: string): string {
 	const key = label.replace(/\s/g, '');
 	const known = boxes.byText.get(key);
 	if (known) return known;
-	const base = `node_${name.trim().replace(NOT_IN_NAME, '_')}`;
+	const base = toBoxName(label);
 	let count = boxes.counts.get(base) ?? 0;
 	let id = base;
 	while (boxes.counts.has(id)) id = `${base}_${++count}`;
@@ -1563,16 +1702,22 @@ function nameBox(boxes: BoxNames, name: string, label: string): string {
  * フローチャートの「東京(本社)」は、名前（東京）と文字（本社）を分ける正しい書き方でも、
  * 1つの文字の囲み忘れでもある。分けて書いた図なら true。どちらかは、図のほかの所から決める。
  */
-function separatesNamesFromText(lines: string[]): boolean {
+function separatesNamesFromText(
+	lines: string[],
+	readsBareText: boolean,
+): boolean {
 	const notes = markNotes(lines);
 	const names = new Set<string>();
 	const references: string[] = [];
 	for (const [index, line] of lines.entries()) {
 		if (notes[index] || /^\s*subgraph\b/.test(line)) continue;
-		const nodes = splitNodes(
-			replaceSyntaxZenkaku(normalizeSmartQuotes(line), 'flow'),
-		).filter((_, i) => i % 2 === 0);
-		for (const node of nodes) {
+		const parts = splitNodes(
+			replaceSyntaxZenkaku(normalizeSmartQuotes(line), 'flow', readsBareText),
+		);
+		const linked = markLinked(parts);
+		for (const [i, node] of parts.entries()) {
+			if (i % 2) continue;
+			if (readsBareText && linked[i] && readBareText(node)) continue;
 			const named = readNamedText(node);
 			if (named && !isNamedNode(named.name, named.text)) {
 				// 「受付(受付を開始)」は、文字のほうに名前も書いてある
@@ -1625,6 +1770,8 @@ export function safeQuoteNodeLabels(
 	quoteNames = true,
 	/** ほかの行で囲んだ箱の名前 */
 	boxes = readBoxNames([]),
+	/** true なら、線でつないだ「在庫あり？」も囲む */
+	readsBareText = false,
 ): string {
 	let res = line;
 	const kind = getDiagramKind(header);
@@ -1636,15 +1783,13 @@ export function safeQuoteNodeLabels(
 
 	if (isFlow && quoteLabels) res = quoteSubgraphTitle(res);
 
-	// 1. 囲み忘れた「東京(本社)」を、1つの文字として囲む
-	const quoteName = (space: string, name: string, text: string) => {
-		const label = `${name}(${text})`;
-		return `${space}${nameBox(boxes, name, label)}[${quoteText(label)}]`;
-	};
+	// 1. 囲み忘れた「東京(本社)」や「在庫あり？」を、1つの文字として囲む
+	const quoteName = (space: string, label: string) =>
+		`${space}${nameBox(boxes, label)}[${quoteText(label)}]`;
 	if (kind === 'outline') {
 		// 名前は図に出ず、ほかの行からも指さないので、名前のつもりでは書かない
 		res = res.replace(OUTLINE_TEXT, (match, space, name, text) =>
-			text.trim() === name ? match : quoteName(space, name, text),
+			text.trim() === name ? match : quoteName(space, `${name}(${text})`),
 		);
 	} else if (
 		isKind(header, FLOW_HEADER) ||
@@ -1656,11 +1801,14 @@ export function safeQuoteNodeLabels(
 			quoteLabels &&
 			hasNodes &&
 			!/^\s*(?:subgraph|direction|class|click)\s/.test(res);
-		res = replaceNodes(res, joint, (node) => {
+		res = replaceNodes(res, joint, (node, isLinked) => {
+			const space = /^\s*/.exec(node)?.[0] ?? '';
+			const bare =
+				readsAnyName && readsBareText && isLinked ? readBareText(node) : null;
+			if (bare) return `${quoteName(space, bare.text)}${bare.suffix}`;
 			const named = readNamedText(node);
 			if (!named || !(readsAnyName || isReadableNamedText(named))) return node;
 			const { name, text, suffix } = named;
-			const space = /^\s*/.exec(node)?.[0] ?? '';
 			const id = name.trim();
 			// 名前と文字を分けた書き方。空白のある名前は、名前としては読めないので、文字とみなす
 			if (
@@ -1671,7 +1819,7 @@ export function safeQuoteNodeLabels(
 			}
 			return !isBlock && text.trim() === name
 				? node
-				: `${quoteName(space, name, text)}${suffix}`;
+				: `${quoteName(space, `${name}(${text})`)}${suffix}`;
 		});
 	}
 
@@ -1828,9 +1976,12 @@ export function autoCloseBlocks(
 
 /**
  * 直す範囲。extract は会話文と囲みを外すだけ、indent は全角の空白の字下げも直し、
- * symbols は記号も直し、blocks はブロックの閉じ忘れも補い、all はラベルも引用符で囲む
+ * symbols は記号も直し、labels はブロックの閉じ忘れも補って、ラベルも引用符で囲む。
+ * blocks と all は、そのままでは描けない図に使う。線でつないだ、文字だけの箱も読み分けて、
+ * blocks は記号とブロックの閉じ忘れを、all はすべてを直す
  */
-export type RepairScope = 'extract' | 'indent' | 'symbols' | 'blocks' | 'all';
+export type RepairScope =
+	'extract' | 'indent' | 'symbols' | 'labels' | 'blocks' | 'all';
 
 const ZENKAKU_DESCRIPTION =
 	'構文位置の全角記号（矢印・括弧・コロン・スペース）を半角に置換しました';
@@ -1895,11 +2046,15 @@ export function repairMermaidCode(
 				...codeLines.slice(0, preambleEnd),
 				...joinQuotedLines(codeLines.slice(preambleEnd)),
 			];
+	const quoteLabels = scope === 'labels' || scope === 'all';
+	const readsBareText = scope === 'blocks' || scope === 'all';
+	/** 前の行で始まった線の文字（A -- 1行目 ⏎ 2行目 --> B）の続きか */
+	let isInLinkText = false;
 	const boxes = readBoxNames(rawLines.slice(preambleEnd));
 	const quoteNames =
 		!isKind(diagramHeader ?? '', FLOW_HEADER) ||
-		boxes.byText.size > 0 ||
-		!separatesNamesFromText(rawLines.slice(preambleEnd));
+		boxes.hasQuotedNames ||
+		!separatesNamesFromText(rawLines.slice(preambleEnd), readsBareText);
 	const notes = markNotes(rawLines.slice(preambleEnd));
 	let nextLineNumber = 1;
 
@@ -1946,7 +2101,7 @@ export function repairMermaidCode(
 
 		// 行の終わりのコメントを、次の行に分ける
 		const [statement, comment] =
-			diagramKind === 'flow' && scope === 'all'
+			diagramKind === 'flow' && quoteLabels
 				? splitTrailingComment(curLine)
 				: [curLine];
 		if (comment !== undefined) {
@@ -1980,6 +2135,7 @@ export function repairMermaidCode(
 		const syntaxNormalized = replaceSyntaxZenkaku(
 			normalizeIndent(curLine),
 			diagramKind,
+			readsBareText && !isInLinkText,
 		);
 		if (syntaxNormalized !== curLine) {
 			changes.push({
@@ -1996,9 +2152,10 @@ export function repairMermaidCode(
 		const quotedLine = safeQuoteNodeLabels(
 			curLine,
 			diagramHeader,
-			scope === 'all',
+			quoteLabels,
 			quoteNames,
 			boxes,
+			readsBareText && !isInLinkText,
 		);
 		if (quotedLine !== curLine) {
 			changes.push({
@@ -2010,6 +2167,11 @@ export function repairMermaidCode(
 				fixed: quotedLine.trim(),
 			});
 			curLine = quotedLine;
+		}
+
+		if (diagramKind === 'flow' && readsBareText) {
+			const lastJoint = splitNodes(curLine).at(-2);
+			if (lastJoint) isInLinkText = /^(?:--|==|-\.)$/.test(lastJoint);
 		}
 
 		processedLines.push(curLine);
