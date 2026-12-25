@@ -239,4 +239,76 @@ test.describe('入力中のエラーの読み上げ', () => {
 		await expect(announced(page, 'SQLの構文エラー')).toHaveCount(1);
 		await expect(announced(page, details)).toHaveCount(0);
 	});
+
+	test('CSV編集: 絞り込みの条件エラーを、何番目の条件かと一緒に伝える（#1025）', async ({
+		page,
+	}) => {
+		await page.goto('/csv-editor');
+		await page.getByRole('textbox').first().fill('id\n1\n2');
+		await page.getByRole('button', { name: 'パースして編集へ' }).click();
+		await page.getByRole('tab', { name: /絞込・ソート/ }).click();
+		await page.getByRole('button', { name: /条件を追加/ }).click();
+		await expect(announced(page, '条件1: 条件の値が必要です。')).toHaveCount(1);
+		await page.getByPlaceholder('値', { exact: true }).fill('1');
+		await expect(announced(page, '条件の値が必要です。')).toHaveCount(0);
+
+		await page.getByRole('button', { name: /条件を追加/ }).click();
+		await expect(announced(page, /^条件2: 条件の値が必要です。$/)).toHaveCount(
+			1,
+		);
+	});
+
+	test('PDFテキスト抽出: 結果を空にすると、コピー・保存できないことを伝える（#1025）', async ({
+		page,
+	}) => {
+		await page.goto('/pdf-to-text');
+		await loadPdf(page);
+		await page.getByRole('button', { name: 'テキストを抽出' }).click();
+		const output = page.getByTestId('pdf-to-text-output');
+		await expect(output).toBeVisible();
+		const message = 'テキストが空のため、コピー・保存できません。';
+		await output.fill('');
+		await expect(page.getByTestId('pdf-to-text-output-empty')).toHaveText(
+			message,
+		);
+		await expect(page.getByTestId('pdf-to-text-output-empty')).toBeVisible();
+		await expect(announced(page, message)).toHaveCount(1);
+		await output.fill('a');
+		await expect(announced(page, message)).toHaveCount(0);
+	});
+
+	test('QR暗号化: 上限を超えたバイト数を伝える（#1025）', async ({ page }) => {
+		await page.goto('/qr-encrypt');
+		const input = page.getByPlaceholder(
+			'QRコードにして共有したい秘密のメッセージを入力してください',
+		);
+		const message =
+			/上限を[\d,]+バイト超過しています。テキストを短くしてください。/;
+		// 圧縮で縮まない文字列にする
+		let seed = 1;
+		const text = Array.from({ length: 5000 }, () => {
+			seed = (seed * 48271) % 2147483647;
+			return String.fromCharCode(33 + (seed % 90));
+		}).join('');
+		await input.fill(text);
+		await expect(page.getByTestId('qr-encrypt-over-limit')).toHaveText(message);
+		await expect(page.getByTestId('qr-encrypt-over-limit')).toBeVisible();
+		await expect(announced(page, message)).toHaveCount(1);
+		await input.fill('短い');
+		await expect(announced(page, message)).toHaveCount(0);
+	});
+
+	test('cronチェッカー: 変換できない形式だけを伝える（#1025）', async ({
+		page,
+	}) => {
+		await page.goto('/cron-checker');
+		const input = page.getByRole('textbox').first();
+		await input.fill('*/10 * * * * *');
+		const status = announced(page, '秒フィールドに対応していません');
+		await expect(status).toHaveCount(1);
+		await expect(status).toContainText('GitHub Actions');
+		await expect(status).toContainText('AWS EventBridge');
+		await input.fill('0 9 * * *');
+		await expect(status).toHaveCount(0);
+	});
 });

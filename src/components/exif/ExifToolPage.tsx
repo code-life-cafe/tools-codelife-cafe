@@ -87,16 +87,15 @@ function buildCleanedFileName(original: string): string {
 	return `${original.slice(0, dot)}_cleaned${original.slice(dot)}`;
 }
 
-async function downloadResults(results: StrippedResult[]): Promise<void> {
+async function prepareDownload(results: StrippedResult[]): Promise<() => void> {
 	if (results.length === 1) {
-		downloadBlob(results[0].blob, results[0].fileName);
-	} else if (results.length >= 2) {
-		const names = dedupeZipNames(results.map((r) => r.fileName));
-		const zip = await buildZip(
-			results.map((r, i) => ({ name: names[i], data: r.blob })),
-		);
-		downloadBlob(zip, 'cleaned.zip');
+		return () => downloadBlob(results[0].blob, results[0].fileName);
 	}
+	const names = dedupeZipNames(results.map((r) => r.fileName));
+	const zip = await buildZip(
+		results.map((r, i) => ({ name: names[i], data: r.blob })),
+	);
+	return () => downloadBlob(zip, 'cleaned.zip');
 }
 
 function autoDownloadText(count: number): string {
@@ -113,6 +112,7 @@ export function ExifToolPage() {
 	const {
 		items,
 		processing,
+		preparingOutput,
 		progress,
 		outcome,
 		error,
@@ -217,7 +217,7 @@ export function ExifToolPage() {
 				warnings: undefined,
 			}),
 			stripItem,
-			() => void downloadResults(results),
+			() => prepareDownload(results),
 		);
 	}, [reprocess, bakeOri]);
 
@@ -341,7 +341,9 @@ export function ExifToolPage() {
 
 					{processing && (
 						<BatchProgressBar
-							label="処理中…"
+							label={
+								preparingOutput && doneCount > 1 ? 'ZIPを作成中…' : '処理中…'
+							}
 							progress={progress}
 							onCancel={cancel}
 							returnFocusRef={stripRef}
