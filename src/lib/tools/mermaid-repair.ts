@@ -285,7 +285,8 @@ function markNotes(lines: string[]): boolean[] {
 	return lines.map((line) => {
 		inDescription ||= /^[ \t]*accDescr\s*\{/.test(line);
 		const isNote =
-			inDescription || /^\s*%%(?!\{)|^[ \t]*acc(?:Title|Descr)\s*:/.test(line);
+			inDescription ||
+			/^\s*%%(?!\{)|^[ \t]*acc(?:Title|Descr)\s*[:：]/.test(line);
 		inDescription &&= !line.includes('}');
 		return isNote;
 	});
@@ -927,11 +928,14 @@ function isFlowShape(
 	end: number,
 	isDoubled: boolean,
 ): boolean {
-	AFTER_NODE.lastIndex = end + 1;
-	if (!AFTER_NODE.test(text)) return false;
 	const before = text[start - 1] ?? '';
+	const hasId = /[A-Za-z0-9_]/.test(before);
+	AFTER_NODE.lastIndex = end + 1;
+	// 「A［受付] --> B([確認］)」のように、始めと終わりの一方だけが全角の箱は、別の箱のかっこと組になる
+	if (!AFTER_NODE.test(text))
+		return hasId && /[\])}]/.test(text[end + 1] ?? '');
 	if (before === '@') return true;
-	if (text[start] === '（' && !isDoubled) return /[A-Za-z0-9_]/.test(before);
+	if (text[start] === '（' && !isDoubled) return hasId;
 	let at = start;
 	while (
 		at > 0 &&
@@ -1036,6 +1040,14 @@ const LINK_LIKE = /--|==|-\.|~~~|→|ー[>＞]/;
 const TEXT_LINK =
 	/^([xo<]?(?:--|==|-\.))([^-=.>xo][\s\S]*?)((?:--+[-xo>]|==+[=xo>]|\.+-[xo>]?)(?:\s*\|[^|\n]*\|)?)$/;
 
+/** 箱の名前に使える文字 */
+const NAME_CHARS = String.raw`\p{L}\w.,:+'/&%#?!*$\-`;
+/** 線の文字「はい→確認」の中で、線の終わりになる →。隣に空白があるか、後ろがそのまま箱として読める */
+const ENDS_LINK = new RegExp(
+	String.raw`\s→|→(?:\s|[${NAME_CHARS}]+\s*(?:$|[[({<&])|[\w-]+[［（｛][^］）｝]*[］）｝]\s*<?$)`,
+	'u',
+);
+
 /** 線のない図。→ は、いつも文字 */
 const LINELESS_KINDS: ReadonlySet<DiagramKind | undefined> = new Set([
 	'gantt',
@@ -1069,6 +1081,15 @@ function readLeadingText(line: string, kind: DiagramKind = 'other'): string {
 /** 行頭の全角スペースを、同じ幅の半角スペースにする。引用符の中で改行した行も直す */
 function normalizeIndent(line: string): string {
 	return line.replace(/^　+/gm, (spaces) => '  '.repeat(spaces.length));
+}
+
+/** 「ーー＞」「-ー>」「--＞」のような、全角や長音の混ざった線の終わりを、半角にする */
+function normalizeArrows(syntax: string): string {
+	return syntax
+		.replace(/ーー＞/g, '-->')
+		.replace(/ーー>>/g, '-->>')
+		.replace(/(?<!ー)ー+(?=>)/g, '--')
+		.replace(/(--|==)＞/g, '$1>');
 }
 
 export function replaceSyntaxZenkaku(
@@ -1178,14 +1199,20 @@ export function replaceSyntaxZenkaku(
 				return `${linePrefix}${lineTexts.length - 1}__`;
 			};
 			res = protectDashedEdgeLabels(res, protectText);
-			// 空白のない A --案1（仮）--> B も同じ。空白のある → は、線の終わり
+			// 線の終わりが全角のままだと、次の線までを、線の文字と読んでしまう
+			const enclosed = markEnclosed(res, ALL_BRACKETS);
+			res = res.replace(/(?:--|==|(?<!ー)ー+)[>＞]/g, (arrow, at) =>
+				enclosed[at] ? arrow : normalizeArrows(arrow),
+			);
+			// 空白のない A --案1（仮）--> B も同じ
 			res = replaceNodes(
 				res,
 				FLOW_JOINT,
 				(node) => node,
 				(link) =>
 					link.replace(TEXT_LINK, (match, start, label, end) =>
-						label.includes(linePrefix) || /\s(?:→|ー+[>＞])/.test(label)
+						label.includes(linePrefix) ||
+						(start.endsWith('--') && ENDS_LINK.test(label))
 							? match
 							: `${start}${protectText(label)}${end}`,
 					),
@@ -1239,14 +1266,8 @@ export function replaceSyntaxZenkaku(
 				return `${edgePrefix}${edgeLabels.length - 1}__`;
 			};
 			s = protectDashedEdgeLabels(s, protectEdgeLabel);
-			s = s.replace(/ーー＞/g, '-->');
-			s = s.replace(/ーー>>/g, '-->>');
-			s = s.replace(/ー+/g, (marks, offset, source) =>
-				source[offset + marks.length] === '>' ? '--' : marks,
-			);
-			s = s.replace(/--＞/g, '-->');
+			s = normalizeArrows(s);
 			if (!LINELESS_KINDS.has(diagramKind)) s = s.replace(/→/g, '-->');
-			s = s.replace(/==＞/g, '==>');
 			s = restoreMarkers(s, edgePrefix, edgeLabels);
 			s = restoreMarkers(s, linePrefix, lineTexts);
 
@@ -1628,7 +1649,10 @@ function isNamedNode(name: string, text: string): boolean {
 }
 
 /** 箱の名前に使えない文字 */
-const NOT_IN_NAME = /[^\p{L}\w.,:+'/&%#?!*$-]|[\u{10000}-\u{10ffff}]/gu;
+const NOT_IN_NAME = new RegExp(
+	String.raw`[^${NAME_CHARS}]|[\u{10000}-\u{10ffff}]`,
+	'gu',
+);
 
 function isReadableName(name: string): boolean {
 	return name.search(NOT_IN_NAME) < 0;
@@ -2079,13 +2103,12 @@ export function repairMermaidCode(
 			continue;
 		}
 
-		if (notes[i - preambleEnd]) {
-			processedLines.push(curLine);
-			continue;
-		}
-
-		if (scope === 'indent') {
-			curLine = normalizeIndent(origLine);
+		const isNote = notes[i - preambleEnd];
+		if (isNote || scope === 'indent') {
+			// 読み上げ用の「accDescr：説明」は、コロンだけを直す
+			if (!isNote) curLine = normalizeIndent(origLine);
+			else if (scope !== 'indent')
+				curLine = origLine.replace(/^(\s*acc\w+\s*)：\s*/, '$1: ');
 			if (curLine !== origLine) {
 				changes.push({
 					lineNumber: lineNumber + findChangedLine(origLine, curLine),
