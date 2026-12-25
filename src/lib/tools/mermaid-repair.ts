@@ -1284,8 +1284,11 @@ export function replaceSyntaxZenkaku(
 			res = protectDashedEdgeLabels(res, protectText);
 			// 線の終わりが全角のままだと、次の線までを、線の文字と読んでしまう
 			const enclosed = markEnclosed(toHalfBrackets(res));
-			res = res.replace(/(?:--|==|(?<!ー)ー+)[>＞]/g, (arrow, at) =>
-				enclosed[at] ? arrow : normalizeArrows(arrow),
+			// 「A>データー>]」の、旗の形の箱の中の ー> は文字
+			res = res.replace(
+				/(?<=[\p{L}\p{N}_])(?<!ー)>[^[\]［]*\]|(?:--|==|(?<!ー)ー+)[>＞]/gu,
+				(match, at) =>
+					match.endsWith(']') || enclosed[at] ? match : normalizeArrows(match),
 			);
 			// 空白のない A --案1（仮）--> B も同じ
 			res = replaceNodes(
