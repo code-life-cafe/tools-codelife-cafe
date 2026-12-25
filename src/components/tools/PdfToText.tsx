@@ -70,6 +70,7 @@ type TextResult = {
 
 const EMPTY_PAGE_MESSAGE =
 	'文字データを取得できませんでした。画像PDFや空白ページの可能性があります';
+const EMPTY_OUTPUT_MESSAGE = 'テキストが空のため、コピー・保存できません。';
 const FILE_READ_FAILED_MESSAGE =
 	'ファイルを読み込めませんでした。ファイルが移動・削除されていないか、別のアプリで開かれていないか確認して、もう一度お試しください。';
 const LOAD_FAILED_MESSAGE =
@@ -315,6 +316,7 @@ export default function PdfToText() {
 	);
 	const characterCount = useMemo(() => countCharacters(text), [text]);
 	const hasContent = text.trim() !== '';
+	const isOutputEmpty = !hasContent && outputError === null;
 	const canUseOutput =
 		!!result && !processing && outputError === null && hasContent;
 
@@ -634,9 +636,16 @@ export default function PdfToText() {
 											{outputError}
 										</p>
 									)}
-									{!hasContent && outputError === null && (
-										<p className="text-xs text-destructive">
-											テキストが空のため、コピー・保存できません。
+									<TypingErrorStatus
+										message={isOutputEmpty ? EMPTY_OUTPUT_MESSAGE : null}
+										resetKey={text}
+									/>
+									{isOutputEmpty && (
+										<p
+											className="text-xs text-destructive"
+											data-testid="pdf-to-text-output-empty"
+										>
+											{EMPTY_OUTPUT_MESSAGE}
 										</p>
 									)}
 									<div className="flex flex-wrap items-center gap-2">

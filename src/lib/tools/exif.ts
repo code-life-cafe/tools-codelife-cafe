@@ -757,6 +757,7 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 	chunks.push(bytes.subarray(0, 2)); // SOI
 
 	let i = 2;
+	let hasImageData = false;
 	const warnings: string[] = [];
 
 	while (i + 2 <= bytes.length) {
@@ -836,6 +837,7 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 		i = segEnd;
 
 		if (marker === 0xda) {
+			hasImageData ||= i < bytes.length;
 			// SOS の後はエントロピー符号化データ。次のマーカー（0xFF00 の
 			// バイトスタッフィングと RSTn を除く）まで画像データとしてそのまま写す。
 			const dataStart = i;
@@ -854,6 +856,14 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			if (i + 1 >= bytes.length) i = bytes.length;
 			chunks.push(bytes.subarray(dataStart, i));
 		}
+	}
+
+	// 画像データの前で構造が崩れていると、残りをそのまま写すのでメタデータが残り得る。
+	// 開けない画像を「削除しました」と渡さないよう、失敗にする。
+	if (!hasImageData) {
+		throw new Error(
+			'画像データが見つからないため、処理できません。ファイルが壊れている可能性があります。',
+		);
 	}
 
 	let totalLen = 0;
