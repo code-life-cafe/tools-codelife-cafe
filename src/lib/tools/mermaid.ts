@@ -6,6 +6,8 @@ import type {
 } from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
+import { parseColor } from './color.ts';
+import { contrast } from './mermaid-background.ts';
 import {
 	hasMisreadUnderscore,
 	removeUndrawableLabelMarkup,
@@ -151,12 +153,52 @@ export const MONO_THEME_VARIABLES = {
 		rowEven: '#333333',
 		// 指定しないと、ガントチャートの週末などの帯が #eeeeee になり、その上に出たタスク名が読めない
 		excludeBkgColor: '#404040',
+		// 指定しないと、完了の棒が明るい灰色になり、中のタスク名が読めない
+		doneTaskBkgColor: '#404040',
+		taskTextOutsideColor: '#f5f5f5',
 	},
 } as const;
 
-// 「ダーク」の、週末などの帯。Mermaid の既定の色では、その上に出たタスク名（lightgrey）が読めない。
-// 色合いを変えずに、名前との比が 4.5 になる暗さまで下げる。
-const DARK_THEME_VARIABLES = { excludeBkgColor: '#3b3821' };
+// v13 は、同じ配色でもガントチャートの棒と帯の色を変えた。v12 までの色に戻す。
+// v12 の色では棒の中の名前が読めないところ（「標準」の通常の棒の白い字）だけ、名前の色を変えている。
+// taskTextOutsideColor（棒の外の名前の色）は、暗い背景の配色だけに書く。recolorGanttLabels が使う
+const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
+	classic: {
+		sectionBkgColor: 'rgba(102, 102, 255, 0.49)',
+		sectionBkgColor2: '#fff400',
+		taskBkgColor: '#8a90dd',
+		taskBorderColor: '#534fbc',
+		taskTextColor: 'black',
+		activeTaskBkgColor: '#bfc7ff',
+		activeTaskBorderColor: '#534fbc',
+	},
+	'classic-dark': {
+		sectionBkgColor: '#b4ac76',
+		altSectionBkgColor: '#333333',
+		sectionBkgColor2: '#eae8d9',
+		// v12 の色（#9f9558）では、週末などの帯の上に出た名前が読めない。
+		// 色合いを変えずに、名前との比が 4.5 になる暗さまで下げる
+		excludeBkgColor: '#3b3821',
+		taskBkgColor: '#595c5c',
+		taskBorderColor: '#ffffff',
+		taskTextColor: '#e2dcd6',
+		taskTextDarkColor: '#2c2c2c',
+		taskTextOutsideColor: 'lightgrey',
+		activeTaskBkgColor: '#81b1db',
+		activeTaskBorderColor: '#ffffff',
+		doneTaskBkgColor: 'lightgrey',
+		critBkgColor: '#e83737',
+		critBorderColor: '#e83737',
+	},
+	forest: {
+		sectionBkgColor: '#6eaa49',
+		taskBkgColor: '#487e3a',
+		taskBorderColor: '#13540c',
+		taskTextColor: 'white',
+		activeTaskBkgColor: '#cde498',
+		activeTaskBorderColor: '#13540c',
+	},
+};
 
 // Mermaid v13 は「標準」と「ダーク」を新しい配色に変え、これまでの配色を別の名前にした
 const V12_THEME_NAMES: Record<string, string> = {
@@ -329,6 +371,48 @@ export function assertMermaidSvgNoExternalImages(svg: string): void {
 	}
 }
 
+// v13 は、リンク付きのタスク名を、どの配色でもこの色で描く
+const GANTT_LINK_COLOR = '#003163';
+
+/** 棒の中の、リンク付きのタスク名の色。棒の色の上で読めないときだけ、黒か白に替える */
+function readableLinkColor(barColor = ''): string {
+	// 棒の色は、図の中でも指定できる。色の名前で読めないと困るのは、v13 の「重要」の既定の色だけ
+	const bar = parseColor(barColor === 'red' ? '#f00' : barColor)?.rgb;
+	if (!bar) return GANTT_LINK_COLOR;
+	const contrastWith = (red: number, green: number, blue: number) =>
+		contrast([red, green, blue], [bar.r, bar.g, bar.b]);
+	if (contrastWith(0, 49, 99) >= 4.5) return GANTT_LINK_COLOR;
+	return contrastWith(255, 255, 255) > contrastWith(0, 0, 0)
+		? 'white'
+		: 'black';
+}
+
+/**
+ * ガントチャートのタスク名のうち、配色の設定では色を変えられないものを、読める色に替える。
+ * v13 は、リンク付きの名前の色を固定し、進行中の名前は棒の外でも棒の中と同じ色で描く。
+ * outsideColor は、暗い背景の配色での、棒の外のほかの名前の色。明るい背景では、どちらの名前もそのまま読める
+ */
+function recolorGanttLabels(svg: string, outsideColor?: string): string {
+	const bars = new Map<string, string>();
+	for (const [, id, color] of svg.matchAll(
+		/<rect class="task [^>]* data-id="([^"]*)"[^>]* fill="([^"]*)"/g,
+	)) {
+		bars.set(id, color);
+	}
+	return svg.replace(
+		/(<text class="([^"]*)"[^>]* data-id="([^"]*)" fill=")[^"]*/g,
+		(label, start: string, classes: string, id: string) => {
+			const isLink = classes.includes('clickable');
+			if (classes.includes('taskTextOutside')) {
+				return outsideColor && (isLink || classes.includes('active'))
+					? start + outsideColor
+					: label;
+			}
+			return isLink ? start + readableLinkColor(bars.get(id)) : label;
+		},
+	);
+}
+
 /** 図の中で指定したテーマ。図の種類の欄（flowchart など）の指定は、全体の指定より優先される */
 function findOwnTheme(
 	config: MermaidConfig,
@@ -378,16 +462,17 @@ export async function renderMermaidSvg(
 	// Mermaid が両方を混ぜて、背景と同じ色の文字ができる。
 	const ownTheme = findOwnTheme(own.config, own.diagramType);
 	const drawnTheme = ownTheme ?? theme;
+	const v13Theme = V12_THEME_NAMES[drawnTheme] ?? drawnTheme;
+	const colors: Record<string, string> = {
+		...GANTT_THEME_VARIABLES[v13Theme],
+		...(!ownTheme && themeVariables),
+	};
 	const config: InitializeConfig = {
 		securityLevel: 'strict',
-		theme: (V12_THEME_NAMES[drawnTheme] ??
-			drawnTheme) as MermaidConfig['theme'],
+		theme: v13Theme as MermaidConfig['theme'],
 		// 図の中の dark なども上の名前に読み替えて渡すので、図の中の指定は使わせない
 		secure: ['theme'],
-		themeVariables: {
-			...(drawnTheme === 'dark' && DARK_THEME_VARIABLES),
-			...(!ownTheme && themeVariables),
-		},
+		themeVariables: colors,
 		// v13 の既定は、角ばった線と、左右に広がるマインドマップ。v12 までの見た目に合わせる
 		curve: 'basis',
 		mindmap: { layout: 'dagre' },
@@ -411,12 +496,16 @@ export async function renderMermaidSvg(
 		const { parse } = await mermaid.prepare(drawnCode, { config });
 		assertMermaidModelNoExternalImages(own.diagramType, parse.model);
 	}
-	const { svg } = await mermaid
+	const rendered = await mermaid
 		.render(`mermaid-render-${containerId}-${Date.now()}`, drawnCode, {
 			config,
 		})
 		.catch(explainLimit);
-	assertMermaidSvgNoExternalImages(svg);
+	assertMermaidSvgNoExternalImages(rendered.svg);
+	const svg =
+		rendered.diagramType === 'gantt'
+			? recolorGanttLabels(rendered.svg, colors.taskTextOutsideColor)
+			: rendered.svg;
 	if (!ownTheme) return { svg };
 	const ownBackground: string =
 		prepared.config.themeVariables?.background ??

@@ -33,7 +33,8 @@ function paintOver(below: Rgb, { rgb, alpha }: Paint): Rgb {
 	return below.map((channel, i) => rgb[i] * alpha + channel * (1 - alpha));
 }
 
-function contrast(a: Rgb, b: Rgb): number {
+/** WCAG のコントラスト比。色は赤・緑・青（0〜255） */
+export function contrast(a: Rgb, b: Rgb): number {
 	const [dark, light] = [a, b]
 		.map((color) => {
 			const [red, green, blue] = color.map((value) => {
