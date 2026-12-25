@@ -1,0 +1,216 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures/base';
+
+/**
+ * 入力中に出るエラーは、入力が止まってから1回だけ role="status" で伝える（#880 候補9）。
+ * 時間は page.clock で進め、打鍵中（1秒未満の間隔）は読み上げ領域に入らないことも確かめる。
+ */
+
+type Case = {
+	name: string;
+	path: string;
+	/** 読み上げる文 */
+	message: string | RegExp;
+	setup?: (page: Page) => Promise<void>;
+	/** 続けて打ったときの2つの不正な入力と、直したあとの入力 */
+	invalid: [string, string];
+	valid: string;
+	input: (page: Page) => ReturnType<Page['locator']>;
+};
+
+const firstTextbox = (page: Page) => page.getByRole('textbox').first();
+
+const loadPdf = async (page: Page) => {
+	await page
+		.locator('input[type="file"]')
+		.setInputFiles('tests/e2e/fixtures/sample-3pages.pdf');
+};
+
+const CASES: Case[] = [
+	{
+		name: 'JSON整形',
+		path: 'json-formatter',
+		message: /JSON構文エラー.*（1行目付近）/,
+		invalid: ['{"a":', '{"a":1'],
+		valid: '{"a":1}',
+		input: (page) => page.locator('#json-input-textarea'),
+	},
+	{
+		name: '正規表現',
+		path: 'regex-tester',
+		message: /正規表現/,
+		invalid: ['(', '(a'],
+		valid: '(a)',
+		input: (page) => page.getByPlaceholder('\\d{3}-\\d{4}'),
+	},
+	{
+		name: 'SQL整形',
+		path: 'sql-formatter',
+		message: /^SQLの構文エラー:\s+Parse error/,
+		invalid: ["SELECT 'a", "SELECT 'ab"],
+		valid: "SELECT 'ab'",
+		input: (page) => page.getByPlaceholder(/SELECT \* FROM users/),
+	},
+	{
+		name: '和暦',
+		path: 'wareki-converter',
+		message: '元号を認識できませんでした',
+		setup: (page) => page.getByRole('switch', { name: /和暦から西暦/ }).click(),
+		invalid: ['あ', 'ああ'],
+		valid: '昭和45年',
+		input: (page) => page.locator('#wareki-wareki-input'),
+	},
+	{
+		name: 'ダミーデータ',
+		path: 'dummy-data',
+		message: '生成件数は 1〜1000 件の範囲で指定してください。',
+		invalid: ['0', '00'],
+		valid: '5',
+		input: (page) => page.locator('#dummy-data-count'),
+	},
+	{
+		name: 'URLエンコード',
+		path: 'url-encoder',
+		message: '不正なURLエスケープ形式です。デコードできません。',
+		invalid: ['%', '%E'],
+		valid: '%20',
+		input: firstTextbox,
+	},
+	{
+		name: 'Unicode変換',
+		path: 'unicode-converter',
+		message: 'デコードに失敗しました。',
+		setup: (page) =>
+			page.getByRole('switch', { name: '変換モード切替' }).click(),
+		invalid: ['\\u{110000}', '\\u{110001}'],
+		valid: '\\u65e5',
+		input: firstTextbox,
+	},
+	{
+		name: 'Base64',
+		path: 'base64',
+		message: 'デコードに失敗しました。',
+		setup: (page) => page.locator('#base64-direction').click(),
+		invalid: ['!', '!!'],
+		valid: 'YQ==',
+		input: (page) => page.locator('#base64-text-input'),
+	},
+	{
+		name: 'PDF画像変換のページ指定',
+		path: 'pdf-to-image',
+		message: '変換するページを入力してください。',
+		setup: loadPdf,
+		invalid: ['', ' '],
+		valid: '1',
+		input: (page) => page.locator('#pdf-to-image-range'),
+	},
+	{
+		name: 'PDFテキスト抽出のページ指定',
+		path: 'pdf-to-text',
+		message: '抽出するページを入力してください。',
+		setup: loadPdf,
+		invalid: ['', ' '],
+		valid: '1',
+		input: (page) => page.locator('#pdf-to-text-range'),
+	},
+];
+
+/** 読み上げ領域のうち、エラー文が入っているもの */
+const announced = (page: Page, message: string | RegExp) =>
+	page.getByRole('status').filter({ hasText: message });
+
+async function gotoWithPausedClock(page: Page, path: string) {
+	const start = new Date('2026-01-01T00:00:00Z');
+	await page.clock.install({ time: start });
+	await page.goto(`/${path}`);
+	await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+}
+
+test.describe('入力中のエラーの読み上げ', () => {
+	for (const c of CASES) {
+		test(`${c.name}: 入力が止まってから伝え、直すと空になる`, async ({
+			page,
+		}) => {
+			await gotoWithPausedClock(page, c.path);
+			await c.setup?.(page);
+			const input = c.input(page);
+			await expect(input).toBeVisible();
+			const status = announced(page, c.message);
+			// 目に見えるエラーは今までどおりすぐ出る。読み上げ領域の分を除いて数える
+			const visibleError = page
+				.getByText(c.message)
+				.and(page.locator(':not([role="status"])'));
+
+			for (const value of c.invalid) {
+				await input.fill(value);
+				// 非同期の判定（正規表現・SQL）が画面に出てから時間を進める
+				if (c.path === 'regex-tester' || c.path === 'sql-formatter') {
+					await expect(visibleError.first()).toBeVisible();
+				}
+				await page.clock.runFor(900);
+				await expect(status).toHaveCount(0);
+			}
+			await page.clock.runFor(200);
+			await expect(status).toHaveCount(1);
+
+			await input.fill(c.valid);
+			await expect(status).toHaveCount(0);
+			await page.clock.runFor(2000);
+			await expect(status).toHaveCount(0);
+		});
+	}
+
+	test('同じエラーが続く間は、読み上げ領域を書き換えない', async ({ page }) => {
+		await gotoWithPausedClock(page, 'base64');
+		await page.locator('#base64-direction').click();
+		const input = page.locator('#base64-text-input');
+		await input.fill('!');
+		await page.clock.runFor(1100);
+		const status = announced(page, 'デコードに失敗しました。');
+		await expect(status).toHaveCount(1);
+		await status.evaluate((el) => {
+			el.setAttribute('data-changes', '0');
+			new MutationObserver((records) => {
+				el.setAttribute(
+					'data-changes',
+					String(Number(el.getAttribute('data-changes')) + records.length),
+				);
+			}).observe(el, { childList: true, characterData: true, subtree: true });
+		});
+
+		await input.fill('!!');
+		await page.clock.runFor(1100);
+		await input.fill('!!!');
+		await page.clock.runFor(1100);
+
+		await expect(status).toHaveAttribute('data-changes', '0');
+	});
+
+	for (const c of [
+		{
+			path: 'json-formatter',
+			input: '#json-input-textarea',
+			invalid: '{',
+			valid: '{}',
+		},
+		{
+			path: 'sql-formatter',
+			input: 'textarea',
+			invalid: "SELECT 'a",
+			valid: "SELECT 'a'",
+		},
+	]) {
+		test(`${c.path}: エラーの間だけ入力欄が aria-invalid になり、説明がエラー文を指す`, async ({
+			page,
+		}) => {
+			await page.goto(`/${c.path}`);
+			const input = page.locator(c.input).first();
+			await input.fill(c.invalid);
+			await expect(input).toHaveAttribute('aria-invalid', 'true');
+			await expect(input).toHaveAccessibleDescription(/構文エラー/);
+			await input.fill(c.valid);
+			await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+			await expect(input).not.toHaveAttribute('aria-describedby', /.+/);
+		});
+	}
+});
