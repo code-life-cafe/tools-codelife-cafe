@@ -489,6 +489,22 @@ test('年表の横軸・点線・矢じりの色は、文字の色を替えて�
 	assert.deepEqual(colors, Array(26).fill('#d3d3d3'));
 });
 
+test('ダークのツリーマップの、もともと読める文字の色は変えない（#1031）', async () => {
+	const code = `treemap-beta\n${numbers(12)
+		.map((i) => `"分類${i}"\n  "項目${i}": 5`)
+		.join('\n')}`;
+	const labels = readLabels(
+		await drawIn(code, 'dark'),
+		/treemapSection/,
+		'#171717',
+	);
+	assert.equal(labels.length, 24);
+	assert.deepEqual(
+		labels.filter(({ ink, ratio }) => ink !== '#d3d3d3' || ratio < 4.5),
+		[],
+	);
+});
+
 const C4_KINDS = ['System', 'Container', 'Component'].flatMap((kind) =>
 	['', 'Db', 'Queue'].flatMap((shape) => [
 		`${kind}${shape}`,
