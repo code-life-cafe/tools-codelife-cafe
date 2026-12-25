@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { renderMermaidSvg } from '../../src/lib/tools/mermaid.ts';
 import { drawWithRepair } from '../../src/lib/tools/mermaid-auto-repair.ts';
 
 /** コードごとに決めた図を返す。決めていないコードは描けない */
@@ -60,6 +61,19 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 		});
 		const { repair } = await drawWithRepair(code, true, draw);
 		assert.equal(repair.repairedCode, code);
+	});
+
+	test('Mermaid が実際に描いた図でも、引用符の書き方しか変わらない図は直さない（#1001）', async () => {
+		for (const code of [
+			'sequenceDiagram\n  A->>B: “引用”',
+			'classDiagram\n  class 注文 {\n    +String “引用”\n  }',
+			'pie title “引用”\n  "甲" : 40',
+		]) {
+			const { repair } = await drawWithRepair(code, true, (repaired) =>
+				renderMermaidSvg(repaired, 'quotes'),
+			);
+			assert.equal(repair.repairedCode, code);
+		}
 	});
 
 	test('そのまま描けても、直すと線や箱に変わる図は直す', async () => {
