@@ -577,6 +577,46 @@ test('暗いモノクロの背景に載る、C4 の境界の名前とパケッ�
 	}
 });
 
+test('C4 の境界の一部を塗った図でも、背景に載る境界の名前を読める色で描く（#1031）', async () => {
+	const svg = await drawIn(
+		`C4Context
+ Boundary(before, "前の境界", "背景") {
+  System(s1, "勤怠")
+ }
+ Boundary(painted, "塗った境界", "塗った色") {
+  System(s2, "打刻")
+  Boundary(inner, "中の境界", "塗った色") {
+   System(s3, "休暇")
+  }
+ }
+ Boundary(outer, "外の境界", "背景") {
+  Boundary(child, "塗った子", "塗った色") {
+   System(s4, "給与")
+  }
+  Boundary(next, "となりの子", "背景") {
+   System(s5, "明細")
+  }
+ }
+ UpdateElementStyle(painted, $bgColor="#e3f2fd")
+ UpdateElementStyle(child, $bgColor="#e3f2fd")`,
+		'base',
+		MONO_DARK,
+	);
+	const names = readLabels(svg, /^c4-boundary/, MONO_DARK.background);
+	const read = (group: string[]) =>
+		names.filter(({ text }) => group.includes(text));
+	const onPage = read(['前の境界', '外の境界', 'となりの子', '[背景]']);
+	assert.equal(onPage.length, 6);
+	assert.deepEqual(
+		onPage.filter(({ ratio }) => ratio < 4.5),
+		[],
+	);
+	// 塗った境界と、その中の境界の名前は、塗った色の上に載るので、Mermaid が選んだ色のまま
+	const onPaint = read(['塗った境界', '中の境界', '塗った子', '[塗った色]']);
+	assert.equal(onPaint.length, 6);
+	for (const { text, ink } of onPaint) assert.equal(ink, '#444444', text);
+});
+
 test('図の中で色を指定した図には、画面の配色に合わせた文字の色を混ぜない（#1031）', async () => {
 	const own = (themeVariables: object, code: string) =>
 		drawIn(
