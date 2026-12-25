@@ -186,16 +186,15 @@ test.describe('生成件数の入力と項目の並べ替え（#814）', () => {
 		await count.press('Backspace');
 		await count.press('Backspace');
 		await expect(count).toHaveValue('');
-		await expect(
-			page.getByText('生成件数は 1〜1000 件の範囲で指定してください。'),
-		).toBeVisible();
+		await expect(page.getByTestId('dummy-data-error')).toBeVisible();
+		await expect(page.getByTestId('dummy-data-error')).toHaveText(
+			'生成件数は 1〜1000 件の範囲で指定してください。',
+		);
 		await expect(page.getByRole('button', { name: '保存' })).toBeDisabled();
 
 		await count.pressSequentially('25');
 		await expect(count).toHaveValue('25');
-		await expect(
-			page.getByText('生成件数は 1〜1000 件の範囲で指定してください。'),
-		).toHaveCount(0);
+		await expect(page.getByTestId('dummy-data-error')).toHaveCount(0);
 
 		await page.getByRole('tab', { name: 'CSV' }).click();
 		const downloadPromise = page.waitForEvent('download');

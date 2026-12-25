@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -47,6 +48,7 @@ export default function UnicodeConverter() {
 
 	return (
 		<div className="space-y-6">
+			<TypingErrorStatus message={result.error} resetKey={result} />
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-4">
 				<Label
 					id="unicode-mode-switch-label"

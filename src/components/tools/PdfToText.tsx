@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -417,8 +418,19 @@ export default function PdfToText() {
 							>
 								「1-3,5,8-」のようにカンマ区切りで指定します。重複は1回にまとめ、ページ順に出力します。
 							</p>
+							<TypingErrorStatus
+								message={
+									rangeInput.trim() === ''
+										? '抽出するページを入力してください。'
+										: null
+								}
+								resetKey={rangeInput}
+							/>
 							{rangeInput.trim() === '' && (
-								<p className="text-xs text-destructive">
+								<p
+									className="text-xs text-destructive"
+									data-testid="pdf-to-text-range-empty"
+								>
 									抽出するページを入力してください。
 								</p>
 							)}

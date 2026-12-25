@@ -12,6 +12,7 @@ import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CodeBlock from '@/components/common/CodeBlock';
 import CopyButton from '@/components/common/CopyButton';
 import ShareSettingsButton from '@/components/common/ShareSettingsButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -195,6 +196,12 @@ export default function SqlFormatter() {
 		updateSettings({ isExpanded: !isExpanded });
 	};
 
+	// 読み込みの失敗は入力の誤りではないので、入力欄には印を付けない。
+	// 手動整形のエラーは直前に実行した入力のものなので、書き換え中の入力欄には付けない。
+	const inputInvalid = autoFormat && !!error && !loadFailed;
+	// パーサーの詳細は数万字になることがあるので、読み上げと入力欄の説明は先頭の2行だけにする
+	const errorSummary = error?.split('\n').slice(0, 2).join('\n') ?? '';
+
 	// Basic syntax highlighter
 	const highlightedNodes = useMemo(() => {
 		if (!output) return null;
@@ -274,6 +281,7 @@ export default function SqlFormatter() {
 
 	return (
 		<div className="space-y-6">
+			<TypingErrorStatus message={errorSummary} resetKey={input} />
 			{/* Options Toolbar */}
 			<div className="flex flex-wrap items-center gap-4 bg-muted/30 p-4 rounded-xl border">
 				<div>
@@ -508,6 +516,8 @@ export default function SqlFormatter() {
 							}}
 							onFocus={prefetchFormatSql}
 							onScroll={handleScroll}
+							aria-invalid={inputInvalid || undefined}
+							aria-describedby={inputInvalid ? 'sql-format-error' : undefined}
 							placeholder="SELECT * FROM users WHERE active = 1"
 							spellCheck={false}
 							resize="none"
@@ -552,7 +562,10 @@ export default function SqlFormatter() {
 						<div className="group/codeblock relative rounded-xl border-2 border-red-500 shadow-sm h-[400px] min-h-[240px] max-h-[80dvh] resize-none md:resize-y overflow-auto bg-card">
 							<div className="p-4 text-red-500 font-medium font-mono-tool text-sm whitespace-pre-wrap flex items-start gap-2 max-w-full">
 								<Code2 className="h-5 w-5 mt-0.5 flex-shrink-0" />
-								<div className="break-all">{error}</div>
+								<div className="break-all">
+									<span id="sql-format-error">{errorSummary}</span>
+									{error.slice(errorSummary.length)}
+								</div>
 							</div>
 							<span
 								aria-hidden="true"

@@ -216,11 +216,10 @@ test.describe('Wareki Converter Tool', () => {
 		await page.getByRole('combobox', { name: '日（任意）' }).click();
 		await page.getByRole('option', { name: '31日', exact: true }).click();
 
-		await expect(
-			page.getByText(
-				'存在しない日付です。月・日の入力内容を確認してください。',
-			),
-		).toBeVisible();
+		await expect(page.getByTestId('wareki-error')).toBeVisible();
+		await expect(page.getByTestId('wareki-error')).toContainText(
+			'存在しない日付です。月・日の入力内容を確認してください。',
+		);
 	});
 
 	test('should reject a wareki/date combination outside the era boundary', async ({
@@ -239,9 +238,10 @@ test.describe('Wareki Converter Tool', () => {
 		await page.getByRole('combobox', { name: '日（任意）' }).click();
 		await page.getByRole('option', { name: '1日', exact: true }).click();
 
-		await expect(
-			page.getByText('指定した和暦と月日の組み合わせが一致しません'),
-		).toBeVisible();
+		await expect(page.getByTestId('wareki-error')).toBeVisible();
+		await expect(page.getByTestId('wareki-error')).toContainText(
+			'指定した和暦と月日の組み合わせが一致しません',
+		);
 	});
 
 	test('当年生まれは負の年齢を表示せず、0歳と未出生の注記を表示する（#571）', async ({

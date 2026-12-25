@@ -147,9 +147,10 @@ test.describe('PDF→JPG/PNG変換', () => {
 		);
 		await expect(run).toBeDisabled();
 		await range.fill('');
-		await expect(
-			page.getByText('変換するページを入力してください'),
-		).toBeVisible();
+		await expect(page.getByTestId('pdf-to-image-range-empty')).toBeVisible();
+		await expect(page.getByTestId('pdf-to-image-range-empty')).toContainText(
+			'変換するページを入力してください',
+		);
 		await expect(run).toBeDisabled();
 
 		await range.fill('3,１、3');
