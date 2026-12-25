@@ -44,7 +44,7 @@ export function InputPanel({
 				<Button
 					variant="ghost"
 					size="icon"
-					className="absolute top-2 right-2 h-8 w-8 text-muted-foreground hover:text-foreground"
+					className="absolute top-2 right-2 h-8 w-8 text-muted-foreground"
 					onClick={onClear}
 					title="クリア"
 				>

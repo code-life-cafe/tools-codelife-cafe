@@ -730,7 +730,7 @@ export function MermaidPreviewPage() {
 							<Button
 								variant="ghost"
 								size="sm"
-								className="h-6 px-2 text-xs hover:bg-amber-100 dark:hover:bg-amber-900/50"
+								className="h-6 px-2 text-xs hover:bg-amber-100 hover:text-amber-900 dark:hover:bg-amber-900/50"
 								onClick={() => setShowChangesDetail(!showChangesDetail)}
 							>
 								{showChangesDetail ? (
@@ -746,7 +746,7 @@ export function MermaidPreviewPage() {
 							<Button
 								variant="outline"
 								size="sm"
-								className="h-6 border-amber-400 bg-white px-2 text-xs text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-900 dark:text-amber-100"
+								className="h-6 border-amber-400 bg-white px-2 text-xs text-amber-900 hover:bg-amber-100 hover:text-amber-900 dark:border-amber-700 dark:bg-amber-900 dark:text-amber-100"
 								onClick={handleApplyRepairToInput}
 							>
 								修復コードをエディタに反映
@@ -816,7 +816,7 @@ export function MermaidPreviewPage() {
 							<Button
 								variant="ghost"
 								size="sm"
-								className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+								className="h-7 px-2 text-xs text-muted-foreground"
 								onClick={() => setInput('')}
 								title="クリア"
 							>
