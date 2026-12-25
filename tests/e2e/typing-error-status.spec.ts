@@ -16,6 +16,8 @@ type Case = {
 	invalid: [string, string];
 	valid: string;
 	input: (page: Page) => ReturnType<Page['locator']>;
+	/** 打鍵ごとに Worker で判定する */
+	usesWorker?: boolean;
 };
 
 const firstTextbox = (page: Page) => page.getByRole('textbox').first();
@@ -37,6 +39,7 @@ const CASES: Case[] = [
 	},
 	{
 		name: '正規表現',
+		usesWorker: true,
 		path: 'regex-tester',
 		message: /正規表現の構文が正しくありません/,
 		invalid: ['(', '(a'],
@@ -142,7 +145,13 @@ test.describe('入力中のエラーの読み上げ', () => {
 				.and(page.locator(':not([role="status"])'));
 
 			for (const value of c.invalid) {
+				const spawned = c.usesWorker ? page.waitForEvent('worker') : null;
 				await input.fill(value);
+				// 判定の前に時間を進めると、判定のタイムアウトが先に来る
+				if (spawned) {
+					const worker = await spawned;
+					await expect.poll(() => page.workers().includes(worker)).toBe(false);
+				}
 				// 非同期の判定（正規表現・SQL）が画面に出てから時間を進める
 				if (c.path === 'regex-tester' || c.path === 'sql-formatter') {
 					await expect(visibleError.first()).toBeVisible();
