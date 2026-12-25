@@ -81,14 +81,14 @@ const commands = [
               {[['SHA-256', row.sha256], ['MD5', row.md5]].map(([label, command]) => (
                 <div>
                   <dt class="text-xs text-muted-foreground">{label}</dt>
-                  <dd class="mt-1 rounded-md bg-muted/60 px-3 py-2"><code class="break-words font-mono-tool text-foreground">{command}</code></dd>
+                  <dd class="mt-1 rounded-md bg-muted/60 px-3 py-2"><code class="font-mono-tool text-foreground">{command.split(' ').map((word, i) => <>{i > 0 && ' '}<span class="whitespace-nowrap">{word}</span></>)}</code></dd>
                 </div>
               ))}
             </dl>
           </li>
         ))}
       </ul>
-      <p class="leading-relaxed">表示された値が配布元の値と同じなら、ファイルの中身は一致しています。英字の大文字と小文字の違いは関係ありません。PowerShellは大文字で表示しますが、小文字の値と同じものとして比べてください。</p>
+      <p class="leading-relaxed">表示された値が配布元の値と同じなら、ダウンロードの途中で壊れていないと判断できます。改ざんされていないかまで確かめるときは、SHA-256の値で比べてください。英字の大文字と小文字の違いは関係ありません。PowerShellは大文字で表示しますが、小文字の値と同じものとして比べてください。</p>
     </section>
   </Fragment>
 </ToolLayout>
