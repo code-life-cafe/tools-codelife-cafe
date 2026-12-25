@@ -413,6 +413,77 @@ test('Mermaid: 図の中でガントチャートのリンクの色を指定し�
 	).toBe(plain);
 });
 
+// 図の種類ごとの、箱の中の文字と、背景に直接載る文字
+const LABELED_DIAGRAMS = [
+	[
+		'packet-beta\n title PACKET\n 0-15: "FIELD A"\n 16-31: "FIELD B"',
+		['PACKET', '15', '16', 'FIELD A'],
+	],
+	[
+		`C4Container
+ title C4 TITLE
+ System_Boundary(b, "BOUNDARY") {
+  Person(u, "PERSON")
+  Container(c, "CONTAINER", "TECH")
+  ContainerDb(d, "DATABASE", "TECH")
+  Component(p, "COMPONENT", "TECH")
+ }
+ System_Ext(e, "EXTERNAL")`,
+		[
+			'C4 TITLE',
+			'BOUNDARY',
+			'[SYSTEM]',
+			'PERSON',
+			'CONTAINER',
+			'DATABASE',
+			'COMPONENT',
+			'EXTERNAL',
+		],
+	],
+	[
+		'treemap-beta\n"PARENT"\n  "CHILD"\n    "LEAF A": 60\n  "NEXT"\n    "LEAF B": 40',
+		['PARENT', '100', 'CHILD', 'NEXT', 'LEAF A'],
+	],
+	[
+		'timeline\n section FIRST\n  2015 : STARTED\n section SECOND\n  2019 : FUNDED',
+		['FIRST', '2015', 'STARTED', 'SECOND', 'FUNDED'],
+	],
+	[
+		'mindmap\n root((ROOT))\n  ONE\n  TWO\n  THREE\n  FOUR',
+		['ROOT', 'ONE', 'TWO', 'THREE', 'FOUR'],
+	],
+	[
+		'gitGraph\n commit\n branch develop\n commit\n branch feature\n commit\n branch hotfix\n commit',
+		['main', 'develop', 'feature', 'hotfix'],
+	],
+	[
+		'gantt\n title GANTT\n dateFormat YYYY-MM-DD\n section S\n 作業 :a, 2026-01-05, 30d\n 公開 :milestone, crit, m, after a, 0d',
+		['GANTT', '公開'],
+	],
+] as const;
+
+for (const [theme, colorScheme, background] of [
+	['モノクロ（自動）', 'dark', NEAR_BLACK],
+	['モノクロ（自動）', 'light', WHITE],
+	['標準', 'light', WHITE],
+	['フォレスト', 'light', WHITE],
+	['ダーク', 'light', NEAR_BLACK],
+] as const) {
+	test(`Mermaid: パケット図・C4・ツリーマップ・年表・マインドマップ・Gitグラフの文字を読める（${theme}、サイトの表示 ${colorScheme}、#1031）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		for (const [code, labels] of LABELED_DIAGRAMS) {
+			await test.step(labels[0], () =>
+				expectReadableOn(background, page, code, [...labels]),
+			);
+		}
+	});
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
 	test(`Mermaid: 図の先頭でテーマを指定した図は、その配色に合う背景に描かれ、文字を読める（サイトの表示 ${colorScheme}、#990）`, async ({
 		page,

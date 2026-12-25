@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseColor } from '../../src/lib/tools/color.ts';
 import {
 	assertMermaidModelNoExternalImages,
 	assertMermaidNoExternalImages,
@@ -9,6 +10,7 @@ import {
 	renderMermaidSvg,
 	SAMPLE_MERMAID_CODES,
 } from '../../src/lib/tools/mermaid.ts';
+import { contrast } from '../../src/lib/tools/mermaid-background.ts';
 
 const F10_CASES = [
 	[
@@ -365,6 +367,270 @@ test('リンク付きのタスク名を、棒の中でも、暗い背景に出�
 		);
 		assert.deepEqual(linked, { bar, name, outside: false });
 	}
+});
+
+const COLOR_NAMES: Record<string, string> = {
+	black: '#000000',
+	white: '#ffffff',
+};
+const attribute = (tag: string, name: string) =>
+	tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1];
+
+function readRgb(color: string): number[] {
+	const rgb = parseColor(COLOR_NAMES[color] ?? color)?.rgb;
+	assert.ok(rgb, `色を読めません: ${color}`);
+	return [rgb.r, rgb.g, rgb.b];
+}
+
+/** 描いた図の、textClass の文字ごとに、文字の色と、後ろの箱の色（なければ背景）との比を読む */
+function readLabels(svg: string, textClass: RegExp, background = '#ffffff') {
+	const root = attribute(svg.match(/<svg [^>]*>/)?.[0] ?? '', 'fill');
+	const labels: { text: string; ink: string; box: string; ratio: number }[] =
+		[];
+	let box = background;
+	let page = readRgb(background);
+	// ツリーマップの箱は半透明で、親の箱の上に重なる
+	const sections = new Map<string, number[]>();
+	for (const [tag, name, text] of svg.matchAll(
+		/<(rect|path|circle|text)\b[^>]*>(?:<tspan[^>]*>)?([^<]*)/g,
+	)) {
+		const className = attribute(tag, 'class') ?? '';
+		const fill = attribute(tag, 'fill') ?? root ?? '';
+		if (name === 'text') {
+			if (!textClass.test(className)) continue;
+			const id = attribute(tag, 'data-id') ?? '';
+			const behind = sections.get(id) ?? page;
+			labels.push({
+				text,
+				ink: fill,
+				box,
+				ratio: contrast(readRgb(fill), behind),
+			});
+		} else if (className.startsWith('treemapSection section')) {
+			const id = attribute(tag, 'data-id') ?? '';
+			const parent = sections.get(id.replace(/\/[^/]*$/, ''));
+			const below = (id.includes('/') && parent) || readRgb(background);
+			const alpha = Number(attribute(tag, 'fill-opacity') ?? 1);
+			sections.set(
+				id,
+				readRgb(fill).map((c, i) => c * alpha + below[i] * (1 - alpha)),
+			);
+		} else if (/branchLabelBkg|node-bkg|label-container/.test(className)) {
+			box = fill;
+			page = readRgb(fill);
+		}
+	}
+	return labels;
+}
+
+type Theme = Parameters<typeof renderMermaidSvg>[2];
+const drawIn = async (
+	code: string,
+	theme: Theme,
+	themeVariables?: Record<string, string>,
+) => (await renderMermaidSvg(code, 'color', theme, themeVariables)).svg;
+
+const numbers = (count: number) => Array.from({ length: count }, (_, i) => i);
+const GIT_CODE = `gitGraph\n commit\n${numbers(7)
+	.map((i) => ` branch b${i}\n commit`)
+	.join('\n')}`;
+const TREEMAP_CODE = `treemap-beta\n"a"\n  "b"\n    "x": 5\n  "c"\n    "y": 5\n"d"\n  "e"\n    "z": 5`;
+const MINDMAP_CODE = `mindmap\n root((中心))\n${numbers(5)
+	.map((i) => `  枝${i}`)
+	.join('\n')}`;
+const TIMELINE_CODE = `timeline\n${numbers(5)
+	.map((i) => ` section 時期${i}\n  年${i} : 出来事${i}`)
+	.join('\n')}`;
+
+for (const [name, code, textClass, themes, count] of [
+	[
+		'Gitグラフのブランチの名前',
+		GIT_CODE,
+		/branch-label/,
+		['default', 'forest', 'dark'],
+		8,
+	],
+	[
+		'マインドマップの中心と枝の名前',
+		MINDMAP_CODE,
+		/mindmap-node-label/,
+		['default', 'forest', 'dark'],
+		6,
+	],
+	['年表の時期の名前と出来事', TIMELINE_CODE, /^$/, ['default', 'forest'], 15],
+	[
+		'ツリーマップの分類の名前と数',
+		TREEMAP_CODE,
+		/treemapSection/,
+		['default', 'forest'],
+		10,
+	],
+] as const) {
+	test(`${name}を、箱の色の上で読める色で描く（#1031）`, async () => {
+		for (const theme of themes) {
+			const labels = readLabels(await drawIn(code, theme), textClass);
+			assert.equal(labels.length, count, theme);
+			assert.deepEqual(
+				labels.filter(({ ratio }) => ratio < 4.5),
+				[],
+				theme,
+			);
+		}
+	});
+}
+
+const C4_KINDS = ['System', 'Container', 'Component'].flatMap((kind) =>
+	['', 'Db', 'Queue'].flatMap((shape) => [
+		`${kind}${shape}`,
+		`${kind}${shape}_Ext`,
+	]),
+);
+const C4_CODE = `C4Component
+ title 題
+ Boundary(b, "境界", "種類") {
+${['Person', 'Person_Ext', ...C4_KINDS].map((kind) => `  ${kind}(${kind}, "${kind}", "説明", "説明")`).join('\n')}
+ }`;
+const { dark: MONO_DARK, light: MONO_LIGHT } = MONO_THEME_VARIABLES;
+
+test('C4 の箱の中の文字を、どの配色でも、箱の色の上で読める色で描く（#1031）', async () => {
+	for (const [theme, themeVariables] of [
+		['default', undefined],
+		['forest', undefined],
+		['dark', undefined],
+		['base', MONO_LIGHT],
+		['base', MONO_DARK],
+	] as const) {
+		const svg = await drawIn(C4_CODE, theme, themeVariables);
+		const labels = readLabels(svg, /^c4-(?:name|type|descr)$/);
+		assert.ok(labels.length >= 20 * 2, theme);
+		assert.deepEqual(
+			labels.filter(({ ratio }) => ratio < 4.5),
+			[],
+			theme,
+		);
+		// 箱の色は、v12 までと同じ。白い文字で読める箱の文字は、白のまま
+		const colors = Object.fromEntries(
+			labels.map(({ text, box, ink }) => [text, [box, ink]]),
+		);
+		assert.deepEqual(colors.Person, ['#08427B', '#FFFFFF']);
+		assert.deepEqual(colors.Person_Ext, ['#686868', '#FFFFFF']);
+		assert.deepEqual(colors.System, ['#1168BD', '#FFFFFF']);
+		assert.equal(colors.ContainerDb[0], '#438DD5');
+		assert.equal(colors.Component[0], '#85BBF0');
+		assert.equal(colors.SystemQueue_Ext[0], '#999999');
+		assert.equal(colors.Container_Ext[0], '#B3B3B3');
+		assert.equal(colors.Component_Ext[0], '#CCCCCC');
+	}
+});
+
+test('暗いモノクロの背景に載る、C4 の境界の名前とパケット図の題・番号を、読める色で描く（#1031）', async () => {
+	const c4 = await drawIn(C4_CODE, 'base', MONO_DARK);
+	const boundary = readLabels(c4, /^c4-boundary/, MONO_DARK.background);
+	assert.deepEqual(
+		boundary.map(({ text }) => text),
+		['境界', '[種類]'],
+	);
+	const packet = readLabels(
+		await drawIn(
+			'packet-beta\n title 題\n 0-15: "a"\n 16-31: "b"',
+			'base',
+			MONO_DARK,
+		),
+		/^packet(?:Title|Byte)/,
+		MONO_DARK.background,
+	);
+	assert.deepEqual(packet.map(({ text }) => text).sort(), [
+		'0',
+		'15',
+		'16',
+		'31',
+		'題',
+	]);
+	assert.deepEqual(
+		[...boundary, ...packet].filter(({ ratio }) => ratio < 4.5),
+		[],
+	);
+	// 境界の線の色は、変えない
+	assert.match(c4, /<rect [^>]* stroke="#444444"[^>]* stroke-dasharray/);
+
+	// 境界の色を図の本文で指定した図は、Mermaid が選んだ文字の色のまま
+	const painted = await drawIn(
+		`${C4_CODE}\n UpdateElementStyle(b, $bgColor="#ffffff")`,
+		'base',
+		MONO_DARK,
+	);
+	for (const { text, ink } of readLabels(painted, /^c4-boundary/)) {
+		assert.equal(ink, '#444444', text);
+	}
+});
+
+test('図の中で色を指定した図には、画面の配色に合わせた文字の色を混ぜない（#1031）', async () => {
+	const own = (themeVariables: object, code: string) =>
+		drawIn(
+			`%%{init: ${JSON.stringify({ themeVariables })}}%%\n${code}`,
+			'default',
+		);
+	// 箱の色だけを暗く変えた図の白い文字を、黒にしない
+	const first = readLabels(
+		await own({ cScale0: '#003366' }, TIMELINE_CODE),
+		/^$/,
+	).find(({ text }) => text === '時期0');
+	assert.deepEqual([first?.box, first?.ink], ['#003366', '#ffffff']);
+	const branches = readLabels(
+		await own({ git3: '#001a33' }, GIT_CODE),
+		/branch-label/,
+	);
+	assert.equal(branches[3].ink, 'white');
+	// 文字の色を指定した図は、その色
+	const [root] = readLabels(
+		await own({ gitBranchLabel0: '#ff00ff' }, MINDMAP_CODE),
+		/mindmap-node-label/,
+	);
+	assert.equal(root.ink, '#ff00ff');
+	// C4 の箱の色と文字の色
+	const container = readLabels(
+		await own(
+			{ c4ContainerBgColor: '#ffeecc', c4ElementTextColor: '#112233' },
+			C4_CODE,
+		),
+		/^c4-name$/,
+	).find(({ text }) => text === 'Container');
+	assert.deepEqual([container?.box, container?.ink], ['#ffeecc', '#112233']);
+});
+
+test('ガントチャートの右端の節目の名前が、ひし形に重ならない（#1031）', async () => {
+	const names = [
+		'公開',
+		'最終公開',
+		'一般公開の開始',
+		'一般公開とサポートの開始',
+	];
+	// 名前が左と右のどちらに出るかの境目を、日付をずらして通る
+	const milestones = names.flatMap((name, n) =>
+		numbers(30).map(
+			(day) =>
+				` ${name} :milestone, crit, m${n}-${day}, 2026-04-${String(day + 1).padStart(2, '0')}, 0d`,
+		),
+	);
+	const svg = await drawIn(
+		`gantt\n dateFormat YYYY-MM-DD\n section S\n 全体 :t, 2026-01-01, 2026-04-30\n${milestones.join('\n')}`,
+		'dark',
+	);
+	const sides = { Left: 0, Right: 0 };
+	for (const [tag, side] of svg.matchAll(
+		/<text class="taskTextOutside(Left|Right) [^>]*>/g,
+	)) {
+		const id = attribute(tag, 'data-id');
+		const bar = svg.match(new RegExp(`<rect [^>]*data-id="${id}"[^>]*>`))?.[0];
+		assert.ok(bar);
+		const left = Number(attribute(bar, 'x'));
+		const right = left + Number(attribute(bar, 'width'));
+		const x = Number(attribute(tag, 'x'));
+		sides[side as 'Left' | 'Right']++;
+		if (side === 'Left') assert.ok(x < left, `${id}: ${x} < ${left}`);
+		else assert.ok(x > right, `${id}: ${x} > ${right}`);
+	}
+	assert.ok(sides.Left > 10 && sides.Right > 10, JSON.stringify(sides));
 });
 
 test('知らないテーマ名を書いた図は、v12 までと同じく「標準」の配色で描く（#990・#1001）', async () => {
