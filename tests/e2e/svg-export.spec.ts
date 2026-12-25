@@ -606,6 +606,66 @@ test('Mermaid: 図の先頭で色を指定した図は、背景に直接載る�
 	}
 });
 
+/** 保存した SVG を、ブラウザ以外のソフト（librsvg）で開いたときの、四隅の色（RGBA） */
+async function savedSvgCorners(page: Page) {
+	const { data, info } = await sharp(await save(page, 'SVG保存'))
+		.ensureAlpha()
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	const pixel = (x: number, y: number) => {
+		const start = (y * info.width + x) * 4;
+		return [...data.subarray(start, start + 4)];
+	};
+	const [right, bottom] = [info.width - 1, info.height - 1];
+	return [
+		pixel(1, 1),
+		pixel(right - 1, 1),
+		pixel(1, bottom - 1),
+		pixel(right - 1, bottom - 1),
+	];
+}
+
+for (const [theme, colorScheme, init, background] of [
+	['モノクロ（自動）', 'dark', '', NEAR_BLACK],
+	['ダーク', 'light', '', NEAR_BLACK],
+	// 図の中で暗い配色を指定した図
+	['標準', 'light', "%%{init: {'theme': 'dark'}}%%\n", NEAR_BLACK],
+	// 明るい図は、色のついた資料に貼れるよう、透明のまま
+	['モノクロ（自動）', 'light', '', null],
+	['標準', 'dark', '', null],
+	['ダーク', 'dark', "%%{init: {'theme': 'forest'}}%%\n", null],
+] as const) {
+	test(`Mermaid: 保存したSVGの背景は、${background ? 'プレビューと同じ暗い色になる' : '透明のまま'}（${theme}${init && `・図の中で ${init.split("'")[3]} を指定`}、サイトの表示 ${colorScheme}、#1032）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		// 図の範囲が 0 から始まるものと、負の位置から始まるもの
+		for (const [name, code] of [
+			['FLOW', 'flowchart LR\n A[FLOW] -->|LINE| B[END]'],
+			['MESSAGE', 'sequenceDiagram\n A->>B: MESSAGE'],
+			['main', 'gitGraph\n commit\n branch develop\n commit'],
+		]) {
+			const svg = await drawMermaid(page, `${init}${code}`, name);
+			const drawn = await svg.evaluate((el) => el.outerHTML);
+			const corners = await savedSvgCorners(page);
+			if (background) {
+				expect(await previewColor(page)).toEqual(background);
+				expect(corners, name).toEqual(corners.map(() => background));
+			} else {
+				expect(
+					corners.map(([, , , alpha]) => alpha),
+					name,
+				).toEqual(corners.map(() => 0));
+			}
+			// 画面の図は変わらない
+			expect(await svg.evaluate((el) => el.outerHTML)).toBe(drawn);
+		}
+	});
+}
+
 test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンク・矢印は残る（#979）', async ({
 	page,
 	context,
