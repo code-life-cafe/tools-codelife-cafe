@@ -553,14 +553,22 @@ test('暗いモノクロの背景に載る、C4 の境界の名前とパケッ�
 	// 境界の線の色は、変えない
 	assert.match(c4, /<rect [^>]* stroke="#444444"[^>]* stroke-dasharray/);
 
-	// 境界の色を図の本文で指定した図は、Mermaid が選んだ文字の色のまま
-	const painted = await drawIn(
-		`${C4_CODE}\n UpdateElementStyle(b, $bgColor="#ffffff")`,
-		'base',
-		MONO_DARK,
-	);
-	for (const { text, ink } of readLabels(painted, /^c4-boundary/)) {
-		assert.equal(ink, '#444444', text);
+	// 境界の色を図の本文で指定した図は、Mermaid が選んだ文字の色のまま。配置図の箱も、境界として描かれる
+	const deployment = `C4Deployment
+ Deployment_Node(b, "境界", "種類") {
+  Node(inner, "内側", "種類") {
+   Container(web, "Web", "説明")
+  }
+ }`;
+	for (const code of [C4_CODE, deployment]) {
+		const painted = await drawIn(
+			`${code}\n UpdateElementStyle(b, $bgColor="#ffffff")`,
+			'base',
+			MONO_DARK,
+		);
+		const names = readLabels(painted, /^c4-boundary/);
+		assert.ok(names.length >= 2);
+		for (const { text, ink } of names) assert.equal(ink, '#444444', text);
 	}
 });
 
@@ -587,6 +595,15 @@ test('図の中で色を指定した図には、画面の配色に合わせた�
 		/mindmap-node-label/,
 	);
 	assert.equal(root.ink, '#ff00ff');
+	// テーマの名前だけを指定した図は、画面でそのテーマを選んだときと同じ色
+	const inks = (svg: string) =>
+		readLabels(svg, /branch-label/).map(({ ink }) => ink);
+	assert.deepEqual(
+		inks(
+			await drawIn(`%%{init: {'theme': 'forest'}}%%\n${GIT_CODE}`, 'default'),
+		),
+		inks(await drawIn(GIT_CODE, 'forest')),
+	);
 	// C4 の箱の色と文字の色
 	const container = readLabels(
 		await own(
