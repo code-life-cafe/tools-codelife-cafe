@@ -731,22 +731,31 @@ test.describe('画像OCR: UI・アクセシビリティ', () => {
 		await expect(page.getByRole('img', { name: /プレビュー/ })).toBeVisible();
 	});
 
-	test('長い出力・長いファイル名でも横にはみ出さない', async ({ page }) => {
-		await open(page);
-		const longName = `${'long-file-name-'.repeat(12)}.png`;
-		await pick(page, {
-			name: longName,
-			mimeType: 'image/png',
-			buffer: fs.readFileSync(fixtureImage('clear/07-meiryo-english.png')),
+	for (const [kind, baseName] of [
+		['ハイフンで区切った', 'long-file-name-'.repeat(12)],
+		// 折り返せる所がない（#1030）
+		['区切りのない', 'a'.repeat(200)],
+	]) {
+		test(`長い出力・${kind}長いファイル名でも横にはみ出さない`, async ({
+			page,
+		}) => {
+			await open(page);
+			await pick(page, {
+				name: `${baseName}.png`,
+				mimeType: 'image/png',
+				buffer: fs.readFileSync(fixtureImage('clear/07-meiryo-english.png')),
+			});
+			await recognize(page);
+			await output(page).fill(
+				`${'あいうえお'.repeat(400)}\n${'x'.repeat(2000)}`,
+			);
+			const overflow = await page.evaluate(() => ({
+				scroll: document.documentElement.scrollWidth,
+				client: document.documentElement.clientWidth,
+			}));
+			expect(overflow.scroll).toBeLessThanOrEqual(overflow.client + 1);
 		});
-		await recognize(page);
-		await output(page).fill(`${'あいうえお'.repeat(400)}\n${'x'.repeat(2000)}`);
-		const overflow = await page.evaluate(() => ({
-			scroll: document.documentElement.scrollWidth,
-			client: document.documentElement.clientWidth,
-		}));
-		expect(overflow.scroll).toBeLessThanOrEqual(overflow.client + 1);
-	});
+	}
 });
 
 test.describe('画像OCR: 入力検査の順序と確認中表示（pre-PR修正）', () => {

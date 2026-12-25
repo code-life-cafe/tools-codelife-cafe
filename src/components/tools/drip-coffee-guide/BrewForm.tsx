@@ -449,7 +449,7 @@ function BeanNameField({
 						<li key={name}>
 							<button
 								type="button"
-								className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-[#0F766E] hover:text-accent-foreground dark:hover:bg-accent"
+								className="w-full rounded-sm px-2 py-1.5 text-left text-sm wrap-anywhere hover:bg-[#0F766E] hover:text-accent-foreground dark:hover:bg-accent"
 								onClick={() => {
 									onChange(name);
 									setOpen(false);

@@ -449,11 +449,11 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect(garbleStatus(page)).toHaveText(
 			'7通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。',
 		);
-		// 表せる文字がない組み合わせを出さないときは、件数もそれに合わせる。
+		// 表せる文字がない組み合わせを出さないときは、件数もそれに合わせ、残りが作れない理由を続ける（#980）。
 		await input.fill('😀');
 		await expect(cards).toHaveCount(2);
 		await expect(garbleStatus(page)).toHaveText(
-			'2通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。',
+			'2通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。残りの5通り（Shift_JIS・EUC-JP で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。',
 		);
 	});
 
@@ -573,8 +573,8 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		page,
 	}) => {
 		const input = await openGarble(page);
-		// 😀 と 〜（U+301C）は、Shift_JIS にも EUC-JP にもない。
-		await input.fill('😀メモ〜');
+		// 😀 と —（U+2014）は、Shift_JIS にも EUC-JP にもない。
+		await input.fill('😀メモ—');
 		for (const [id, label] of [
 			['shift_jis@windows-1252', 'Shift_JIS'],
 			['euc-jp@windows-1252', 'EUC-JP'],
@@ -726,9 +726,10 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect(notice).toHaveText(UPDATED);
 
 		// 件数が変わったときは、件数の文で知らせて、短い知らせは消す。
+		// （一部しか作れないときは、件数の文のあとに、残りが作れない理由が続く。#980）
 		await input.fill('😀');
 		await expect(cards).toHaveCount(2);
-		await expect(status).toHaveText(summary(2));
+		await expect(status).toContainText(summary(2));
 		await page.clock.runFor(3000);
 		await expect(notice).toHaveText('');
 
@@ -738,6 +739,51 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await input.fill('abcd');
 		await page.clock.runFor(3000);
 		await expect(notice).toHaveText('');
+	});
+
+	test('知らせは、結果が変わった直後には出さず、ちょうど1秒たってから出す（#1006）', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		// 時計を止めて、進めた分だけで待ち時間を確かめる。
+		await pauseClock(page);
+		const cards = page.locator('li[data-pattern]');
+		const status = garbleStatus(page);
+		const notice = garbleUpdateNotice(page);
+		const latin = garbleCard(page, 'utf-8@windows-1252').getByRole('textbox');
+		const summary =
+			'7通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。';
+		const UPDATED = '文字化けした文章を更新しました。';
+		await input.fill('こんにちは、世界');
+		await expect(cards).toHaveCount(7);
+		await expect(status).toHaveText(summary);
+
+		// 件数は同じ7通りのまま、内容が変わる。直後と 0.999秒では空で、1秒ちょうどで出る。
+		const history = await recordNotice(page, notice);
+		await input.fill('日本語');
+		await expect(latin).toHaveValue('æ—¥æœ¬èªž');
+		await expect(status).toHaveText(summary);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([[UPDATED, 1000]]);
+
+		// 知らせが出ているあいだに変わったときも、いったん空にして、そこから1秒待つ。
+		await input.fill('日本');
+		await expect(latin).toHaveValue('æ—¥æœ¬');
+		await expect(status).toHaveText(summary);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([
+			[UPDATED, 1000],
+			['', 1000],
+			[UPDATED, 2000],
+		]);
 	});
 
 	test('空・英数字だけ・上限超えでは結果を出さず、理由を表示する', async ({
@@ -978,6 +1024,138 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 				),
 			).toBe(true);
 		}
+	});
+});
+
+// 一部の組み合わせしか作れないときに、件数の文のあとへ続ける説明（#980）。
+function garbleSummaryText(count: number): string {
+	return `${count}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。`;
+}
+const GARBLE_SKIPPED_REASON =
+	'保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。';
+const GARBLE_SKIPPED_BOTH = `残りの5通り（Shift_JIS・EUC-JP で保存する場合）は作れません。${GARBLE_SKIPPED_REASON}`;
+const GARBLE_SKIPPED_SJIS = `残りの2通り（Shift_JIS で保存する場合）は作れません。${GARBLE_SKIPPED_REASON}`;
+
+test.describe('文字化け変換: 保存のしかたが特別な文字と、作れない組み合わせ（#980）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('「¥」「〜」は「?」にならず、元に戻すと別の文字になることを知らせる', async ({
+		page,
+	}) => {
+		// 「料金は¥100〜¥200です」。見た目が似た文字があるので、コードポイントで書く（¥ は U+00A5、〜 は U+301C）。
+		const source = '料金は\u00a5100\u301c\u00a5200です';
+		// 元に戻すと、「¥」は「\」（U+005C）、「〜」は「～」（U+FF5E）になる。
+		const readBack = '料金は\\100\uff5e\\200です';
+		// Shift_JIS で保存したバイト列（¥ は 5C、〜 は 81 60。ほかは文字コード表から書き起こした固定値）を、
+		// ブラウザ自身の TextDecoder で読んだ結果を期待値にする。
+		const expected = await page.evaluate(() => {
+			const sjis = Uint8Array.from([
+				0x97, 0xbf, 0x8b, 0xe0, 0x82, 0xcd, 0x5c, 0x31, 0x30, 0x30, 0x81, 0x60,
+				0x5c, 0x32, 0x30, 0x30, 0x82, 0xc5, 0x82, 0xb7,
+			]);
+			return {
+				asShiftJis: new TextDecoder('shift_jis').decode(sjis),
+				asWindows1252: new TextDecoder('windows-1252').decode(sjis),
+			};
+		});
+		expect(expected.asShiftJis).toBe(readBack);
+
+		const input = await openGarble(page);
+		await input.fill(source);
+		await expect(page.locator('li[data-pattern]')).toHaveCount(7);
+		// 7通りすべて作れたときの件数の文は、いままでと同じ。
+		await expect(garbleStatus(page)).toHaveText(garbleSummaryText(7));
+
+		const card = garbleCard(page, 'shift_jis@windows-1252');
+		const output = card.getByRole('textbox');
+		await expect(output).toHaveValue(expected.asWindows1252);
+		// 「?」に置き換えず、「保存する文字コードにない文字」にも数えない。
+		expect(await output.inputValue()).not.toContain('?');
+		await expect(card).not.toContainText('にない文字');
+		// 「元に戻せます」とは表示せず、どの文字がどの文字になるかを知らせる。
+		await expect(card.getByRole('heading')).toContainText(
+			'一部が別の文字になります',
+		);
+		await expect(card.getByRole('heading')).not.toContainText('元に戻せます');
+		await expect(card).not.toHaveAttribute('data-restore', 'full');
+		await expect(card).toContainText(
+			'Shift_JIS で保存すると、「\u00a5」（U+00A5）は「\\」（U+005C）、「\u301c」（U+301C）は「\uff5e」（U+FF5E）と同じデータになります。元に戻しても、元の文字にはなりません。',
+		);
+		// EUC-JP で保存した結果にも、同じ注意書きが出る。
+		await expect(garbleCard(page, 'euc-jp@windows-1252')).toContainText(
+			'EUC-JP で保存すると、「\u00a5」（U+00A5）は「\\」（U+005C）、「\u301c」（U+301C）は「\uff5e」（U+FF5E）と同じデータになります。元に戻しても、元の文字にはなりません。',
+		);
+		// UTF-8 はどの文字もそのまま保存できるので、この注意書きは出ない。
+		for (const id of ['utf-8@shift_jis', 'utf-8@windows-1252']) {
+			await expect(garbleCard(page, id)).not.toContainText(
+				'と同じデータになります',
+			);
+		}
+
+		// 「元に戻してみる」は出す。戻した結果は、対象の文字だけが別の文字になった文章。
+		await card.getByRole('button', { name: /元に戻してみる/ }).click();
+		const restorePanel = page.getByRole('tabpanel', {
+			name: '文字化けを元に戻す',
+		});
+		await expect(page.getByLabel('文字化けしたテキスト')).toHaveValue(
+			expected.asWindows1252,
+		);
+		const candidates = () =>
+			restorePanel
+				.getByLabel(/^候補\d$/)
+				.evaluateAll((outputs) =>
+					outputs.map((item) => (item as HTMLTextAreaElement).value),
+				);
+		await expect.poll(candidates).toContain(readBack);
+		expect(await candidates()).not.toContain(source);
+	});
+
+	test('一部の組み合わせしか作れないときは、件数の文のあとに、残りが作れない理由を出す', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		const cards = page.locator('li[data-pattern]');
+		const status = garbleStatus(page);
+		await expect(status).toHaveCount(1);
+
+		// ハングルは Shift_JIS にも EUC-JP にもない。保存すると「?」だけになるので、UTF-8 の2通りだけを出す。
+		await input.fill('한국어');
+		await expect(cards).toHaveCount(2);
+		await expect(status).toHaveText(
+			`${garbleSummaryText(2)}${GARBLE_SKIPPED_BOTH}`,
+		);
+
+		// 「é」は EUC-JP では保存できるが、Shift_JIS にはない。
+		await input.fill('café');
+		await expect(cards).toHaveCount(5);
+		expect(
+			await cards.evaluateAll((items) =>
+				items.map((item) => item.getAttribute('data-pattern')),
+			),
+		).toEqual([
+			'utf-8@shift_jis',
+			'utf-8@windows-1252',
+			'euc-jp@windows-1252',
+			'euc-jp@shift_jis',
+			'euc-jp@utf-8',
+		]);
+		await expect(status).toHaveText(
+			`${garbleSummaryText(5)}${GARBLE_SKIPPED_SJIS}`,
+		);
+
+		// 「¥」（U+00A5）は「\」と同じ 5C で保存するので、「¥100」は英数字と記号だけのデータになる。
+		await input.fill('\u00a5100');
+		await expect(cards).toHaveCount(2);
+		await expect(status).toHaveText(
+			`${garbleSummaryText(2)}${GARBLE_SKIPPED_BOTH}`,
+		);
+
+		// 7通りすべて作れたときは、件数の文だけ（いままでと同じ）。
+		await input.fill('こんにちは');
+		await expect(cards).toHaveCount(7);
+		await expect(status).toHaveText(garbleSummaryText(7));
 	});
 });
 
@@ -1284,5 +1462,280 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 			await expect(page.getByLabel('候補1', { exact: true })).toHaveCount(0);
 			await input.fill('');
 		}
+	});
+});
+
+/** 「元に戻す」の件数の文（読み上げの対象）。 */
+function restoreStatus(page: Page): Locator {
+	return page
+		.getByRole('tabpanel', { name: '文字化けを元に戻す', includeHidden: true })
+		.locator('[aria-live="polite"]');
+}
+
+/** 件数の文が変わらないまま候補や理由が変わったことを、読み上げに知らせる領域（画面には表示しない）。 */
+function restoreUpdateNotice(page: Page): Locator {
+	return page
+		.getByRole('tabpanel', { name: '文字化けを元に戻す', includeHidden: true })
+		.getByRole('status', { includeHidden: true });
+}
+
+/**
+ * ページの時計を止める。止めているあいだは `page.clock.runFor` で進めた分だけ時間がたつので、
+ * 知らせを出すまでの待ち時間を、1ミリ秒の単位で確かめられる。
+ * ページが操作できるようになってから呼ぶ（止めた時計では、部品の読み込みが始まらない）。
+ */
+async function pauseClock(page: Page): Promise<void> {
+	const start = new Date('2026-01-01T00:00:00Z');
+	await page.clock.install({ time: start });
+	await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+}
+
+/**
+ * 知らせの領域の内容が変わるたびに、内容と、そのときのページの時計を記録しはじめる。
+ * 返す関数は、記録を「内容と、記録を始めてからの経過ミリ秒」の並びで返す。
+ */
+async function recordNotice(
+	page: Page,
+	notice: Locator,
+): Promise<() => Promise<[string, number][]>> {
+	const startedAt = await notice.evaluate((element) => {
+		const log: [string, number][] = [];
+		(window as unknown as { noticeLog: [string, number][] }).noticeLog = log;
+		new MutationObserver(() => {
+			log.push([element.textContent ?? '', Date.now()]);
+		}).observe(element, {
+			childList: true,
+			characterData: true,
+			subtree: true,
+		});
+		return Date.now();
+	});
+	return async () => {
+		const log = await page.evaluate(
+			() => (window as unknown as { noticeLog: [string, number][] }).noticeLog,
+		);
+		return log.map(([text, at]) => [text, at - startedAt]);
+	};
+}
+
+test.describe('文字化け変換: 「元に戻す」の結果が変わったことを、読み上げで知らせる（#1003）', () => {
+	// 「こん」「こんに」「こんにち」「こんにちは」「東京」を UTF-8 で保存し、Shift_JIS として読んだ表示。どれも候補は1件。
+	const KON = '縺薙ｓ';
+	const KONNI = '縺薙ｓ縺ｫ';
+	const KONNICHI = '縺薙ｓ縺ｫ縺｡';
+	const KONNICHIWA = '縺薙ｓ縺ｫ縺｡縺ｯ';
+	const TOKYO = '譚ｱ莠ｬ';
+	// 「リスト」の文字化けの、最後の文字が欠けたもの。候補は「リス�」の1件で、理由が出る。
+	const LIST_CUT = '繝ｪ繧ｹ繝・';
+	const UPDATED = '復元の候補を更新しました。';
+	const NOT_FOUND = '復元の候補は見つかりませんでした。';
+	const found = (count: number) =>
+		`復元の候補が${count}件見つかりました。日本語として自然な順に並べています。`;
+
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('件数が同じまま候補が変わると、直後には出さず、ちょうど1秒たってから知らせる', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		await expect(notice).toHaveCount(1);
+		await expect(notice).toHaveText('');
+
+		// はじめて候補が出たときは、件数の文が変わる。そちらが読み上げられるので、重ねて知らせない。
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await expect(status).toHaveText(found(1));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 件数は1件のまま、候補の内容と理由が変わる。件数の文は変わらない。
+		const history = await recordNotice(page, notice);
+		await input.fill(LIST_CUT);
+		await expect(first).toHaveValue('リス\ufffd');
+		await expect(page.locator('[data-reason="has-middle-dot"]')).toBeVisible();
+		await expect(status).toHaveText(found(1));
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([[UPDATED, 1000]]);
+
+		// 知らせが出ているあいだに変わると、いったん空にしてから、1秒後に入れ直す（内容が変わるので読み上げ直される）。
+		await input.fill(TOKYO);
+		await expect(first).toHaveValue('東京');
+		await expect(status).toHaveText(found(1));
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([
+			[UPDATED, 1000],
+			['', 1000],
+			[UPDATED, 2000],
+		]);
+	});
+
+	test('続けて変わるあいだは知らせず、入力が止まってから1回だけ知らせる', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		await input.fill(KON);
+		await expect(first).toHaveValue('こん');
+		await expect(status).toHaveText(found(1));
+
+		// 0.6秒おきに3回変える。どの変化からも、次の変化まで1秒たっていない。
+		const history = await recordNotice(page, notice);
+		await input.fill(KONNI);
+		await expect(first).toHaveValue('こんに');
+		await page.clock.runFor(600);
+		await input.fill(KONNICHI);
+		await expect(first).toHaveValue('こんにち');
+		await page.clock.runFor(600);
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await expect(status).toHaveText(found(1));
+		// 最後の変化（1.2秒の時点）から 0.999秒。最初の変化からは 2.199秒たっている。
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		expect(await history()).toEqual([]);
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([[UPDATED, 2200]]);
+	});
+
+	test('理由だけが変わったときは知らせ、結果が同じときと、件数の文が変わったときは知らせない', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		const reasons = page.locator('[data-reason]');
+		await expect(notice).toHaveCount(1);
+
+		// 候補が出ない入力。案内の文から「見つかりませんでした」に変わるので、重ねて知らせない。
+		await input.fill('abc');
+		await expect(status).toHaveText(NOT_FOUND);
+		await expect(reasons).toHaveCount(1);
+		await expect(page.locator('[data-reason="ascii-only"]')).toBeVisible();
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 入力が変わっても、候補も理由も同じなら、知らせない。
+		await input.fill('abcd');
+		await expect(input).toHaveValue('abcd');
+		await expect(page.locator('[data-reason="ascii-only"]')).toBeVisible();
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 候補は0件のまま、下に出る理由だけが変わる。件数の文は変わらない。
+		await input.fill('こんにちは');
+		await expect(page.locator('[data-reason="no-pattern"]')).toBeVisible();
+		await expect(reasons).toHaveCount(1);
+		await expect(status).toHaveText(NOT_FOUND);
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+
+		// 件数の文が変わったとき（0件 → 1件）は、その文が読み上げられるので、出ていた知らせを消して、重ねて知らせない。
+		await input.fill(KONNICHIWA);
+		await expect(status).toHaveText(found(1));
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 入力を消したとき（案内の文に戻る）も、知らせない。
+		await input.fill('');
+		await expect(status).toHaveText(
+			'テキストを貼り付けると、ここに候補が表示されます。',
+		);
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+	});
+
+	test('出した知らせは、しばらくすると消える。別のタブを開いているあいだも消え、戻っても残っていない', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const notice = restoreUpdateNotice(page);
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await input.fill(TOKYO);
+		await expect(first).toHaveValue('東京');
+		await page.clock.runFor(1000);
+		await expect(notice).toHaveText(UPDATED);
+
+		// 出してから5秒では残り、10秒では消えている。
+		await page.clock.runFor(5000);
+		await expect(notice).toHaveText(UPDATED);
+		await page.clock.runFor(5000);
+		await expect(notice).toHaveText('');
+
+		// 知らせが出ているあいだに「文字化けを作る」タブへ移る。パネルは隠れるだけで、残っている。
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await page.clock.runFor(1000);
+		await expect(notice).toHaveText(UPDATED);
+		await page.getByRole('tab', { name: '文字化けを作る' }).click();
+		await expect(input).toBeHidden();
+		await expect(notice).toHaveText(UPDATED);
+		// 隠れているあいだも、時間がたてば消える。戻ったときに、古い知らせは残っていない。
+		await page.clock.runFor(10_000);
+		await expect(notice).toHaveText('');
+		await page.getByRole('tab', { name: '文字化けを元に戻す' }).click();
+		await expect(input).toBeVisible();
+		await expect(first).toHaveValue('こんにちは');
+		await expect(notice).toHaveText('');
+	});
+
+	test('知らせは画面に表示せず、出ても候補の位置は変わらない。「作る」タブの知らせとは別に動く', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await input.fill(TOKYO);
+		await expect(first).toHaveValue('東京');
+		const before = {
+			status: await status.boundingBox(),
+			first: await first.boundingBox(),
+		};
+		await page.clock.runFor(1000);
+		await expect(notice).toHaveText(UPDATED);
+		expect({
+			status: await status.boundingBox(),
+			first: await first.boundingBox(),
+		}).toEqual(before);
+		// 読み上げ専用。画面には 1px 四方に切り取られて、見えない。
+		const box = await notice.boundingBox();
+		expect(box?.width).toBeLessThanOrEqual(1);
+		expect(box?.height).toBeLessThanOrEqual(1);
+		await expect(notice).toHaveCSS('position', 'absolute');
+		await expect(notice).toHaveCSS('overflow', 'hidden');
+		// 「作る」タブの知らせは、「元に戻す」の結果が変わっても出ない。
+		await expect(
+			page
+				.getByRole('tabpanel', { name: '文字化けを作る', includeHidden: true })
+				.getByRole('status', { includeHidden: true }),
+		).toHaveText('');
 	});
 });

@@ -23,6 +23,7 @@ import {
 	GARBLE_REASON_MESSAGES,
 	garbleNotes,
 	garbleRestoreLabel,
+	garbleSkippedNote,
 	garbleText,
 	MAX_GARBLE_INPUT_LENGTH,
 	MAX_MOJIBAKE_INPUT_LENGTH,
@@ -40,18 +41,55 @@ const SAMPLE_TEXT = '縺薙ｓ縺ｫ縺｡縺ｯ縲∽ｸ也阜';
 const GARBLE_SAMPLE_TEXT = 'こんにちは、世界';
 /** 件数の文が同じまま、作った結果だけが変わったときに、読み上げに出す知らせ。 */
 const GARBLE_UPDATE_NOTICE = '文字化けした文章を更新しました。';
+/** 件数の文が同じまま、復元の候補や理由だけが変わったときに、読み上げに出す知らせ。 */
+const RESTORE_UPDATE_NOTICE = '復元の候補を更新しました。';
 /** 知らせを出すまでに、入力が止まるのを待つ時間。打つたびに読み上げないため。 */
-const GARBLE_UPDATE_NOTICE_DELAY_MS = 1000;
+const UPDATE_NOTICE_DELAY_MS = 1000;
 /**
  * 出した知らせを消すまでの時間。残したままだと、あとからこの場所を読んだときや、
  * 別のタブから戻ったとき（パネルは隠れるだけで残る）に、いつのものか分からない知らせが読まれる。
  */
-const GARBLE_UPDATE_NOTICE_CLEAR_MS = 7000;
+const UPDATE_NOTICE_CLEAR_MS = 7000;
 
 type Mode = 'restore' | 'garble';
 
 const TAB_TRIGGER_CLASS =
 	'rounded-lg px-2 sm:px-6 text-xs sm:text-sm font-medium transition-all data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md';
+
+/**
+ * 件数の文（summary）が同じまま、結果の内容（signature）だけが変わったときに出す、読み上げ専用の短い知らせを返す。
+ * 件数の文は aria-live で読み上げられるが、件数が同じだと文が変わらず、結果が変わったことが音声で伝わらないため。
+ * 知らせは、入力が止まってから出し、しばらくすると消す。2つのタブで使う。
+ */
+function useUpdateNotice(
+	signature: string,
+	summary: string,
+	message: string,
+): string {
+	const [notice, setNotice] = useState('');
+	const announced = useRef({ signature, summary });
+	useEffect(() => {
+		const previous = announced.current;
+		if (previous.signature === signature) return;
+		announced.current = { signature, summary };
+		// 続けて同じ知らせを出すときも読み上げられるように、いったん空にする。
+		setNotice('');
+		// 件数の文が変わったときは、そちらが読み上げられるので、重ねて知らせない。
+		if (previous.summary !== summary) return;
+		const timer = window.setTimeout(() => {
+			setNotice(message);
+		}, UPDATE_NOTICE_DELAY_MS);
+		return () => window.clearTimeout(timer);
+	}, [signature, summary, message]);
+	useEffect(() => {
+		if (notice === '') return;
+		const timer = window.setTimeout(() => {
+			setNotice('');
+		}, UPDATE_NOTICE_CLEAR_MS);
+		return () => window.clearTimeout(timer);
+	}, [notice]);
+	return notice;
+}
 
 /**
  * 文字化け変換（元に戻す・作る）。入力したテキストは保存も送信もしない（設定の保存対象もない）。
@@ -121,6 +159,29 @@ export default function Mojibake() {
 				? `復元の候補が${candidates.length}件見つかりました。日本語として自然な順に並べています。`
 				: '復元の候補は見つかりませんでした。';
 	}
+	// 画面に出す文（読み上げの対象）。入力がないときは案内を出す。長すぎるときは、エラーの文が出るので空にする。
+	const restoreStatus =
+		summary ||
+		(tooLong ? '' : 'テキストを貼り付けると、ここに候補が表示されます。');
+	// 候補の内容（種類・本文・欠けの数）と、下に出す理由。上の文が同じまま、これだけが変わったときは、
+	// 読み上げ専用の短い知らせを出す。
+	const restoreSignature = useMemo(
+		() =>
+			JSON.stringify([
+				result.candidates.map(({ id, text, lostCount }) => [
+					id,
+					text,
+					lostCount,
+				]),
+				result.reasons,
+			]),
+		[result],
+	);
+	const restoreUpdateNotice = useUpdateNotice(
+		restoreSignature,
+		restoreStatus,
+		RESTORE_UPDATE_NOTICE,
+	);
 
 	const garbleInputId = `${id}-garble-input`;
 	const garbleHelpId = `${id}-garble-help`;
@@ -128,7 +189,8 @@ export default function Mojibake() {
 	const garbleTooLong = garbled.reason === 'too-long';
 	let garbleSummary = '文章を入力すると、ここに文字化けした表示が出ます。';
 	if (garbled.results.length > 0) {
-		garbleSummary = `${garbled.results.length}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。`;
+		// 一部の組み合わせしか作れなかったときは、残りが作れない理由を続ける（すべて作れたときは何も足さない）。
+		garbleSummary = `${garbled.results.length}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。${garbleSkippedNote(garbled)}`;
 	} else if (garbleTooLong) {
 		garbleSummary = '';
 	} else if (garbled.reason === 'ascii-only') {
@@ -138,34 +200,11 @@ export default function Mojibake() {
 	// 作った結果の内容。件数の文（上の garbleSummary）は aria-live で読み上げられるが、件数が同じだと文が変わらない。
 	// 文が同じまま内容だけが変わったときは、読み上げ専用の短い知らせを出す。
 	const garbleSignature = useMemo(() => JSON.stringify(garbled), [garbled]);
-	const [garbleUpdateNotice, setGarbleUpdateNotice] = useState('');
-	const announcedGarble = useRef({
-		signature: garbleSignature,
-		summary: garbleSummary,
-	});
-	useEffect(() => {
-		const previous = announcedGarble.current;
-		if (previous.signature === garbleSignature) return;
-		announcedGarble.current = {
-			signature: garbleSignature,
-			summary: garbleSummary,
-		};
-		// 続けて同じ知らせを出すときも読み上げられるように、いったん空にする。
-		setGarbleUpdateNotice('');
-		// 件数の文が変わったときは、そちらが読み上げられるので、重ねて知らせない。
-		if (previous.summary !== garbleSummary) return;
-		const timer = window.setTimeout(() => {
-			setGarbleUpdateNotice(GARBLE_UPDATE_NOTICE);
-		}, GARBLE_UPDATE_NOTICE_DELAY_MS);
-		return () => window.clearTimeout(timer);
-	}, [garbleSignature, garbleSummary]);
-	useEffect(() => {
-		if (garbleUpdateNotice === '') return;
-		const timer = window.setTimeout(() => {
-			setGarbleUpdateNotice('');
-		}, GARBLE_UPDATE_NOTICE_CLEAR_MS);
-		return () => window.clearTimeout(timer);
-	}, [garbleUpdateNotice]);
+	const garbleUpdateNotice = useUpdateNotice(
+		garbleSignature,
+		garbleSummary,
+		GARBLE_UPDATE_NOTICE,
+	);
 
 	return (
 		<div className="space-y-6">
@@ -254,12 +293,13 @@ export default function Mojibake() {
 					<h2 id={`${id}-result`} className="text-base font-semibold">
 						復元の候補
 					</h2>
-					<p aria-live="polite" className="text-sm text-muted-foreground">
-						{summary ||
-							(tooLong
-								? ''
-								: 'テキストを貼り付けると、ここに候補が表示されます。')}
-					</p>
+					<div>
+						<p aria-live="polite" className="text-sm text-muted-foreground">
+							{restoreStatus}
+						</p>
+						{/* 件数の文が同じまま候補や理由が変わったときの知らせ。画面には表示しない。 */}
+						<output className="sr-only">{restoreUpdateNotice}</output>
+					</div>
 
 					{candidates.length > 0 && (
 						<ol className="space-y-4">

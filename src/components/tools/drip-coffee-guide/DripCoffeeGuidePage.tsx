@@ -400,7 +400,7 @@ export function DripCoffeeGuidePage() {
 					<DialogContent>
 						<DialogHeader>
 							<DialogTitle>前回中断した抽出があります</DialogTitle>
-							<DialogDescription>
+							<DialogDescription className="wrap-anywhere">
 								「{resumeCandidate.recipe.name}
 								」の抽出ガイドが途中で終了しています。再開しますか？
 							</DialogDescription>

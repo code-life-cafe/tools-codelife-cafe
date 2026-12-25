@@ -202,7 +202,7 @@ export default function ImageTextPage() {
 					<p className="text-xs text-muted-foreground">
 						「テキストを追加」でテキストを配置し、キャンバス上のドラッグで位置を調整できます。
 					</p>
-					<div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+					<div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
 						<div className="min-w-0">
 							<TextCanvas
 								source={phase.source}
