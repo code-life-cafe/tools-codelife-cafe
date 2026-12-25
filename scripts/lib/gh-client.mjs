@@ -63,15 +63,27 @@ export function toReviewThreads(threads, comments) {
 	};
 }
 
-/** @param {{ run?: (path: string, opts: { timeoutMs: number }) => Promise<string>, timeoutMs?: number }} [opts] */
-export function createGhClient({ run = runGh, timeoutMs = 30_000 } = {}) {
+/** @param {{ run?: (path: string, opts: { timeoutMs: number }) => Promise<string>, timeoutMs?: number, totalMs?: number, now?: () => number }} [opts] */
+export function createGhClient({
+	run = runGh,
+	timeoutMs = 30_000,
+	totalMs = 180_000,
+	now = Date.now,
+} = {}) {
+	// 1回ごとの上限に加えて全体にも上限を設け、応答が遅いときに長引かせない。
+	const startedAt = now();
+	const call = async (path, ms) => {
+		const left = totalMs - (now() - startedAt);
+		if (left <= 0) throw new Error(`GET ${path}: 全体期限(${totalMs}ms)超過`);
+		return run(path, { timeoutMs: Math.min(ms, left) });
+	};
 	const client = {
 		async get(path) {
-			return JSON.parse(await run(path, { timeoutMs }));
+			return JSON.parse(await call(path, timeoutMs));
 		},
 		/** JSONでない応答（ジョブのログなど）を文字列のまま返す */
 		text(path) {
-			return run(path, { timeoutMs: 120_000 });
+			return call(path, 120_000);
 		},
 		// collect が送るのは未解決threadのqueryだけ。RESTで読める同じ情報に置き換え、ほかは拒否する。
 		async graphql(query, { o, r, n }) {
