@@ -277,6 +277,27 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(svg).not.toContainText('東京-->大阪');
 	});
 
+	test('図の設定の色が不正になっても、直せばそのまま描ける（#989）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const code = (color: string) => `---
+config:
+  theme: base
+  themeVariables:
+    primaryColor: "${color}"
+---
+flowchart TD
+  A[開始] --> B[終了]`;
+		const frame = previewFrame(page);
+		await enterCode(page, code('#ff'));
+		await expect(frame.getByText('Mermaid構文エラー')).toBeVisible();
+		await enterCode(page, code('#ffcc00'));
+		await expect(frame.getByText('終了')).toBeVisible();
+		await expect(frame.getByText('Mermaid構文エラー')).toBeHidden();
+	});
+
 	test('SVG保存・PNG保存ボタンが有効であること', async ({
 		page,
 		createToolPage,
@@ -444,6 +465,61 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 			.first();
 		await expect(svg).toBeVisible({ timeout: 10000 });
 		await expect(svg).toContainText('コメント付きタイトル');
+	});
+
+	test('描く途中で失敗しても、Mermaidのエラー図や作業用の要素がページに残らず、直せばそのまま描ける（#997）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const gantt = (start: string) =>
+			`gantt\n dateFormat YYYY-MM-DD\n section 工程\n 設計 :a, ${start}, 5d`;
+		await drawDiagram(page, gantt('2026-01-05'), '設計');
+		const pageParts = page.locator('body > *');
+		const count = await pageParts.count();
+		for (const [code, message] of [
+			[gantt('2026-99-99'), '2026-99-99'],
+			// CSSに使えないクラス名（数字で始まる）は、図を描き始める前に失敗する
+			['flowchart TD\n A --> B\n classDef 1st fill:#f00', '1st'],
+		]) {
+			await enterCode(page, code);
+			await expect(previewFrame(page)).toContainText(message);
+			await expect(pageParts).toHaveCount(count);
+		}
+		await drawDiagram(page, gantt('2026-01-06'), '設計');
+	});
+
+	test('スマホ幅で自動修復の知らせが出ても、画面が横にはみ出さない（#991）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		await textarea.fill('flowchart TD\n  A[開始] → B[終了]');
+		const apply = page.getByRole('button', {
+			name: '修復コードをエディタに反映',
+		});
+		await expect(apply).toBeVisible();
+		for (const width of [390, 360, 320]) {
+			await page.setViewportSize({ width, height: 800 });
+			const overflow = await page.evaluate(
+				() =>
+					document.documentElement.scrollWidth -
+					document.documentElement.clientWidth,
+			);
+			expect(overflow, `幅${width}px`).toBeLessThanOrEqual(0);
+		}
+		// 640px以上では、ボタンは文の横に並んだまま（折り返すと、内訳を開いたときにボタンが別の行へ動く）
+		await page.setViewportSize({ width: 768, height: 800 });
+		const messageBottom = await page
+			.getByText(/自動修復しました/)
+			.evaluate((el) => el.getBoundingClientRect().bottom);
+		const buttonTop = await apply.evaluate(
+			(el) => el.getBoundingClientRect().top,
+		);
+		expect(buttonTop).toBeLessThan(messageBottom);
+		await apply.click();
+		await expect(textarea).toHaveValue('flowchart TD\n  A[開始] --> B[終了]');
 	});
 
 	test('横に長い図は枠の幅いっぱい、枠に収まる図は等倍で表示される（#976）', async ({

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
 	assertMermaidDiagramNoExternalImages,
 	assertMermaidNoExternalImages,
+	removeExternalCssUrls,
 	renderMermaidSvg,
 	SAMPLE_MERMAID_CODES,
 } from '../../src/lib/tools/mermaid.ts';
@@ -396,5 +397,63 @@ test('コメントのない大量の空行も線形走査で処理する', async
 		const elapsed = performance.now() - start;
 		t.diagnostic(`100000文字の空行: ${elapsed.toFixed(2)}ms`);
 		assert.ok(elapsed < 1000, `検査に${elapsed.toFixed(2)}msかかった`);
+	}
+});
+
+test('CSSの外部のファイルへの参照だけを取り除く（#979）', () => {
+	for (const [css, expected] of [
+		['fill:url(https://example.com/a.svg#p) red', 'fill:none red'],
+		['background:URL( "//example.com/a.png" ) red', 'background:none red'],
+		["background:url('a.png'),url(#g)", 'background:none,url(#g)'],
+		['background:url(a.png),url(b.png)', 'background:none,none'],
+		// エスケープで書いた url(。エスケープした引用符は、文字列の始まりにならない
+		['background:\\75 rl(https://example.com/a.png)', 'background:none'],
+		['background:u\\72l(\\22 #a) red', 'background:none red'],
+		// 閉じないまま終わっても、ブラウザは読み込む
+		['background:url(https://example.com/a.png', 'background:none'],
+		['background:url("https://example.com/a.png', 'background:none'],
+		['background:\\75\r\nrl( https://example.com/a.png )', 'background:none'],
+		// 文字列だけで参照できる書き方
+		['background:image-set("a.png" 1x) red', 'background:none red'],
+		['background:-webkit-image-set(url(a.png) 1x)', 'background:none'],
+		// 参照のほかは、エスケープも元のまま残す
+		[
+			'content:"\\"注\\"\\A 上";background:url(a.png)',
+			'content:"\\"注\\"\\A 上";background:none',
+		],
+		// 保存するときに消える制御文字が途中にあっても、消えた後の形で探す
+		['background:u\u0001rl(https://example.com/a.png)', 'background:none'],
+		['background:\\7\uffff5rl(https://example.com/a.png)', 'background:none'],
+		// U+10023 と U+FFFFFF（範囲外）を、# と読み違えない
+		['background:url(\\10023 a.png)', 'background:none'],
+		['background:url(\\ffffff a.png)', 'background:none'],
+		// 途中に空白やかっこがある url( は、そのままならブラウザも読まない。
+		// 中の image-set( だけを外すと読める形に戻るので、まるごと外す
+		['background:url(a.pngimage-set(x', 'background:none'],
+		['fill:url(https !important;stroke:red', 'fill:none'],
+		// 埋め込んだSVGの一部分（#…）。Firefox は、その中に書かれた外部のファイルも読み込む
+		[
+			'filter:url("data:image/svg+xml,%3Csvg xmlns=\'x\'/%3E#f") red',
+			'filter:none red',
+		],
+		[`mask:url( 'data:image/svg+xml,(")\\23 m' )`, 'mask:none'],
+		['fill:url(data:image/svg+xml;base64,AAAA#p', 'fill:none'],
+		// 参照の中に別の参照がある書き方。中だけを外すと、残りがつながって別の参照になる
+		['filter:url("data:,url(x" ) #f")', 'filter:none #f")'],
+		[`/*url("data:*/fill:url('a.svg')/*")*/`, '/*none*/'],
+	]) {
+		assert.equal(removeExternalCssUrls(css), expected);
+	}
+	for (const css of [
+		'fill:url(#grad)',
+		"marker-end:url( '#arrow' )",
+		'background:url("data:image/png;base64,AAAA")',
+		'background:url("data:image/png;base64,AA\\\nAA")',
+		// 埋め込んだSVG画像の中の参照
+		'background:url("data:image/svg+xml,%3Csvg%3E%3Crect fill=%22url(%23g)%22/%3E%3C/svg%3E")',
+		"content:'\\201C url'",
+		'',
+	]) {
+		assert.equal(removeExternalCssUrls(css), css);
 	}
 });

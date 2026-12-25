@@ -7,7 +7,7 @@ export const PNG_EXPORT_ERROR_MESSAGE =
 	'PNG画像の書き出しに失敗しました。SVG形式での保存をお試しください。';
 
 // XML 1.0 で使えない文字。入力データから1文字でも混じると、SVG 全体が開けなくなる
-const INVALID_XML_CHARS =
+export const INVALID_XML_CHARS =
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: 制御文字そのものを取り除く
 	/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 

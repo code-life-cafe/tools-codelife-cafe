@@ -1,5 +1,5 @@
 import { exceedsMaxCharacters } from '../string-length.ts';
-import { svgToPngBlob } from '../svg-export.ts';
+import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
 /**
  * Mermaidレンダリング・エクスポート共通ロジック
  * 完全クライアントサイド・securityLevel: 'strict' で動作
@@ -351,6 +351,9 @@ export async function renderMermaidSvg(
 	const mermaid = mermaidModule.default;
 
 	const rendering = mermaidRenderQueue.then(async () => {
+		// 図の設定（テーマの色など）が不正で描画に失敗すると、その設定が Mermaid に残り、
+		// 次の initialize も同じ理由で失敗する。前の図の設定を捨ててから始める。
+		mermaid.mermaidAPI.reset();
 		mermaid.initialize({
 			startOnLoad: false,
 			securityLevel: 'strict',
@@ -379,20 +382,121 @@ export async function renderMermaidSvg(
 		await assertMermaidDiagramNoExternalImages(code, diagram);
 
 		const renderId = `mermaid-render-${containerId}-${Date.now()}`;
-		const { svg } = await mermaid.render(renderId, code);
-		return { svg };
+		try {
+			const { svg } = await mermaid.render(renderId, code);
+			return { svg };
+		} catch (error) {
+			// 失敗すると、Mermaid は作業用の要素とエラー図を、ページの下に残す。エラーの文は枠に出すので取り除く
+			document.getElementById(`d${renderId}`)?.remove();
+			throw error;
+		}
 	});
 	// 拒否された図が後続の正常な描画を止めないよう、待機列だけを回復する。
 	mermaidRenderQueue = rendering.catch(() => undefined);
 	return rendering;
 }
 
+// ファイルを読み込む属性と、フォームの送信先
+const RESOURCE_ATTRIBUTES = new Set([
+	'action',
+	'background',
+	'href',
+	'poster',
+	'src',
+	'srcset',
+]);
+// CSS の参照。正しく閉じた url(…) は、中身（1〜3番目）を見て決める。閉じ方がおかしい url(…) と、
+// 文字列だけでも画像を読み込む image-set(…) は、使う図がまずないので、中を見ずに外す
+const CSS_REFERENCE =
+	/url\([ \t\r\n]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^ \t\r\n"'()]+))[ \t\r\n]*(?:\)|$)|url\(\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+// 開いても通信しない参照。同じファイルの中（#…）、埋め込んだSVG画像の中（%23…）、埋め込みの画像（data:…）。
+// % で始まる参照は、外部のサーバーを指せない。data: に #… が付くと、Firefox は画像ではなく文書として開き、
+// その中に書かれた外部のファイルも読み込むので、残さない
+const LOCAL_CSS_REFERENCE = /^\s*(?:[#%]|data:[^#]*$)/i;
+// 参照の中の、別の参照。前後のコメントや引用符しだいで、ブラウザが中の参照のほうを読む
+const NESTED_CSS_REFERENCE = /url\((?!\s*["']?%)|image-set\(/i;
+// エスケープ1つ（文字列の途中の改行を消す「\」も）、またはふつうの1文字
+const CSS_CHARACTER =
+	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\s\S]))|[\s\S]/gi;
+
+/** CSS の中の、外部のファイルへの参照を none に替える。ほかの部分は変えない */
+export function removeExternalCssUrls(source: string): string {
+	// 保存するときに消える文字（toSvgBlob）が url( の途中にあると、消えた後で参照に戻る。先に消してから探す
+	const css = source.replace(INVALID_XML_CHARS, '');
+	if (!css.includes('(')) return css;
+	// \75rl(…) のようなエスケープも、ブラウザは url(…) と読む。
+	// エスケープを1文字に直した写しで参照を探し、元の文字列の同じ場所だけを替える
+	const parts: string[] = [];
+	let plain = '';
+	for (const [part, hex, char] of css.matchAll(CSS_CHARACTER)) {
+		parts.push(part);
+		const escaped = hex
+			? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff))
+			: char;
+		// エスケープで書いた引用符やかっこは区切りにならないので、_ に替えておく
+		plain += escaped ? (/[\w#:/.-]/.test(escaped) ? escaped : '_') : part;
+	}
+	for (const match of plain.matchAll(CSS_REFERENCE)) {
+		const target = match[1] ?? match[2] ?? match[3] ?? '';
+		if (
+			LOCAL_CSS_REFERENCE.test(target) &&
+			!NESTED_CSS_REFERENCE.test(target)
+		) {
+			continue;
+		}
+		parts.fill('', match.index, match.index + match[0].length);
+		parts[match.index] = 'none';
+	}
+	return parts.join('');
+}
+
+/** ファイルを開いても通信せず、保存しても指す先が変わらない参照か */
+function isKeptReference(tag: string, name: string, value: string): boolean {
+	// リンクは、押すまで通信しない。ただし、保存のときに消える文字が「:」より前にあると、
+	// 画面では無効なリンクが、消えた後で javascript: などのリンクに変わる
+	if (tag === 'a' && name === 'href') {
+		return value.split(':')[0].search(INVALID_XML_CHARS) === -1;
+	}
+	// srcset は、複数の参照を並べて書ける
+	if (name === 'srcset') return false;
+	// 動画と音声は、埋め込み（data:）でも、中身が再生リストだと、外部のファイルを読み込むブラウザがありうる。
+	// 画面ではCSPが止めていて再生できないので、外しても見え方は変わらない
+	if (name === 'src' && ['audio', 'source', 'video'].includes(tag)) {
+		return false;
+	}
+	// 同じファイルの中の参照（#…）と、埋め込みの画像
+	return /^\s*(?:#|data:)/i.test(value);
+}
+
+function removeExternalReferences(element: Element): void {
+	if (element.localName === 'style') {
+		element.textContent = removeExternalCssUrls(element.textContent ?? '');
+	}
+	for (const attribute of [...element.attributes]) {
+		const { value } = attribute;
+		// xlink:href も href として扱う
+		const name = attribute.name.replace(/^.*:/, '');
+		if (!RESOURCE_ATTRIBUTES.has(name)) {
+			attribute.value = removeExternalCssUrls(value);
+		} else if (!isKeptReference(element.localName, name, value)) {
+			element.removeAttributeNode(attribute);
+		}
+	}
+}
+
 /**
  * プレビュー中の図を、ファイルとして開けるSVG文字列にする。
  * renderMermaidSvg の戻り値はHTMLの表記（<br> など）を含み、そのまま保存するとXMLとして壊れる。
+ * 画面ではCSPが外部の画像などを止めるが、保存したファイルにはCSPが付かないので、参照を取り除く。
  */
 export function serializeMermaidSvg(svgElement: SVGSVGElement): string {
-	return new XMLSerializer().serializeToString(svgElement);
+	const saved = svgElement.cloneNode(true) as SVGSVGElement;
+	// template の中身は、画面に出ず querySelectorAll でも見つからないのに、ファイルには書き出される
+	for (const template of saved.querySelectorAll('template')) template.remove();
+	for (const element of [saved, ...saved.querySelectorAll('*')]) {
+		removeExternalReferences(element);
+	}
+	return new XMLSerializer().serializeToString(saved);
 }
 
 /**
@@ -403,7 +507,7 @@ export function mermaidSvgToPng(
 	svgElement: SVGSVGElement,
 	background: string,
 ): Promise<Blob> {
-	// viewBox を持たない図（info）は、SVGの既定の大きさ 300×150 で表示される
+	// viewBox を持たない図（info）は、SVGの既定の大きさ 300×150 で保存する
 	const viewBox = svgElement.viewBox.baseVal;
 	const width = viewBox?.width || 300;
 	const height = viewBox?.height || 150;
