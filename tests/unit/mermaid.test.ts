@@ -431,6 +431,13 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 		// 中の image-set( だけを外すと読める形に戻るので、まるごと外す
 		['background:url(a.pngimage-set(x', 'background:none'],
 		['fill:url(https !important;stroke:red', 'fill:none'],
+		// 埋め込んだSVGの一部分（#…）。Firefox は、その中に書かれた外部のファイルも読み込む
+		[
+			'filter:url("data:image/svg+xml,%3Csvg xmlns=\'x\'/%3E#f") red',
+			'filter:none red',
+		],
+		[`mask:url( 'data:image/svg+xml,(")\\23 m' )`, 'mask:none'],
+		['fill:url(data:image/svg+xml;base64,AAAA#p', 'fill:none'],
 	]) {
 		assert.equal(removeExternalCssUrls(css), expected);
 	}

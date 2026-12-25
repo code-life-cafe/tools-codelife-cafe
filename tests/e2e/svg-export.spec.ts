@@ -289,6 +289,9 @@ test('Mermaid: 保存したSVGを開いても、外部のファイルを読み�
 		`<span style='background:u\u0001rl(${url('style-control')})'>装飾</span>`,
 		// 中身が画面には出ず、ファイルにだけ書き出される書き方
 		`表示<template xmlns='http://www.w3.org/2000/svg'><svg><image href='${url('template')}' width='9' height='9'/></svg></template>`,
+		// 埋め込みでも、中に書かれた外部のファイルをブラウザによって読み込む書き方（SVGの一部分と、動画の再生リスト）
+		`<span style='filter:url(#quot;${embedded}#embedded-part#quot;)'>装飾</span>`,
+		`<video src='data:video/mp4;base64,AAAA'></video>`,
 	];
 	await drawMermaid(
 		page,
@@ -302,6 +305,7 @@ ${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\
 		'完了',
 	);
 	const svg = await save(page, 'SVG保存');
+	expect(svg.toString()).not.toMatch(/embedded-part|data:video/);
 
 	const viewer = await context.newPage();
 	const requests: string[] = [];
@@ -326,6 +330,28 @@ ${labels.map((label, i) => ` N${i}["${label}"] -->|次へ| END[完了]`).join('\
 		.getAttribute('marker-end');
 	const markerId = arrow?.match(/^url\(#(.+)\)$/)?.[1];
 	await expect(viewer.locator(`marker[id="${markerId}"]`)).toHaveCount(1);
+});
+
+test('Mermaid: 画面では無効なリンクが、保存したSVGで javascript: のリンクに変わらない（#979）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	await page.getByRole('switch', { name: '日本語・AI修復' }).uncheck();
+	// U+FFFE は、保存するときに消える
+	const hidden = 'java\uFFFEscript:void(0)';
+	await drawMermaid(
+		page,
+		`flowchart TD
+ A["<a href='${hidden}'>文字のリンク</a>"] --> B[箱のリンク]
+ C["<form action='${hidden}'><button>送る</button></form>"]
+ D["<a href='https://link.example.invalid/\u0001'>ふつうのリンク</a>"]
+ click B href "${hidden}"`,
+		'箱のリンク',
+	);
+	const svg = (await save(page, 'SVG保存')).toString();
+	expect(svg).not.toContain('javascript:');
+	expect(svg).toContain('href="https://link.example.invalid/"');
 });
 
 test('Mermaid: 改行入りのラベルでも、保存したSVGをファイルとして開ける', async ({
