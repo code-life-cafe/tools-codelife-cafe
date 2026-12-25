@@ -222,6 +222,26 @@ test.describe('サイト内検索の細かな動き（#1017）', () => {
 		}
 	});
 
+	test('ホイールで動かすと、マウスの下に来た候補が選ばれる', async ({
+		page,
+		isMobile,
+	}) => {
+		test.skip(isMobile, 'マウスの操作はPCだけ');
+		await page.goto('/hash/');
+		const dialog = await openSearch(page, isMobile);
+		const options = dialog.getByTestId('search-result');
+		await options.nth(2).hover();
+		// 矢印で動かした後でも、ホイールを使えばマウスの下が優先になる
+		await page.keyboard.press('ArrowDown');
+		await expect(options.nth(3)).toHaveAttribute('aria-selected', 'true');
+		await page.mouse.wheel(0, 900);
+		await expect(options.nth(3)).toHaveAttribute('aria-selected', 'false');
+		await expect.poll(() => activeIsVisible(dialog)).toBe(true);
+		await expect(
+			dialog.locator('[role="option"][aria-selected="true"]:hover'),
+		).toHaveCount(1);
+	});
+
 	test('Mermaidの全画面で検索を開き、Esc 1回では検索だけが閉じる', async ({
 		page,
 		isMobile,
