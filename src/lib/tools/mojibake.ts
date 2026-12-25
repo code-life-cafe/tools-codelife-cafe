@@ -499,15 +499,12 @@ type RereadStep = {
 };
 
 /**
- * 隠れた ASCII（表示の1文字の2バイト目を ASCII として読んだ箇所）の数を、いくつまで区別して数えるか。
- * これ以上は、同じ数として扱う。
+ * 隠れた ASCII（表示の1文字の2バイト目を ASCII として読んだ箇所）の数ごとのかなの数（読み方がなければ -1）から、
+ * 読み方のある、いちばん少ない数を返す。
  */
-const MAX_HIDDEN_ASCII = 2;
-
-/** 隠れた ASCII の数ごとのかなの数（読み方がなければ -1）から、読み方のある、いちばん少ない数を返す。 */
 function fewestHidden(kana: readonly number[]): number {
 	const index = kana.findIndex((count) => count >= 0);
-	return index === -1 ? MAX_HIDDEN_ASCII : index;
+	return index === -1 ? kana.length : index;
 }
 
 /** 文字の区切りにいる。 */
@@ -747,6 +744,38 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 	}
 	if (!ambiguous) return null;
 
+	// ASCII の文字のところでは、どの読み方でも文字の区切りがそろう。ASCII で区切られた範囲ごとに、別々に読む
+	// （ある範囲で決められないことが、ほかの範囲の読み方に響かないようにする）。
+	let out = '';
+	let start = 0;
+	for (let i = 0; i <= cells.length; i++) {
+		const cell = cells[i];
+		if (cell !== undefined && cell.kind !== 'ascii') continue;
+		if (i > start) {
+			const part = rereadRange(cells.slice(start, i));
+			if (part === null) return null;
+			out += part;
+		}
+		if (cell !== undefined) out += cell.text;
+		start = i + 1;
+	}
+	return out;
+}
+
+/** rereadShiftJisAsEucJp の、ASCII で区切られた1つの範囲（ASCII の単位を含まない）を読む。 */
+function rereadRange(cells: readonly RereadCell[]): string | null {
+	// 隠れた ASCII の数は、多くても、ASCII のバイトを含む読み方を持つ単位の数まで。
+	let hiddenLimit = 0;
+	for (const cell of cells) {
+		if (
+			cell.kind === 'bytes' &&
+			cell.options.some((option) => option.some((byte) => byte < 0x80))
+		) {
+			hiddenLimit++;
+		}
+	}
+	const noReading = (): number[] => new Array(hiddenLimit + 1).fill(-1);
+
 	// 前から: それぞれの単位の前でありうる状態と、そこからの読み方。
 	const stepsAt: RereadStep[][] = [];
 	let states: number[] = [AT_BOUNDARY];
@@ -769,7 +798,9 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 	// 後ろから: それぞれの状態から最後まで読み切れるか。読み切れるなら、そこから先の読み方のかなの数の最大を、
 	// 隠れた ASCII（表示の1文字の2バイト目を ASCII として読んだ箇所）の数ごとに持つ。読み方がなければ -1。
 	const restAt: Map<number, number[]>[] = new Array(cells.length + 1);
-	restAt[cells.length] = new Map([[AT_BOUNDARY, [0, -1, -1]]]);
+	const atEnd = noReading();
+	atEnd[0] = 0;
+	restAt[cells.length] = new Map([[AT_BOUNDARY, atEnd]]);
 	for (let i = cells.length - 1; i >= 0; i--) {
 		const cell = cells[i];
 		if (cell.kind === 'bytes' && cell.options.length > 1) {
@@ -798,12 +829,12 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 			if (after === undefined) continue;
 			let kana = rest.get(step.from);
 			if (kana === undefined) {
-				kana = [-1, -1, -1];
+				kana = noReading();
 				rest.set(step.from, kana);
 			}
-			for (let hidden = 0; hidden <= MAX_HIDDEN_ASCII; hidden++) {
+			for (let hidden = 0; hidden + step.hidden <= hiddenLimit; hidden++) {
 				if (after[hidden] < 0) continue;
-				const total = Math.min(hidden + step.hidden, MAX_HIDDEN_ASCII);
+				const total = hidden + step.hidden;
 				kana[total] = Math.max(kana[total], step.kana + after[hidden]);
 			}
 		}
