@@ -6,10 +6,7 @@ import {
 
 /** 図に出ている文字。空白は比べない */
 function readDrawnText(svg: string): string {
-	return svg.replace(
-		/<style[\s\S]*?<\/style>|<[^>]*>|&nbsp;|[ \t\r\n\u00a0]/g,
-		'',
-	);
+	return svg.replace(/<style[\s\S]*?<\/style>|<[^>]*>|&nbsp;|\s/g, '');
 }
 
 /** 全角と半角・矢印・引用符の、書き方の違いをなくす */
@@ -23,6 +20,7 @@ function unifySymbols(text: string): string {
 			.replace(/-/g, '')
 			.replace(/[“”]/g, '"')
 			.replace(/[‘’]/g, "'")
+			.replace(/\s/g, '')
 	);
 }
 
@@ -39,6 +37,9 @@ function isOnlySymbolStyleChanged(before: string, after: string): boolean {
 	const [x, y] = a === b ? [before, after].map(readPicture) : [a, b];
 	return unifySymbols(x) === unifySymbols(y);
 }
+
+/** 直すと半角になる記号。図に文字として出ていれば、線や箱になりそこねたものかもしれない */
+const FULL_WIDTH_SYMBOL = /[→＞（［｛]|ー(?:&gt;|>)/;
 
 export interface RepairedDrawing<T> {
 	repair: MermaidRepairResult;
@@ -82,17 +83,29 @@ export async function drawWithRepair<T extends { svg: string }>(
 			? previous
 			: attempt(repair);
 	};
+	/** 直すと、文字の中の記号のほかも変わるときだけ、直したほうを選ぶ */
+	const choose = (before: RepairedDrawing<T>, after: RepairedDrawing<T>) =>
+		before.drawing &&
+		after.drawing &&
+		!isOnlySymbolStyleChanged(before.drawing.svg, after.drawing.svg)
+			? after
+			: before;
 
 	const asIs = await attempt(repairMermaidCode(input, 'extract'));
-	if (asIs.drawing) {
-		// 全角の矢印は、線にならずに文字として描かれることがある。
-		// 直すと、文字の中の記号のほかも変わるときは、直したほうを使う
-		const symbols = await widen(asIs, 'symbols');
-		return !symbols.drawing ||
-			isOnlySymbolStyleChanged(asIs.drawing.svg, symbols.drawing.svg)
-			? asIs
-			: symbols;
+	if (!asIs.drawing) {
+		const closed = await widen(asIs, 'blocks');
+		return closed.drawing ? closed : widen(closed, 'all');
 	}
-	const closed = await widen(asIs, 'blocks');
-	return closed.drawing ? closed : widen(closed, 'all');
+	// そのまま描けても、全角の空白の字下げは枝のつながり方を変え、
+	// 全角の矢印は、線にならずに文字として描かれることがある
+	const indented = await widen(asIs, 'indent');
+	let symbols = await widen(indented, 'symbols');
+	if (
+		!symbols.drawing &&
+		FULL_WIDTH_SYMBOL.test(readDrawnText(asIs.drawing.svg))
+	) {
+		// 矢印の先の文字だった所が箱に戻ると、ラベルに引用符が要ることがある
+		symbols = await widen(symbols, 'all');
+	}
+	return choose(choose(asIs, indented), symbols);
 }

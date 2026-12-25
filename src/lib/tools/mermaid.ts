@@ -418,6 +418,8 @@ export async function renderMermaidSvg(
 			// 図ごとの frontmatter / init で layout・look を指定した場合はそちらが優先される。
 			layout: 'dagre',
 			look: 'classic',
+			// 角の丸い箱などの輪郭は、乱数で描かれる。同じ図はいつも同じ絵にして、自動修復の前後を比べられるようにする
+			handDrawnSeed: 1,
 			...themeConfig(theme, themeVariables),
 			...renderLimits,
 			fontFamily:
