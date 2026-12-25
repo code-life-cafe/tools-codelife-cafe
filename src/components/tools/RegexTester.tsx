@@ -2,6 +2,7 @@ import { MoveDiagonal2, Trash2, XCircle } from 'lucide-react';
 import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import ShareSettingsButton from '@/components/common/ShareSettingsButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import {
 	Accordion,
 	AccordionContent,
@@ -197,6 +198,7 @@ export default function RegexTester() {
 			onKeyDownCapture={markRunInteraction}
 			onInputCapture={markRunInteraction}
 		>
+			<TypingErrorStatus message={result.error} resetKey={result} />
 			{/* Pattern Input Area */}
 			<div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
 				<div className="lg:col-span-3 space-y-4">

@@ -10,6 +10,7 @@ import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import CodeBlock from '@/components/common/CodeBlock';
 import CopyButton from '@/components/common/CopyButton';
 import ShareSettingsButton from '@/components/common/ShareSettingsButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -169,11 +170,19 @@ export default function JsonFormatter() {
 
 	return (
 		<div className="space-y-6">
+			<TypingErrorStatus
+				message={
+					error && currentErrorLine
+						? `${error} （${currentErrorLine}行目付近）`
+						: error
+				}
+				resetKey={input}
+			/>
 			{/* Error Banner */}
 			{error && (
 				<div className="flex items-start gap-2 rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive">
 					<AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-					<p>
+					<p id="json-error">
 						{error}{' '}
 						{currentErrorLine && (
 							<span className="font-bold">（{currentErrorLine}行目付近）</span>
@@ -273,6 +282,8 @@ export default function JsonFormatter() {
 						value={input}
 						onChange={(e) => handleInputChange(e.target.value)}
 						onScroll={handleInputScroll}
+						aria-invalid={error ? true : undefined}
+						aria-describedby={error ? 'json-error' : undefined}
 						placeholder={'例: {"name":"太郎","age":30,"city":"東京"}'}
 						resize="none"
 						className="h-full min-h-0 flex-1 overflow-auto bg-transparent text-foreground font-mono-tool text-sm leading-5 p-3 border-none ring-0 shadow-none focus-visible:ring-0 rounded-none whitespace-pre"

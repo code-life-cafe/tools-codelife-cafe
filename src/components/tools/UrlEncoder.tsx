@@ -1,6 +1,7 @@
 import { ArrowLeftRight, ArrowUpDown, Trash2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -65,6 +66,7 @@ export default function UrlEncoder() {
 
 	return (
 		<div className="space-y-6">
+			<TypingErrorStatus message={textResult.error} resetKey={textResult} />
 			{/* Mode Selection */}
 			<div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
 				<Tabs
