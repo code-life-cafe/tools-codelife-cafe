@@ -740,6 +740,51 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect(notice).toHaveText('');
 	});
 
+	test('知らせは、結果が変わった直後には出さず、ちょうど1秒たってから出す（#1006）', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		// 時計を止めて、進めた分だけで待ち時間を確かめる。
+		await pauseClock(page);
+		const cards = page.locator('li[data-pattern]');
+		const status = garbleStatus(page);
+		const notice = garbleUpdateNotice(page);
+		const latin = garbleCard(page, 'utf-8@windows-1252').getByRole('textbox');
+		const summary =
+			'7通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。';
+		const UPDATED = '文字化けした文章を更新しました。';
+		await input.fill('こんにちは、世界');
+		await expect(cards).toHaveCount(7);
+		await expect(status).toHaveText(summary);
+
+		// 件数は同じ7通りのまま、内容が変わる。直後と 0.999秒では空で、1秒ちょうどで出る。
+		const history = await recordNotice(page, notice);
+		await input.fill('日本語');
+		await expect(latin).toHaveValue('æ—¥æœ¬èªž');
+		await expect(status).toHaveText(summary);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([[UPDATED, 1000]]);
+
+		// 知らせが出ているあいだに変わったときも、いったん空にして、そこから1秒待つ。
+		await input.fill('日本');
+		await expect(latin).toHaveValue('æ—¥æœ¬');
+		await expect(status).toHaveText(summary);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([
+			[UPDATED, 1000],
+			['', 1000],
+			[UPDATED, 2000],
+		]);
+	});
+
 	test('空・英数字だけ・上限超えでは結果を出さず、理由を表示する', async ({
 		page,
 	}) => {
