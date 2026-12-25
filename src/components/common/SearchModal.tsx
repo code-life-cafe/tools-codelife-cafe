@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getSearchQueryMetadata, track } from '@/lib/analytics';
 import { toolCatalog } from '@/lib/tools/catalog';
 import { searchTools } from '@/lib/tools/search';
@@ -164,7 +165,9 @@ export default function SearchModal({ initialOpen = false }: Props) {
 
 	if (!isOpen) return null;
 
-	return (
+	// ヘッダーの backdrop-filter は中の position: fixed の基準になり、幕がヘッダーの大きさに縮む。
+	// 画面全体を覆えるよう、body の直下に描く（#1009）
+	return createPortal(
 		// biome-ignore lint/a11y/noStaticElementInteractions: modal backdrop closes on click
 		<div
 			className="fixed inset-0 z-50 flex items-start justify-center pt-[20vh] bg-background/80 backdrop-blur-sm"
@@ -267,6 +270,7 @@ export default function SearchModal({ initialOpen = false }: Props) {
 					)}
 				</div>
 			</div>
-		</div>
+		</div>,
+		document.body,
 	);
 }

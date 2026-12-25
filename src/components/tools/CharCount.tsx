@@ -356,7 +356,7 @@ export default function CharCount({ variant = 'standard' }: CharCountProps) {
 			{/* SNS / SEO 文字数制限 */}
 			{!isBytes && (
 				<Tabs defaultValue="sns" className="w-full">
-					<TabsList>
+					<TabsList aria-label="文字数制限の種類">
 						<TabsTrigger value="sns">SNS</TabsTrigger>
 						<TabsTrigger value="seo">SEO</TabsTrigger>
 					</TabsList>

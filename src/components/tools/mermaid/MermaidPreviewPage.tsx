@@ -780,7 +780,10 @@ export function MermaidPreviewPage() {
 					onValueChange={(val) => setMobileTab(val as 'editor' | 'preview')}
 					panelIdBase={mobileTabsId}
 				>
-					<TabsList className="grid w-full grid-cols-2">
+					<TabsList
+						aria-label="表示の切り替え"
+						className="grid w-full grid-cols-2"
+					>
 						<TabsTrigger value="editor" className="gap-1.5 text-xs">
 							<FileCode className="size-3.5" />
 							コード入力

@@ -314,7 +314,7 @@ export function OgpGeneratorPage() {
 						panelIdBase={templateTabsId}
 						sharedPanel
 					>
-						<TabsList className="w-full">
+						<TabsList aria-label="テンプレート" className="w-full">
 							{TEMPLATES.map((t) => (
 								<TabsTrigger key={t.value} value={t.value} className="flex-1">
 									{t.label}

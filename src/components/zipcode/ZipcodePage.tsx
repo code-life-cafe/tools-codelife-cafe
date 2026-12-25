@@ -163,7 +163,7 @@ export function ZipcodePage() {
 
 	return (
 		<Tabs defaultValue="single" className="space-y-4">
-			<TabsList className="grid w-full grid-cols-2">
+			<TabsList aria-label="検索の方法" className="grid w-full grid-cols-2">
 				<TabsTrigger value="single">単発検索</TabsTrigger>
 				<TabsTrigger value="bulk">一括変換</TabsTrigger>
 			</TabsList>

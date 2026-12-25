@@ -70,7 +70,7 @@ export function MaskToolbar({
 				panelIdBase={modePanelIdBase}
 				sharedPanel
 			>
-				<TabsList>
+				<TabsList aria-label="加工の種類">
 					<TabsTrigger value="mosaic">モザイク</TabsTrigger>
 					<TabsTrigger value="blur">ぼかし</TabsTrigger>
 					<TabsTrigger value="emoji">絵文字</TabsTrigger>
@@ -84,7 +84,7 @@ export function MaskToolbar({
 					panelIdBase={shapePanelIdBase}
 					sharedPanel
 				>
-					<TabsList>
+					<TabsList aria-label="範囲の形">
 						<TabsTrigger value="rect">四角形</TabsTrigger>
 						<TabsTrigger value="ellipse">円形</TabsTrigger>
 					</TabsList>
