@@ -204,6 +204,8 @@ const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 		taskTextColor: 'white',
 		activeTaskBkgColor: '#cde498',
 		activeTaskBorderColor: '#13540c',
+		// パケット図の箱。v13 は、どの明るい配色でも灰色にする
+		packetBlockFillColor: '#cde498',
 	},
 	'neo-dark': OTHER_DARK_GANTT,
 	'redux-dark': OTHER_DARK_GANTT,
@@ -523,6 +525,8 @@ export async function renderMermaidSvg(
 	const colors: Record<string, string> = {
 		...GANTT_THEME_VARIABLES[v13Theme],
 		...(!ownTheme && themeVariables),
+		// v13 のブロック図の円柱は、ふたの分の高さが足りず、文字がふたの線に重なる
+		...(own.diagramType === 'block' && { cylinderPaddingY: '20' }),
 	};
 	const isDark =
 		DARK_THEMES.includes(v13Theme) ||
