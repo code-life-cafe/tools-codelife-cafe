@@ -415,6 +415,44 @@ test.describe('文字化け変換: EUC-JP の文章を Shift_JIS として読ん
 			page.locator('[data-reason="ambiguous-reading"]'),
 		).toContainText('元の文章が2通り');
 		await expect(page.locator('[data-reason="partial-loss"]')).toHaveCount(0);
+
+		// 「渡邊」（C5 CF・EE B4）は「渡綷」（C5 CF・FB D0）と同じ表示になる。違うのは1文字だけで、
+		// 「綷」は JIS X 0208 にない文字なので、「渡邊」のほうで読む。
+		const name = await shownAs([0xc5, 0xcf, 0xee, 0xb4]);
+		expect(name.source).toBe('渡邊');
+		expect(await shownAs([0xc5, 0xcf, 0xfb, 0xd0])).toEqual({
+			source: '渡綷',
+			display: name.display,
+		});
+		await input.fill(name.display);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue('渡邊');
+		await expect(
+			panel.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('欠けなし');
+		await expect(page.getByLabel('候補2', { exact: true })).toHaveCount(0);
+		await expect(panel.locator('[data-reason]')).toHaveCount(0);
+	});
+
+	test('「文字化けを作る」で、2通りに読めて決められない箇所だけが欠ける結果には、その理由を出す', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		// 「作ります」の EUC-JP → Shift_JIS の表示には「�」がない。欠けるのは、決められない1か所だけ。
+		await input.fill('作ります');
+		const card = garbleCard(page, 'euc-jp@shift_jis');
+		await expect(card).toHaveAttribute('data-restore', 'partial');
+		await expect(card.getByRole('textbox')).not.toHaveValue(/\ufffd/);
+		await expect(card.getByRole('heading')).toContainText(
+			'一部が欠けます（1か所）',
+		);
+		await expect(card).toContainText(
+			'同じ表示になる文章が2通りあり、表示からは決められない箇所は、元に戻せません。',
+		);
+		await expect(card).not.toContainText('読めなかったデータが');
+		// 「渡邊」は欠けなく戻せる。
+		await input.fill('渡邊');
+		await expect(card).toHaveAttribute('data-restore', 'full');
+		await expect(card.getByRole('listitem')).toHaveCount(0);
 	});
 
 	test('半角カタカナと「�」だけの入力から、漢字だけの候補を作らない', async ({

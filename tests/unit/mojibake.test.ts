@@ -608,6 +608,36 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		assert.deepEqual(tie.reasons, ['ambiguous-reading']);
 	});
 
+	test('2通りに読める箇所がちょうど1文字に当たるときは、第2水準の漢字で読む（もう片方は規格の外の文字）', () => {
+		// [元の文章, 同じ表示になるもう1つの文章]。1バイト目が ED・EE の漢字（「邊」「邉」「遽」「輌」「邁」）は、
+		// 2バイトがそのまま IBM拡張漢字として表示される。違うのはその1文字だけで、もう1つのほうは
+		// JIS X 0208 にない文字（「綷」「綠」「精」の異体字 U+FA1D、「澈」「絈」）になる。
+		for (const [source, other] of [
+			['渡邊', '渡綷'],
+			['渡邉', '渡綠'],
+			['急遽', '急\ufa1d'],
+			['車輌', '車澈'],
+			['邁進', '絈進'],
+			['急遽、予定を変更しました。', '急\ufa1d、予定を変更しました。'],
+			['業務に邁進してまいります。', '業務に絈進してまいります。'],
+		]) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				display,
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			assert.ok(!display.includes('\ufffd'), display);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', source, 0]],
+				source,
+			);
+			assert.deepEqual(result.reasons, [], source);
+		}
+	});
+
 	test('「�」が複数あって文字の区切りが決まらない範囲は「�」にし、ASCII で区切られた別の範囲は読む', () => {
 		// 「日本語」の範囲は、「�」が1バイトか2バイトかで2通りに読めて、どちらも EUC-JP の文章として成り立つ。
 		// 半角スペースのあとは、新しい文字から始まるので、前の範囲に関係なく読める。
@@ -1601,6 +1631,31 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 				assert.match(label, expected, `${source} ${item.id}`);
 			}
 		}
+	});
+
+	test('garbleNotes: 表示に「�」がなく、2通りに読めて決められない箇所だけが欠けるときは、その理由を出す（#973）', () => {
+		// 「作ります」を EUC-JP で保存して Shift_JIS として読んだ表示には「�」がない。
+		// 欠けるのは、「笹占ます」とも読めて決められない1か所だけ。
+		const tie = garbled('作ります', 'euc-jp@shift_jis');
+		assert.ok(!tie.text.includes('\ufffd'), tie.text);
+		assert.equal(tie.restore, 'partial');
+		assert.equal(tie.lostCount, 1);
+		assert.equal(garbleRestoreLabel(tie), '一部が欠けます（1か所）');
+		assert.deepEqual(garbleNotes(tie), [
+			'同じ表示になる文章が2通りあり、表示からは決められない箇所は、元に戻せません。',
+		]);
+		// 表示に「�」があるときは、これまでの注意書きのまま。
+		const lost = garbled('川の流れ', 'euc-jp@shift_jis');
+		assert.ok(lost.text.includes('\ufffd'), lost.text);
+		assert.equal(lost.restore, 'partial');
+		assert.deepEqual(garbleNotes(lost), [
+			'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
+			'Windows のアプリでは、「�」の箇所が「・」と表示されます。',
+		]);
+		// 2通りに読める箇所がちょうど1文字に当たる「渡邊」は、欠けなく戻せるので、注意書きはない。
+		const full = garbled('渡邊', 'euc-jp@shift_jis');
+		assert.equal(full.restore, 'full');
+		assert.deepEqual(garbleNotes(full), []);
 	});
 
 	test('garbleNotes: 欠け・置き換え・見えない文字があれば、必ず注意書きを返す', () => {
