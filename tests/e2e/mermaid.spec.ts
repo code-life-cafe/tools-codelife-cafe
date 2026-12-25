@@ -526,6 +526,12 @@ flowchart TD
 		page,
 		createToolPage,
 	}) => {
+		// 12の図を、2回ずつ描く
+		test.slow();
+		// 角の丸い箱の輪郭は、乱数を使って描かれる
+		await page.addInitScript(() => {
+			Math.random = () => 0.5;
+		});
 		await createToolPage('mermaid').goto();
 		const autoRepair = page.getByRole('switch', { name: '日本語・AI修復' });
 		const notice = page.getByText(/自動修復しました/);
