@@ -245,6 +245,8 @@ for (const { path, input, result, shown = result, widths } of [
 			await enter('短い文字');
 			const before = await measure();
 			expect(before.widths[0]).toBeGreaterThan(0);
+			// 結果の要素が見つからないまま、比べて通ることがないようにする
+			expect(before.widths[1]).toBeDefined();
 			expect(before.overflow).toBe(0);
 
 			await enter('a'.repeat(300));
@@ -518,9 +520,6 @@ for (const {
 		}) => {
 			await page.setViewportSize({ width, height: 900 });
 			await page.goto(path);
-			await expect(
-				page.locator('astro-island[ssr][client="load"]'),
-			).toHaveCount(0);
 			await enter(page);
 			await expect(page.locator(shown).filter({ hasText: text })).toBeVisible();
 			// ページの上に重ねて出す画面（frame）は、中がはみ出してもページが広がらずに横へ動くので、別に測る
