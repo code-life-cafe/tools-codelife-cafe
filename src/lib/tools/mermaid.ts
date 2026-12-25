@@ -157,14 +157,17 @@ export const MONO_THEME_VARIABLES = {
 		// 指定しないと、完了の棒が明るい灰色になり、中のタスク名が読めない
 		doneTaskBkgColor: '#404040',
 		taskTextOutsideColor: '#f5f5f5',
-		// 指定しないと、パケット図の題と番号が、背景の上で黒くなる
-		packetTitleColor: '#f5f5f5',
-		packetStartByteColor: '#f5f5f5',
-		packetEndByteColor: '#f5f5f5',
 	},
 } as const;
 
-// C4 の境界の名前の色。暗いモノクロで使う
+// 暗いモノクロの背景に直接載る、パケット図の題と番号の色。指定しないと、黒くなる。
+// MONO_THEME_VARIABLES に入れると、図の中の指定（themeVariables の packet の欄）より優先されてしまう
+const DARK_PACKET_TEXT = {
+	packetTitleColor: '#f5f5f5',
+	packetStartByteColor: '#f5f5f5',
+	packetEndByteColor: '#f5f5f5',
+};
+// 暗いモノクロの背景に直接載る、C4 の境界の名前の色
 const DARK_C4_BOUNDARY_TEXT = '#a3a3a3';
 
 // 図の中でだけ指定できる暗い配色。週末などの帯が明るいままで、その上に出たタスク名が読めない
@@ -617,17 +620,18 @@ export async function renderMermaidSvg(
 	const v13Theme = toV13Theme(ownTheme ?? theme);
 	// 図の中で色を指定した図は、箱の色も変わりうる。こちらで選んだ文字の色は混ぜない
 	const hasOwnColors = own.config.themeVariables !== undefined;
+	const isDarkMono = !ownTheme && themeVariables === MONO_THEME_VARIABLES.dark;
 	const colors: Record<string, string> = {
 		...GANTT_THEME_VARIABLES[v13Theme],
 		...(!hasOwnColors && {
 			...LABEL_THEME_VARIABLES[v13Theme],
 			c4ElementAltTextColor: '#171717',
+			...(isDarkMono && DARK_PACKET_TEXT),
 		}),
 		...(!ownTheme && themeVariables),
 		// v13 のブロック図の円柱は、ふたの分の高さが足りず、文字がふたの線に重なる
 		...(own.diagramType === 'block' && { cylinderPaddingY: '20' }),
 	};
-	const isDarkMono = !ownTheme && themeVariables === MONO_THEME_VARIABLES.dark;
 	const isDark = DARK_THEMES.includes(v13Theme) || isDarkMono;
 	const config: InitializeConfig = {
 		securityLevel: 'strict',
