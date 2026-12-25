@@ -181,6 +181,35 @@ test.describe('画像テキスト挿入', () => {
 			page.getByRole('button', { name: 'ダウンロード' }),
 		).toBeVisible();
 	});
+
+	test.describe('スマホ幅', () => {
+		test.use({ viewport: { width: 390, height: 900 } });
+
+		test('長い1行を入れても、入力欄が広がらず、画面が横にはみ出さない（#1030）', async ({
+			page,
+		}) => {
+			await uploadSample(page);
+			await addLayer(page);
+			const editor = page.locator('#layer-text');
+			const before = await editor.boundingBox();
+
+			// 途中で折り返せない英字と、レイヤー一覧では折り返さずに「…」で切る日本語
+			for (const text of ['a'.repeat(300), '長い文章です。'.repeat(20)]) {
+				await editor.fill(text);
+				await expect(
+					page.getByRole('list', { name: 'レイヤー一覧' }),
+				).toContainText(text);
+				expect((await editor.boundingBox())?.width).toBe(before?.width);
+				expect(
+					await page.evaluate(
+						() =>
+							document.documentElement.scrollWidth -
+							document.documentElement.clientWidth,
+					),
+				).toBe(0);
+			}
+		});
+	});
 });
 
 test.describe('ズーム＆パン・フルサイズ表示', () => {
