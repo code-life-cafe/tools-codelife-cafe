@@ -589,7 +589,7 @@ export default function ImageOcr() {
 											: ''}
 									</span>
 								</div>
-								<p className="text-xs text-muted-foreground">
+								<p className="text-xs text-muted-foreground wrap-anywhere">
 									保存形式はUTF-8（BOMなし）・改行はLFです。ファイル名は「
 									{output.baseName}_ocr.txt」になります。
 								</p>
