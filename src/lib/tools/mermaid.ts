@@ -396,14 +396,29 @@ export async function renderMermaidSvg(
 	return rendering;
 }
 
-// 開くだけでファイルを読み込む属性。srcset は複数の参照を並べて書けるので、別に扱う
-const RESOURCE_ATTRIBUTES = new Set(['background', 'href', 'poster', 'src']);
-// 同じファイルの中の参照（#…）と、埋め込みのデータ（data:）は、開いても通信しない
-const LOCAL_REFERENCE = /^\s*(?:#|data:)/i;
-// url(…) と、文字列だけでも画像を読み込む image-set(…)。image-set() を使う図はまずないので、中を見ずに外す。
-// url(%23…) は、埋め込んだSVG画像の中の参照なので残す（% で始まる参照は、外部のサーバーを指せない）
-const EXTERNAL_CSS_REFERENCE =
-	/url\((?!\s*(?:["']\s*)?(?:[#%]|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?|(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/gi;
+// ファイルを読み込む属性と、フォームの送信先
+const RESOURCE_ATTRIBUTES = new Set([
+	'action',
+	'background',
+	'href',
+	'poster',
+	'src',
+	'srcset',
+]);
+// CSS の中の、外部のファイルへの参照
+const EXTERNAL_CSS_REFERENCE = new RegExp(
+	[
+		// url(…)。url(%23…) は、埋め込んだSVG画像の中の参照なので残す（% で始まる参照は、外部のサーバーを指せない）
+		/url\((?!\s*(?:["']\s*)?(?:[#%]|data:))\s*(?:"[^"]*"?|'[^']*'?|[^)]*)\s*\)?/,
+		// 埋め込んだSVGの一部分（data:…#…）。Firefox は、画像ではなく文書として開き、中に書かれた外部のファイルも読み込む
+		/url\(\s*(?:"\s*data:[^"#]*#[^"]*"?|'\s*data:[^'#]*#[^']*'?|data:[^()#]*#[^)]*)\s*\)?/,
+		// 文字列だけでも画像を読み込む image-set(…)。使う図はまずないので、中を見ずに外す
+		/(?:-webkit-)?image-set\((?:[^()]|\([^()]*\))*\)?/,
+	]
+		.map(({ source }) => source)
+		.join('|'),
+	'gi',
+);
 // エスケープ1つ、またはふつうの1文字
 const CSS_CHARACTER =
 	/\\(?:([\da-f]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))|[\s\S]/gi;
@@ -432,19 +447,35 @@ export function removeExternalCssUrls(source: string): string {
 	return parts.join('');
 }
 
+/** ファイルを開いても通信せず、保存しても指す先が変わらない参照か */
+function isKeptReference(tag: string, name: string, value: string): boolean {
+	// リンクは、押すまで通信しない。ただし、保存のときに消える文字が「:」より前にあると、
+	// 画面では無効なリンクが、消えた後で javascript: などのリンクに変わる
+	if (tag === 'a' && name === 'href') {
+		return value.split(':')[0].search(INVALID_XML_CHARS) === -1;
+	}
+	// srcset は、複数の参照を並べて書ける
+	if (name === 'srcset') return false;
+	// 動画と音声は、埋め込み（data:）でも、中身が再生リストだと、外部のファイルを読み込むブラウザがありうる。
+	// 画面ではCSPが止めていて再生できないので、外しても見え方は変わらない
+	if (name === 'src' && ['audio', 'source', 'video'].includes(tag)) {
+		return false;
+	}
+	// 同じファイルの中の参照（#…）と、埋め込みの画像
+	return /^\s*(?:#|data:)/i.test(value);
+}
+
 function removeExternalReferences(element: Element): void {
 	if (element.localName === 'style') {
 		element.textContent = removeExternalCssUrls(element.textContent ?? '');
 	}
 	for (const attribute of [...element.attributes]) {
-		const { localName, value } = attribute;
-		// リンクは、押すまで通信しない
-		if (localName === 'href' && element.localName === 'a') continue;
-		if (localName === 'srcset') {
-			element.removeAttributeNode(attribute);
-		} else if (!RESOURCE_ATTRIBUTES.has(localName)) {
+		const { value } = attribute;
+		// xlink:href も href として扱う
+		const name = attribute.name.replace(/^.*:/, '');
+		if (!RESOURCE_ATTRIBUTES.has(name)) {
 			attribute.value = removeExternalCssUrls(value);
-		} else if (!LOCAL_REFERENCE.test(value)) {
+		} else if (!isKeptReference(element.localName, name, value)) {
 			element.removeAttributeNode(attribute);
 		}
 	}
