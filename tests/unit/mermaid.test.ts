@@ -441,6 +441,11 @@ test('CSSの外部のファイルへの参照だけを取り除く（#979）', (
 		// 参照の中に別の参照がある書き方。中だけを外すと、残りがつながって別の参照になる
 		['filter:url("data:,url(x" ) #f")', 'filter:none #f")'],
 		[`/*url("data:*/fill:url('a.svg')/*")*/`, '/*none*/'],
+		// 外部のCSSを読み込む規則は、名前を替えて、ブラウザが無視する規則にする
+		["@layer a;@import 'a.css';", "@layer a;@none 'a.css';"],
+		['@IMPORT url(a.css) print;', '@none none print;'],
+		['@\\69mport "a.css"', '@none "a.css"'],
+		[`/*url("data:*/@import 'a.css';/*")*/`, '/*none*/'],
 	]) {
 		assert.equal(removeExternalCssUrls(css), expected);
 	}

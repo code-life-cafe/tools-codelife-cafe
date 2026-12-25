@@ -293,10 +293,13 @@ test('Mermaid: 保存したSVGを開いても、外部のファイルを読み�
 		`<span style='filter:url(#quot;${embedded}#embedded-part#quot;)'>装飾</span>`,
 		`<video src='data:video/mp4;base64,AAAA'></video>`,
 	];
+	// 外部のCSSを読み込む規則。Mermaid はそのままの @import を取り除くが、最後に ; と @ へ戻す文字の並びは見逃す
+	const hiddenImport = `;@layer aﬂ°°59¶ßﬂ°°64¶ßimport '${url('font-family')}';.z{color:red/*}*/`;
 	await drawMermaid(
 		page,
 		`---
 config:
+  fontFamily: ${JSON.stringify(hiddenImport)}
   themeCSS: '.edgeLabel { background: url("${url('theme-css')}") }'
 ---
 flowchart TD
