@@ -1021,7 +1021,9 @@ function isFlowShape(
 }
 
 /** 線でつないだ箱の、始めと終わりの一方か両方が全角のかっこを、囲みなら半角にする */
-function replaceFlowBrackets(text: string): string {
+function replaceFlowBrackets(line: string): string {
+	// 旗の形（A>文字］）は、始めのかっこがないので、組にする前に直す
+	const text = line.replace(/(?<=\w)(>[^>[\]［］]*)］/g, '$1]');
 	const half = toHalfBrackets(text);
 	if (half === text) return text;
 	const pairs = matchBrackets(half);
