@@ -96,7 +96,7 @@ describe('v13 が描けないラベルの書き方は、図に文字のまま出
 
 	test('マインドマップとカンバンの ::icon(…) は、文字や「?」を出さない', async () => {
 		await assertSameDrawing(
-			'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)\n    図鑑\n    ::icon(mdi mdi-leaf)',
+			'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)\n    図鑑\n　　::icon(mdi mdi-leaf)',
 			'mindmap\n  root((読書))\n    小説\n    図鑑',
 		);
 		await assertSameDrawing(
@@ -218,6 +218,7 @@ describe('描く直前の本文の書き換え（#1001）', () => {
 			['前</div> <br/> <div>後', '前<br>後'],
 			['<small>前</small> <small>後</small>', '前 後'],
 			['fa:fa-car   車', '車'],
+			['fa:fa-car　車', '車'],
 			['<b>fa:fa-car 車</b>', '<b>車</b>'],
 		]) {
 			assert.equal(
