@@ -160,8 +160,7 @@ export const MONO_THEME_VARIABLES = {
 } as const;
 
 // v13 は、同じ配色でもガントチャートの棒と帯の色を変えた。v12 までの色に戻す。
-// v12 の色では棒の中の名前が読めないところ（「標準」の通常の棒の白い字）だけ、名前の色を変えている。
-// taskTextOutsideColor（棒の外の名前の色）は、暗い背景の配色だけに書く。recolorGanttLabels が使う
+// v12 の色では棒の中の名前が読めないところ（「標準」の通常の棒の白い字）だけ、名前の色を変えている
 const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 	classic: {
 		sectionBkgColor: 'rgba(102, 102, 255, 0.49)',
@@ -169,6 +168,8 @@ const GANTT_THEME_VARIABLES: Record<string, Record<string, string>> = {
 		taskBkgColor: '#8a90dd',
 		taskBorderColor: '#534fbc',
 		taskTextColor: 'black',
+		taskTextDarkColor: 'black',
+		taskTextOutsideColor: 'black',
 		activeTaskBkgColor: '#bfc7ff',
 		activeTaskBorderColor: '#534fbc',
 	},
@@ -489,6 +490,9 @@ export async function renderMermaidSvg(
 		...GANTT_THEME_VARIABLES[v13Theme],
 		...(!ownTheme && themeVariables),
 	};
+	const isDark =
+		DARK_THEMES.includes(v13Theme) ||
+		(!ownTheme && themeVariables === MONO_THEME_VARIABLES.dark);
 	const config: InitializeConfig = {
 		securityLevel: 'strict',
 		theme: v13Theme as MermaidConfig['theme'],
@@ -526,7 +530,10 @@ export async function renderMermaidSvg(
 	assertMermaidSvgNoExternalImages(rendered.svg);
 	const svg = nameMermaidSvg(
 		rendered.diagramType === 'gantt'
-			? recolorGanttLabels(rendered.svg, colors.taskTextOutsideColor)
+			? recolorGanttLabels(
+					rendered.svg,
+					isDark ? (colors.taskTextOutsideColor ?? 'lightgrey') : undefined,
+				)
 			: rendered.svg,
 	);
 	if (!ownTheme) return { svg };
