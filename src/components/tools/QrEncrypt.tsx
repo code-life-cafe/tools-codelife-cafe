@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
+import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import CameraScanner from '@/components/qr-reader/CameraScanner';
 import ImageUploader from '@/components/qr-reader/ImageUploader';
 import ModeTabs, { type ScanMode } from '@/components/qr-reader/ModeTabs';
@@ -258,10 +259,15 @@ function EncryptTab() {
 		plaintext.trim().length > 0 &&
 		passphrase.length > 0 &&
 		!isPlaintextTooLarge;
+	const overLimitMessage =
+		capacity && !capacity.withinLimit
+			? `上限を${(capacity.payloadBytes - capacity.limitBytes).toLocaleString()}バイト超過しています。テキストを短くしてください。`
+			: null;
 
 	return (
 		<div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
 			<div className="lg:col-span-7 space-y-6">
+				<TypingErrorStatus message={overLimitMessage} resetKey={plaintext} />
 				<div>
 					<div className="flex justify-between items-center mb-2 min-h-6">
 						<Label className="text-sm font-medium block">
@@ -315,11 +321,12 @@ function EncryptTab() {
 								style={{ width: `${Math.min(100, capacity.usedRatio * 100)}%` }}
 							/>
 						</div>
-						{!capacity.withinLimit && (
-							<p className="mt-1 text-xs text-destructive">
-								上限を
-								{(capacity.payloadBytes - capacity.limitBytes).toLocaleString()}
-								バイト超過しています。テキストを短くしてください。
+						{overLimitMessage && (
+							<p
+								className="mt-1 text-xs text-destructive"
+								data-testid="qr-encrypt-over-limit"
+							>
+								{overLimitMessage}
 							</p>
 						)}
 						{capacity.withinLimit && capacity.practicalScanWarning && (

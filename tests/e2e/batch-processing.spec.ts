@@ -419,6 +419,120 @@ for (const tool of TOOLS) {
 	});
 }
 
+/** 書き出した画像（File ではない Blob）の読み込みを止め、ZIP の作成を止める */
+async function installZipGate(page: Page) {
+	await page.addInitScript(() => {
+		const original = Blob.prototype.arrayBuffer;
+		const waiting: ((fail: boolean) => void)[] = [];
+		Object.assign(window, { __zipWaiting: waiting });
+		Blob.prototype.arrayBuffer = function () {
+			// 選んだファイルの読み込みは止めない（形式の判定は File を切り出した Blob で行う）
+			if (this instanceof File || this.size <= 12) return original.call(this);
+			return new Promise((resolve, reject) => {
+				waiting.push((fail) =>
+					fail
+						? reject(new Error('read failed'))
+						: resolve(original.call(this)),
+				);
+			});
+		};
+	});
+}
+type ZipWindow = Window & { __zipWaiting: ((fail: boolean) => void)[] };
+const zipWaiting = (page: Page) =>
+	page.evaluate(() => (window as unknown as ZipWindow).__zipWaiting.length);
+const releaseZip = (page: Page, fail = false) =>
+	page.evaluate((failed) => {
+		for (const run of (window as unknown as ZipWindow).__zipWaiting.splice(0))
+			run(failed);
+	}, fail);
+/** ZIP の中身は1件ずつ読むので、終わるまで繰り返し通す */
+async function finishZip(page: Page, tool: Tool) {
+	await expect(async () => {
+		await releaseZip(page);
+		await expect(page.getByTestId(tool.completion)).toBeVisible({
+			timeout: 100,
+		});
+	}).toPass();
+}
+
+test.describe('一括処理: ZIPの作成中（#1025）', () => {
+	for (const slug of ['image-edit', 'exif']) {
+		test.describe(slug, () => {
+			const tool = TOOLS.find((t) => t.slug === slug) as Tool;
+			let downloads: Download[];
+
+			test.beforeEach(async ({ page, createToolPage }) => {
+				downloads = [];
+				page.on('download', (download) => downloads.push(download));
+				await installZipGate(page);
+				await createToolPage(slug).goto();
+				await page
+					.locator('input[type="file"]')
+					.first()
+					.setInputFiles(sources(tool, 3));
+				await startButton(page, tool).click();
+				await expect.poll(() => zipWaiting(page)).toBe(1);
+			});
+
+			test('処理中の表示を続け、保存が始まってから完了を知らせる', async ({
+				page,
+			}) => {
+				await expect(page.getByText('ZIPを作成中… 3 / 3')).toBeVisible();
+				await expect(startButton(page, tool)).toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+				await expect(page.getByTestId(tool.completion)).toHaveCount(0);
+				expect(downloads).toHaveLength(0);
+
+				const saved = page.waitForEvent('download');
+				await finishZip(page, tool);
+				expect(await zipNames(await saved)).toEqual([
+					'photo-1',
+					'photo-2',
+					'photo-3',
+				]);
+				await expect(page.getByText(/ZIPを作成中/)).toHaveCount(0);
+			});
+
+			test('キャンセルすると保存せず、もう一度実行できる', async ({ page }) => {
+				await cancelButton(page).click();
+				await expect(statusText(page, tool.cancelled(3))).toBeVisible();
+				// 中断した回の ZIP が最後まで進んでも、保存も完了の知らせも出ない
+				for (let i = 0; i < 3; i++) {
+					await expect.poll(() => zipWaiting(page)).toBe(1);
+					await releaseZip(page);
+				}
+				await nextPaint(page);
+				await expect(page.getByTestId(tool.completion)).toHaveCount(0);
+				expect(downloads).toHaveLength(0);
+
+				const saved = page.waitForEvent('download');
+				await startButton(page, tool).click();
+				await finishZip(page, tool);
+				await saved;
+				expect(downloads).toHaveLength(1);
+			});
+
+			test('作成に失敗したら、完了と言わずにエラーを伝える', async ({
+				page,
+			}) => {
+				await releaseZip(page, true);
+				await expect(
+					page.getByRole('alert').filter({
+						hasText: '保存するファイルを作成できませんでした。',
+					}),
+				).toBeVisible();
+				await expect(page.getByTestId(tool.completion)).toHaveCount(0);
+				await expect(page.getByText(/ZIPを作成中/)).toHaveCount(0);
+				await expect(startButton(page, tool)).toBeEnabled();
+				expect(downloads).toHaveLength(0);
+			});
+		});
+	}
+});
+
 test.describe('一括処理: 知らせを消す操作', () => {
 	for (const slug of ['image-edit', 'exif']) {
 		test(`${slug}: ファイルの選び直しとクリアで知らせが消える`, async ({

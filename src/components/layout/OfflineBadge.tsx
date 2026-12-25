@@ -173,7 +173,7 @@ export default function OfflineBadge() {
 	if (state === 'offline') {
 		return (
 			<span
-				className="flex items-center gap-1.5 text-xs text-amber-400 font-medium"
+				className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 font-medium"
 				title="オフラインモードで動作中"
 			>
 				<WifiOff className="h-3.5 w-3.5" />

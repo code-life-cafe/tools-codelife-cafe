@@ -748,6 +748,39 @@ function isIptcApp13(data: Uint8Array, payloadStart: number): boolean {
 	return matchAscii(data, payloadStart, IPTC_ID_STR);
 }
 
+/** セグメントの途中に EXIF（TIFF ヘッダーつき）か XMP が埋まっているか */
+function containsMetadata(
+	data: Uint8Array,
+	start: number,
+	end: number,
+): boolean {
+	const segment = data.subarray(start, end);
+	for (
+		let i = segment.indexOf(0x45);
+		i >= 0;
+		i = segment.indexOf(0x45, i + 1)
+	) {
+		if (
+			matchBytes(segment, i, EXIF_ID) &&
+			(matchBytes(segment, i + 6, [0x49, 0x49, 0x2a, 0x00]) ||
+				matchBytes(segment, i + 6, [0x4d, 0x4d, 0x00, 0x2a]))
+		) {
+			return true;
+		}
+	}
+	for (
+		let i = segment.indexOf(0x68);
+		i >= 0;
+		i = segment.indexOf(0x68, i + 1)
+	) {
+		if (isXmpApp1(segment, i)) return true;
+	}
+	return false;
+}
+
+const TRAILING_DATA_WARNING =
+	'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。';
+
 function stripJpegMetadata(bytes: Uint8Array): StripResult {
 	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
 		return { data: bytes, warnings: ['JPEG形式ではありません'] };
@@ -757,41 +790,39 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 	chunks.push(bytes.subarray(0, 2)); // SOI
 
 	let i = 2;
+	let hasFrameHeader = false;
+	let hasImageData = false;
 	const warnings: string[] = [];
 
+	// 読み取れない部分は写さず、次のマーカーか打ち切りへ進む。
+	// そのまま写すと、中に紛れた EXIF・GPS を残したまま「削除しました」と渡してしまう。
+	let droppedBroken = false;
+
 	while (i + 2 <= bytes.length) {
-		if (bytes[i] !== 0xff) {
-			chunks.push(bytes.subarray(i));
-			break;
-		}
 		const marker = bytes[i + 1];
 
 		// マーカー前の 0xFF は詰め物。読み飛ばして同期を保つ
-		if (marker === 0xff) {
+		if (bytes[i] === 0xff && marker === 0xff) {
+			i++;
+			continue;
+		}
+		// マーカーでない余分なバイト。デコーダーと同じように次のマーカーまで読み飛ばす
+		if (bytes[i] !== 0xff || marker === 0x00) {
+			droppedBroken = true;
 			i++;
 			continue;
 		}
 		// 主画像の SOI（先頭）より後に SOI が来たら、EOI が欠けたまま次の画像が
 		// 始まっている。次の画像は独自の EXIF・GPS を持ち得るため、ここで打ち切る。
 		if (marker === 0xd8) {
-			warnings.push(
-				'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。',
-			);
+			warnings.push(TRAILING_DATA_WARNING);
 			break;
 		}
 		if (marker === 0xd9) {
 			// 主画像の EOI で打ち切る。後ろに連結された副画像（モーションフォト・
 			// HDR のゲインマップなど）は独自の EXIF・GPS を持ち得るため出力しない。
 			chunks.push(bytes.subarray(i, i + 2));
-			if (i + 2 < bytes.length) {
-				warnings.push(
-					'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。',
-				);
-			}
-			break;
-		}
-		if (i + 4 > bytes.length) {
-			chunks.push(bytes.subarray(i));
+			if (i + 2 < bytes.length) warnings.push(TRAILING_DATA_WARNING);
 			break;
 		}
 
@@ -802,14 +833,27 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			continue;
 		}
 
-		const segLen = (bytes[i + 2] << 8) | bytes[i + 3];
-		if (segLen < 2) {
-			chunks.push(bytes.subarray(i));
+		// 予約済みのマーカーや、長さがファイルに収まらないセグメントは、
+		// デコーダーもここで読むのをやめる。以降は何が入っているか分からないので捨てる
+		const segLen =
+			i + 4 <= bytes.length ? (bytes[i + 2] << 8) | bytes[i + 3] : 0;
+		const segEnd = i + 2 + segLen;
+		if (marker < 0xc0 || segLen < 2 || segEnd > bytes.length) {
+			droppedBroken = true;
 			break;
 		}
 
-		const segEnd = i + 2 + segLen;
 		const payloadStart = i + 4;
+		// SOS のヘッダーに 0xFF は現れない。あれば長さが壊れて後ろを飲み込んでいて、
+		// 続きを画像データとして写すと、後ろの画像の EXIF の途中から写してしまう
+		if (
+			marker === 0xda &&
+			bytes.subarray(payloadStart, segEnd).includes(0xff)
+		) {
+			droppedBroken = true;
+			break;
+		}
+
 		let skip = false;
 
 		if (marker === 0xe1) {
@@ -828,14 +872,21 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 				skip = true;
 			}
 		}
+		// 埋め込みのサムネイルや、長さが壊れて後ろの画像を飲み込んだセグメント
+		if (!skip && containsMetadata(bytes, payloadStart, segEnd)) skip = true;
 
 		if (!skip) {
 			chunks.push(bytes.subarray(i, segEnd));
+			// SOF0〜SOF15（DHT・JPG・DAC を除く）
+			if (marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+				hasFrameHeader = true;
+			}
 		}
 
 		i = segEnd;
 
 		if (marker === 0xda) {
+			hasImageData ||= i < bytes.length;
 			// SOS の後はエントロピー符号化データ。次のマーカー（0xFF00 の
 			// バイトスタッフィングと RSTn を除く）まで画像データとしてそのまま写す。
 			const dataStart = i;
@@ -854,6 +905,19 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			if (i + 1 >= bytes.length) i = bytes.length;
 			chunks.push(bytes.subarray(dataStart, i));
 		}
+	}
+
+	// 画像データまでたどれない画像や、壊れた部分と一緒に画像の寸法（SOF）を失った画像は
+	// 開けないので、「削除しました」と渡さない
+	if (!hasImageData || (droppedBroken && !hasFrameHeader)) {
+		throw new Error(
+			'画像データが見つからないため、処理できません。ファイルが壊れている可能性があります。',
+		);
+	}
+	if (droppedBroken) {
+		warnings.push(
+			'ファイルの壊れている部分を取り除きました。画像が正しく表示されるか確認してください。',
+		);
 	}
 
 	let totalLen = 0;

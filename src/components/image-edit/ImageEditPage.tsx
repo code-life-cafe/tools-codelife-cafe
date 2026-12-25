@@ -8,16 +8,17 @@ import { BatchProgressBar } from '@/components/common/BatchProgressBar';
 import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
+import { downloadBlob } from '@/lib/download';
 import { useBatchProcessing } from '@/lib/hooks/useBatchProcessing';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { createId } from '@/lib/tools/image-common';
 import {
 	applyEdit,
+	buildEditedZip,
 	type CropRect,
 	computeCenterCrop,
 	DEFAULT_EDIT_OPS,
 	downloadEditedFile,
-	downloadEditedZip,
 	type EditOps,
 	type EditResult,
 	loadBitmap,
@@ -44,12 +45,10 @@ type EditItem = {
 	bitmap: ImageBitmap | null;
 };
 
-function downloadResults(results: EditResult[]): void {
-	if (results.length === 1) {
-		downloadEditedFile(results[0]);
-	} else if (results.length > 1) {
-		void downloadEditedZip(results);
-	}
+async function prepareDownload(results: EditResult[]): Promise<() => void> {
+	if (results.length === 1) return () => downloadEditedFile(results[0]);
+	const zip = await buildEditedZip(results);
+	return () => downloadBlob(zip, 'edited.zip');
 }
 
 function releaseEditItem(item: EditItem): void {
@@ -67,6 +66,7 @@ export default function ImageEditPage() {
 	const {
 		items,
 		processing,
+		preparingOutput,
 		progress,
 		outcome,
 		error,
@@ -222,7 +222,7 @@ export default function ImageEditPage() {
 		reprocess(
 			(it) => ({ ...it, status: 'pending' as const, error: undefined }),
 			processItem,
-			() => downloadResults(results),
+			() => prepareDownload(results),
 		);
 	}, [reprocess, editOps, crop, isBatch, aspectPreset]);
 
@@ -366,7 +366,7 @@ export default function ImageEditPage() {
 
 						{processing && (
 							<BatchProgressBar
-								label="処理中…"
+								label={preparingOutput && isBatch ? 'ZIPを作成中…' : '処理中…'}
 								progress={progress}
 								onCancel={cancel}
 								returnFocusRef={processRef}

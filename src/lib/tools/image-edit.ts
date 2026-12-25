@@ -319,16 +319,15 @@ export async function editBatch(
 }
 
 /**
- * 編集結果を一括ZIPとしてダウンロードする。
+ * 編集結果を1つのZIPにまとめる。
  */
-export async function downloadEditedZip(results: EditResult[]): Promise<void> {
+export function buildEditedZip(results: EditResult[]): Promise<Blob> {
 	const names = dedupeZipNames(results.map((r) => r.fileName));
 	const entries = results.map((r, i) => ({
 		name: names[i],
 		data: r.blob,
 	}));
-	const zip = await buildZip(entries);
-	downloadBlob(zip, 'edited.zip');
+	return buildZip(entries);
 }
 
 /**
