@@ -393,6 +393,24 @@ test('描いた図に、読み上げに使う名前を付ける（#1001）', asy
 	assert.doesNotMatch(named, / aria-label=/);
 });
 
+test('同じ図は、何度描いても同じ絵になる（#1001）', async () => {
+	for (const code of [
+		'flowchart TD\n A(受付) --> B([確認])',
+		'cynefin-beta\n complex\n  "調べる"\n clear\n  "手順どおり"',
+	]) {
+		const [first, second] = await Promise.all(
+			['first', 'second'].map(async (containerId) => {
+				const { svg } = await renderMermaidSvg(code, containerId);
+				// id は描くたびに変わる
+				const id = svg.match(/ id="([^"]+)"/)?.[1];
+				assert.ok(id);
+				return svg.replaceAll(id, '');
+			}),
+		);
+		assert.equal(first === second, true, code);
+	}
+});
+
 test('同時に描いても、設定が混ざらない', async () => {
 	const draw = (theme: 'default' | 'dark', code: string) =>
 		renderMermaidSvg(code, 'parallel', theme).then(({ svg }) =>
