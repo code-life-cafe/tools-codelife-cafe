@@ -427,17 +427,18 @@ test.describe('モールス信号: 音の再生', () => {
 	});
 
 	test('選んだ速さが、再生する長さに反映される（#904）', async ({ page }) => {
-		// 発振器を止める予定時刻を記録する。音の時計は予定を組む間にも進み、
-		// その分だけ長さがずれて見えるため、0 で止めておく（#986）。
+		// 発振器を止める予定時刻（現在時刻からの秒数）を記録する。
+		// 音の時計は予定を組む間にも進み、その分だけ短く測ってしまうため、止めておく（#986）。
+		// 0 で止めると、現在時刻を足し忘れた予定に気づけない。
 		await page.addInitScript(() => {
 			const scheduled: number[] = [];
 			Object.assign(window, { __scheduledStops: scheduled });
 			Object.defineProperty(BaseAudioContext.prototype, 'currentTime', {
-				get: () => 0,
+				get: () => 0.5,
 			});
 			const stop = OscillatorNode.prototype.stop;
 			OscillatorNode.prototype.stop = function (when?: number) {
-				if (when !== undefined) scheduled.push(when);
+				if (when !== undefined) scheduled.push(when - this.context.currentTime);
 				return stop.call(this, when);
 			};
 		});
