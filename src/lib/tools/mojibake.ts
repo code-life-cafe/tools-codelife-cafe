@@ -483,6 +483,8 @@ type RereadStep = {
 	to: number;
 	/** この単位で読めた文字（ASCII を含む）。 */
 	text: string;
+	/** 読めた文字のうち、ひらがな・カタカナの数。成り立つ読み方が複数あるときの手がかりにする。 */
+	kana: number;
 };
 
 /** 文字の区切りにいる。 */
@@ -498,6 +500,18 @@ const THREE_BYTE_FIRST = 0x8f;
  * その前に残っていた1バイト目（またがる欠けでありうるかの判定に使う）。なければ 0。
  */
 const FIRST_IN_GAP = 0x200;
+/** EUC-JP のひらがな（A4）とカタカナ（A5）の1バイト目。 */
+const HIRAGANA_FIRST = 0xa4;
+const KATAKANA_FIRST = 0xa5;
+/**
+ * 成り立つ読み方が複数あるときに、ほかの読み方を捨ててよい「かな」の数の差。
+ * 文字の区切りが1バイトずれた読み方では、かなはほとんど現れない（元の文章の2バイト目が A4・A5 の文字、
+ * 「い」「気」「世」などの直後にしか現れない）。かなの数がこれだけ少ない読み方は、元の文章ではないとみなす。
+ * 差がこれより小さいとき（短い部分や、漢字だけの部分）は選ばずに、食い違う箇所を「�」にする。
+ * 限界: 2バイト目が A4・A5 の漢字（「海」「造」「船」など、第1水準に64字）が、かなより4つ以上多く続く部分では、
+ * ずれた読み方のほうを選ぶ。3 にすると「理海外造船所」のような語で起きるので、4 にしている。
+ */
+const KANA_MARGIN = 4;
 
 function rereadSteps(
 	cell: RereadCell,
@@ -507,13 +521,13 @@ function rereadSteps(
 	if (cell.kind === 'ascii') {
 		// 文字の途中に ASCII は入らない。
 		return from === AT_BOUNDARY
-			? [{ from, to: AT_BOUNDARY, text: cell.text }]
+			? [{ from, to: AT_BOUNDARY, text: cell.text, kana: 0 }]
 			: [];
 	}
 	if (cell.kind === 'gap') {
 		// 区切りから始まる欠けは、文字をまるごと隠している（FD・FE は文字の1バイト目にならない）。
 		if (from === AT_BOUNDARY) {
-			return [{ from, to: AT_BOUNDARY, text: '\ufffd' }];
+			return [{ from, to: AT_BOUNDARY, text: '\ufffd', kana: 0 }];
 		}
 		if ((from & HAS_FIRST) === 0) return [];
 		const first = from & 0xff;
@@ -522,7 +536,7 @@ function rereadSteps(
 		const steps: RereadStep[] = [];
 		// 欠けが、残っていた1バイト目の相手で終わる読み方。
 		if (!cell.single || canComplete(first, nextIsBytes)) {
-			steps.push({ from, to: AT_BOUNDARY, text: '\ufffd' });
+			steps.push({ from, to: AT_BOUNDARY, text: '\ufffd', kana: 0 });
 		}
 		// 欠けが次の文字の1バイト目まで含む読み方。次に2バイト目が残っているときだけ。
 		if (nextIsBytes) {
@@ -530,6 +544,7 @@ function rereadSteps(
 				from,
 				to: FIRST_IN_GAP | (cell.single ? first : 0),
 				text: '\ufffd',
+				kana: 0,
 			});
 		}
 		return steps;
@@ -539,6 +554,7 @@ function rereadSteps(
 	for (const option of cell.options) {
 		let state = from;
 		let text = '';
+		let kana = 0;
 		let valid = true;
 		for (const byte of option) {
 			if (byte < 0x80) {
@@ -576,16 +592,18 @@ function rereadSteps(
 				}
 				state = HAS_SECOND_OF_THREE | byte;
 			} else {
-				const cp = euc.get((state & 0xff) * 256 + byte);
+				const first = state & 0xff;
+				const cp = euc.get(first * 256 + byte);
 				if (cp === undefined) {
 					valid = false;
 					break;
 				}
 				text += String.fromCodePoint(cp);
+				if (first === HIRAGANA_FIRST || first === KATAKANA_FIRST) kana++;
 				state = AT_BOUNDARY;
 			}
 		}
-		if (valid) steps.push({ from, to: state, text });
+		if (valid) steps.push({ from, to: state, text, kana });
 	}
 	return steps;
 }
@@ -608,7 +626,9 @@ function asciiOnly(text: string): string {
  * どちらかによって後ろの区切りが変わる。成り立つ読み方（どの組も EUC-JP の文字になり、範囲の終わりで
  * 区切りが合うもの）をすべて調べ、どの読み方でも同じ文字になる箇所だけを読む。読み方によって
  * 文字が変わる箇所と、片方のバイトしか残っていない文字は「�」にして、元の文章にない文字を出さない。
- * 日本語らしさの点数では選ばない（かなの少ない文章で、別の文字を選んでしまうため）。
+ * 日本語らしさの点数では選ばない（漢字の多い文章で、別の文字を選んでしまうため）。ただし、かなの数が
+ * ほかの読み方より KANA_MARGIN 以上少ない読み方は、成り立たないものとして捨てる（区切りがずれた読み方は、
+ * かなの並ぶ部分が漢字や記号の並びになる）。これがないと、欠けのあとに続く長い部分がまるごと「�」になる。
  */
 function rereadShiftJisAsEucJp(text: string): string | null {
 	const table = getTable('shift_jis');
@@ -656,18 +676,40 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 	}
 	if (!states.includes(AT_BOUNDARY)) return null;
 
-	// 後ろから: 最後まで読み切れる読み方だけを残し、単位ごとに出す文字を決める。
-	const parts: string[] = new Array(cells.length);
-	let alive = new Set<number>([AT_BOUNDARY]);
+	// 後ろから: それぞれの状態から最後まで読み切れるか。読み切れるなら、そこから先のかなの数の最大。
+	const restAt: Map<number, number>[] = new Array(cells.length + 1);
+	restAt[cells.length] = new Map([[AT_BOUNDARY, 0]]);
 	for (let i = cells.length - 1; i >= 0; i--) {
-		const before = new Set<number>();
+		const rest = new Map<number, number>();
+		for (const step of stepsAt[i]) {
+			const after = restAt[i + 1].get(step.to);
+			if (after === undefined) continue;
+			const count = step.kana + after;
+			if (count > (rest.get(step.from) ?? -1)) rest.set(step.from, count);
+		}
+		restAt[i] = rest;
+	}
+	// かながいちばん多い読み方の、かなの数。
+	const most = restAt[0].get(AT_BOUNDARY);
+	if (most === undefined) return null;
+
+	// 前から: 最後まで読み切れる読み方だけをたどり、単位ごとに出す文字を決める。
+	let out = '';
+	let soFar = new Map<number, number>([[AT_BOUNDARY, 0]]);
+	for (let i = 0; i < cells.length; i++) {
+		const next = new Map<number, number>();
 		let common: string | undefined;
 		let ascii = '';
 		let same = true;
 		let sameAscii = true;
 		for (const step of stepsAt[i]) {
-			if (!alive.has(step.to)) continue;
-			before.add(step.from);
+			const before = soFar.get(step.from);
+			const after = restAt[i + 1].get(step.to);
+			if (before === undefined || after === undefined) continue;
+			const reached = before + step.kana;
+			if (reached > (next.get(step.to) ?? -1)) next.set(step.to, reached);
+			// ここを通る読み方のうち、かながいちばん多いものでも足りなければ、この読み方は捨てる。
+			if (reached + after <= most - KANA_MARGIN) continue;
 			if (common === undefined) {
 				common = step.text;
 				ascii = asciiOnly(step.text);
@@ -678,10 +720,10 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 		}
 		if (common === undefined) return null;
 		// 読み方によって文字が変わる箇所は「�」。続けて読まれた ASCII は、どの読み方でも同じときだけ残す。
-		parts[i] = same ? common : sameAscii ? `\ufffd${ascii}` : '\ufffd';
-		alive = before;
+		out += same ? common : sameAscii ? `\ufffd${ascii}` : '\ufffd';
+		soFar = next;
 	}
-	return parts.join('');
+	return out;
 }
 
 const ESC = '\u001b';
