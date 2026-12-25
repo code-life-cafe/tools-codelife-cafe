@@ -202,7 +202,7 @@ export function HashPage() {
 		<div className="space-y-6">
 			{/* 入力切替 */}
 			<Tabs value={inputMode} onValueChange={handleModeChange}>
-				<TabsList className="w-full grid grid-cols-2">
+				<TabsList aria-label="入力の方法" className="w-full grid grid-cols-2">
 					<TabsTrigger value="text">テキスト</TabsTrigger>
 					<TabsTrigger value="file">ファイル</TabsTrigger>
 				</TabsList>

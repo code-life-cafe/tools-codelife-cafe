@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { expect, test } from './fixtures/base';
+import { findUnnamedTablists } from './helpers/tab-panels';
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'e2e', 'fixtures');
 const PDF_5PAGES = path.join(FIXTURES, 'sample-5pages.pdf');
@@ -74,6 +75,15 @@ test.describe('PDF分割・ページ抽出', () => {
 		await expect(
 			page.getByText('PDFはサーバーに送信されません', { exact: false }).first(),
 		).toBeVisible();
+	});
+
+	test('分割方法の切替に名前がある（#983）', async ({ page }) => {
+		await uploadPdf(page);
+		await expect(page.getByRole('tablist')).toHaveAttribute(
+			'aria-label',
+			'分割の方法',
+		);
+		expect(await findUnnamedTablists(page)).toEqual([]);
 	});
 
 	test('範囲で分割: 1-2,4-5 で2ファイルのZIPがダウンロードされる', async ({

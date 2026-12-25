@@ -4,6 +4,10 @@ import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
+// outline / ghost のホバーの背景は、ライトでは --accent（#0D9488、白文字と3.74:1）より濃い
+// teal-700（#0F766E、5.47:1）にする（#994。Toggle と同じ）。乗せたときの文字色だけを
+// 呼び出し側で変えると（赤・黒など）この背景の上で読めなくなるので、変えるときは
+// hover:bg-* と一緒に指定する。色の付いたアイコンも埋もれるので、ライトでは文字と同じ色にする。
 const buttonVariants = cva(
 	"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
 	{
@@ -13,11 +17,11 @@ const buttonVariants = cva(
 				destructive:
 					'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
 				outline:
-					'border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 dark:hover:text-foreground',
+					'border bg-background shadow-xs hover:bg-[#0F766E] hover:text-accent-foreground not-dark:hover:[&_svg]:text-current dark:bg-input/30 dark:border-input dark:hover:bg-input/50 dark:hover:text-foreground',
 				secondary:
 					'bg-secondary text-secondary-foreground hover:bg-secondary/80',
 				ghost:
-					'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 dark:hover:text-foreground',
+					'hover:bg-[#0F766E] hover:text-accent-foreground not-dark:hover:[&_svg]:text-current dark:hover:bg-accent/50 dark:hover:text-foreground',
 				link: 'text-primary underline-offset-4 hover:underline',
 			},
 			size: {

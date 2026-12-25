@@ -600,7 +600,10 @@ export default function QrEncrypt() {
 
 			<Tabs defaultValue="encrypt">
 				<div className="flex justify-center sm:justify-start">
-					<TabsList className="mb-4 bg-muted/50 p-1 rounded-xl">
+					<TabsList
+						aria-label="暗号化と復号の切り替え"
+						className="mb-4 bg-muted/50 p-1 rounded-xl"
+					>
 						<TabsTrigger
 							value="encrypt"
 							className="rounded-lg px-6 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"
