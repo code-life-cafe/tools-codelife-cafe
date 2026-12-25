@@ -668,4 +668,117 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			}
 		}
 	});
+
+	test('名前と文字を分けた箱があっても、文字だけで書いた図の「承認(部長)」は欠かさない', async () => {
+		await assertDrawn([
+			[
+				'flowchart TD\n  受付[受付窓口] --> 承認(部長)\n  承認(部長) --> 在庫あり？',
+				'受付窓口承認(部長)在庫あり？',
+			],
+			['flowchart TD\n  受付[受付窓口] --> 承認 (部長)', '受付窓口承認(部長)'],
+			[
+				'flowchart TD\n  判定{在庫あり？} -->|はい| 出荷(即日)\n  判定 -->|いいえ| 発注、至急\n  発注、至急 --> 出荷(後日)',
+				'はいいいえ在庫あり？出荷(即日)発注、至急出荷(後日)',
+			],
+			// 名前だけで指す行があれば、名前と文字を分けた書き方
+			[
+				'flowchart TD\n  受付[受付窓口] --> 承認(部長)\n  承認 --> 在庫あり？',
+				'受付窓口部長在庫あり？',
+			],
+			// どの箱も名前と文字を分けた図は、そのまま描ける図と同じに読む
+			['flowchart TD\n  受付[受付窓口] → 承認(部長)', '受付窓口部長'],
+		]);
+	});
+
+	test('線でつないだ箱と同じ文字だけの行は、枠の中でも箱にする', async () => {
+		await assertDrawn([
+			[
+				'flowchart TD\n  subgraph 社内\n    受付（窓口）\n    確認\n    お客　様\n    手順：審査\n  end\n  受付（窓口） --> 確認 --> お客 様 --> 手順：審査',
+				'社内受付（窓口）確認お客様手順：審査',
+			],
+		]);
+		// 線につながっていない文字は、箱とは決められない
+		const { error } = await drawWithRepair(
+			'flowchart TD\n  受付（窓口）\n  上長が確認します。\n  受付（窓口） --> 確認',
+			true,
+			draw,
+		);
+		assert.ok(error);
+	});
+
+	test('反映したあとで箱の形を変えても、続きに書いた同じ文字は、同じ箱を指す', async () => {
+		for (const shape of ['{"T"}', '(("T"))', '[T]', '{T}', '[/"T"/]']) {
+			for (const [name, text] of [
+				['node_在庫あり_', '在庫あり？'],
+				['node_東京', '東京(本社)'],
+			]) {
+				const box = name + shape.replace('T', text);
+				if (/(?<!")\(本社/.test(box)) continue;
+				const write = (next: string) =>
+					`flowchart TD\n  ${box} --> 出荷\n  ${next} --> 確認、承認`;
+				const { drawing } = await drawWithRepair(write(text), true, draw);
+				const right = await drawWithRepair(write(name), true, draw);
+				const readSvg = (svg = '') =>
+					svg.replace(/(mermaid-render-\w+)-\d+/g, '$1');
+				assert.ok(right.drawing, box);
+				assert.equal(readSvg(drawing?.svg), readSvg(right.drawing.svg), box);
+			}
+		}
+	});
+
+	test('囲みのない回答の、図の後ろの説明の文は、箱にしない', async () => {
+		const chart = 'flowchart TD\n  受付 --> 審査\n  審査 --> 完了';
+		for (const note of [
+			'この図は、受付 → 審査 → 完了の流れを示しています。',
+			'- 受付 → 審査：窓口で確認します。\n- 審査 → 完了：上長が承認します。',
+			'※ 審査 → 受付 に戻る場合もあります。',
+			'### 補足\n\n1. 受付 → 審査：窓口で確認します。\n\nご不明な点は、お知らせください。',
+		]) {
+			const code = `以下の図です。\n\n${chart}\n\n${note}`;
+			const { repair, drawing } = await drawWithRepair(code, true, draw);
+			assert.equal(repair.repairedCode, chart, note);
+			assert.equal(repair.isModified, true);
+			assert.ok(drawing);
+			assert.equal(repairMermaidCode(code).repairedCode, chart);
+		}
+	});
+
+	test('図の行かもしれない文は、消さない', async () => {
+		// そのまま描ける図は、「。」で終わる行があっても変えない
+		for (const code of [
+			'flowchart TD\n  A --> B\n\naccDescr: 受付から始まります。',
+			'flowchart TD\n  A --> B\n\n%% 受付から始まります。',
+			'flowchart TD\n  A["1行目\n\n2行目です。"] --> B',
+			'sequenceDiagram\n  客->>店: 注文\n\n店->>客: 受け付けました。',
+			'mindmap\n  全体\n\n    受付から始まります。',
+		]) {
+			const { repair, drawing } = await drawWithRepair(code, true, draw);
+			assert.ok(drawing, code);
+			assert.equal(repair.repairedCode, code);
+		}
+		// 箱の文字が「。」で終わる図
+		await assertDrawn([
+			[
+				'flowchart TD\n受付する。 → 確認する。\n\n確認する。 → 完了する。',
+				'受付する。確認する。完了する。',
+			],
+			[
+				'flowchart TD\n  受付 → 確認する。\n\n  確認する。\n  受付 → 完了する。',
+				'受付確認する。完了する。',
+			],
+		]);
+		// 図の行と見分けられない文は、消さず、箱にもしない
+		for (const [link, note] of [
+			['→', 'この図は、受付 → 審査の流れです。'],
+			['-->', '審査 → 完了する。'],
+		]) {
+			const code = `flowchart TD\n受付 ${link} 審査\n\n${note}`;
+			const { repair, error } = await drawWithRepair(code, true, draw);
+			assert.ok(error, code);
+			assert.ok(
+				repair.repairedCode.endsWith(`\n\n${note.replace('→', '-->')}`),
+				code,
+			);
+		}
+	});
 });
