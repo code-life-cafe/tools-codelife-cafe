@@ -399,7 +399,8 @@ const GANTT_LINK_COLOR = '#003163';
 function readableLinkColor(barColor = ''): string {
 	// 棒の色は、図の中でも指定できる。色の名前で読めないと困るのは、v13 の「重要」の既定の色だけ
 	const bar = parseColor(barColor === 'red' ? '#f00' : barColor)?.rgb;
-	if (!bar) return GANTT_LINK_COLOR;
+	// 半透明の棒は、後ろの色しだいで見え方が変わる。v12 までと同じ色のままにする
+	if (!bar || (bar.alpha ?? 1) < 1) return GANTT_LINK_COLOR;
 	const contrastWith = (red: number, green: number, blue: number) =>
 		contrast([red, green, blue], [bar.r, bar.g, bar.b]);
 	if (contrastWith(0, 49, 99) >= 4.5) return GANTT_LINK_COLOR;
