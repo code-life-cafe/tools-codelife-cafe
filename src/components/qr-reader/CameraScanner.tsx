@@ -2,11 +2,14 @@ import { AlertTriangle, ImageIcon, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
+	countWorkerFailures,
 	decodeFrame,
 	evaluateCameraDetection,
 	type ScanContinuityState,
+	shouldGiveUpWorker,
 	terminateWorkerUnlessReadingImage,
 } from '@/lib/tools/qr-reader';
+import { WORKER_FAILURE_MESSAGE } from '@/lib/worker-failure';
 
 const DECODE_INTERVAL_MS = 200; // 150-250ms の範囲でスロットリング
 
@@ -24,7 +27,8 @@ interface CameraScannerProps {
 	onSwitchToImageMode: () => void;
 }
 
-type CameraStatus = 'starting' | 'active' | 'denied' | 'unsupported' | 'error';
+type CameraStatus =
+	'starting' | 'active' | 'denied' | 'unsupported' | 'error' | 'worker-failed';
 
 export default function CameraScanner({
 	onDetected,
@@ -39,6 +43,7 @@ export default function CameraScanner({
 	const cancelledRef = useRef(false); // getUserMedia 応答待ち中のアンマウント/停止を検知
 	const sessionRef = useRef(0);
 	const lastDecodeAtRef = useRef(0);
+	const workerFailuresRef = useRef(0); // Worker の失敗が続いた回数
 	const scanStateRef = useRef<ScanContinuityState>(null);
 	const onDetectedRef = useRef(onDetected);
 	onDetectedRef.current = onDetected;
@@ -115,6 +120,9 @@ export default function CameraScanner({
 			decodeFrame(imageData)
 				.then((symbols) => {
 					if (session !== sessionRef.current) return;
+					workerFailuresRef.current = countWorkerFailures(
+						workerFailuresRef.current,
+					);
 					const value = symbols[0]?.text ?? null;
 					const { isNewScan, nextState } = evaluateCameraDetection(
 						scanStateRef.current,
@@ -128,8 +136,18 @@ export default function CameraScanner({
 					flashTimeoutRef.current = setTimeout(() => setFlash(false), 250);
 					onDetectedRef.current(value);
 				})
-				.catch(() => {
+				.catch((error: unknown) => {
 					if (session !== sessionRef.current) return;
+					workerFailuresRef.current = countWorkerFailures(
+						workerFailuresRef.current,
+						error,
+					);
+					// 作り直しても失敗が続くなら、フレームごとに作り直さず理由を伝えて止める
+					if (shouldGiveUpWorker(workerFailuresRef.current)) {
+						stopCamera();
+						setStatus('worker-failed');
+						return;
+					}
 					// デコードエラーはフレーム単位で無視して継続
 					scanStateRef.current = evaluateCameraDetection(
 						scanStateRef.current,
@@ -142,7 +160,7 @@ export default function CameraScanner({
 				});
 		};
 		rafRef.current = requestAnimationFrame(loop);
-	}, []);
+	}, [stopCamera]);
 
 	const startCamera = useCallback(async () => {
 		if (!navigator.mediaDevices?.getUserMedia) {
@@ -153,6 +171,7 @@ export default function CameraScanner({
 		cancelledRef.current = false;
 		const session = ++sessionRef.current;
 		scanStateRef.current = null;
+		workerFailuresRef.current = 0;
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({
 				video: { facingMode: { ideal: 'environment' } },
@@ -267,15 +286,20 @@ export default function CameraScanner({
 		);
 	}
 
-	if (status === 'error') {
+	if (status === 'error' || status === 'worker-failed') {
 		return (
-			<div className="rounded-xl border border-destructive/50 bg-destructive/5 p-6 text-center space-y-3">
+			<div
+				role="alert"
+				className="rounded-xl border border-destructive/50 bg-destructive/5 p-6 text-center space-y-3"
+			>
 				<AlertTriangle
 					className="mx-auto h-8 w-8 text-destructive"
 					aria-hidden="true"
 				/>
 				<p className="text-sm text-foreground">
-					カメラの起動に失敗しました。別のアプリがカメラを使用していないかご確認のうえ、再度お試しください。
+					{status === 'worker-failed'
+						? WORKER_FAILURE_MESSAGE
+						: 'カメラの起動に失敗しました。別のアプリがカメラを使用していないかご確認のうえ、再度お試しください。'}
 				</p>
 				<Button variant="outline" size="sm" onClick={startCamera}>
 					再試行
