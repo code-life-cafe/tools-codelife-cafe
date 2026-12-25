@@ -47,3 +47,26 @@ export async function findTabPanelProblems(page: Page): Promise<string[]> {
 		return problems;
 	});
 }
+
+/**
+ * 名前のない切り替えタブの並び（role="tablist"）を列挙する（Issue #983）。
+ * 名前がないと、読み上げで何を切り替える並びかが伝わらない。axe はこれを違反にしない。
+ *
+ * 問題がなければ空配列を返す。並びが1つもない場合も問題として返す（検査対象の取り違えを防ぐ）。
+ */
+export async function findUnnamedTablists(page: Page): Promise<string[]> {
+	return page.evaluate(() => {
+		const tablists = Array.from(document.querySelectorAll('[role="tablist"]'));
+		if (tablists.length === 0) return ['role="tablist" の要素がない'];
+		return tablists
+			.filter((tablist) => {
+				const labelledBy = tablist.getAttribute('aria-labelledby') ?? '';
+				const labels = labelledBy
+					.split(/\s+/)
+					.map((id) => document.getElementById(id)?.textContent ?? '');
+				const name = labels.join('') || tablist.getAttribute('aria-label');
+				return !name?.trim();
+			})
+			.map((tablist) => `名前のない並び「${tablist.textContent?.trim()}」`);
+	});
+}

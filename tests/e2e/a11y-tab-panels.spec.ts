@@ -1,5 +1,8 @@
 import { expect, test } from './fixtures/base';
-import { findTabPanelProblems } from './helpers/tab-panels';
+import {
+	findTabPanelProblems,
+	findUnnamedTablists,
+} from './helpers/tab-panels';
 
 // 切替だけに使っているタブが、存在しないパネルを aria-controls で指さないこと（Issue #747 の5、axe aria-valid-attr-value）。
 // タブは切り替わる領域（パネル）を指し、パネルは選択中のタブで名前付けされる。矢印キーでの切替も維持する。
@@ -53,6 +56,7 @@ test.describe('切替タブとパネルの対応（#747）', () => {
 			}
 
 			expect(await findTabPanelProblems(page)).toEqual([]);
+			expect(await findUnnamedTablists(page)).toEqual([]);
 
 			const tablist = page.getByRole('tablist').nth(index);
 			const selected = tablist.getByRole('tab', { selected: true });
@@ -72,6 +76,41 @@ test.describe('切替タブとパネルの対応（#747）', () => {
 			await expect(panel).toHaveAccessibleName(
 				(await next.textContent())?.trim() ?? '',
 			);
+		});
+	}
+});
+
+// タブの並びに、何を切り替えるかが分かる名前があること（Issue #983）。
+// 上の CASES のページは同じテストの中で確かめる。ここは CASES にないページ。
+// ファイルの投入が必要な /favicon/・/image-mosaic/・/pdf-split/ は、それぞれの spec で検証する。
+const NAMED_TABLISTS: { path: string; names: string[] }[] = [
+	{ path: '/base64/', names: ['変換する対象'] },
+	{ path: '/char-count/', names: ['文字数制限の種類'] },
+	{ path: '/csv-editor/', names: ['編集画面の切り替え'] },
+	{ path: '/drip-coffee-guide/', names: ['画面の切り替え'] },
+	{ path: '/hash/', names: ['入力の方法'] },
+	{ path: '/image-base64/', names: ['変換の向き'] },
+	{ path: '/json-csv/', names: ['変換の向き'] },
+	{ path: '/phone-formatter/', names: ['入力モード切り替え'] },
+	{ path: '/uuid/', names: ['生成と判定の切り替え'] },
+	{ path: '/zipcode/', names: ['検索の方法'] },
+	// 同じページに2つある切替は、名前で区別できる
+	{ path: '/tax/', names: ['計算する対象', '税込・税抜の変換の向き'] },
+	{ path: '/text-diff/', names: ['比較モード', '差分の表示形式'] },
+];
+
+test.describe('切替タブの並びの名前（#983）', () => {
+	for (const { path, names } of NAMED_TABLISTS) {
+		test(`${path} の切替に「${names.join('」「')}」の名前がある`, async ({
+			page,
+		}) => {
+			await page.goto(path);
+			const tablists = page.locator('[role="tablist"]');
+			await expect(tablists).toHaveCount(names.length);
+			for (const [index, name] of names.entries()) {
+				await expect(tablists.nth(index)).toHaveAttribute('aria-label', name);
+			}
+			expect(await findUnnamedTablists(page)).toEqual([]);
 		});
 	}
 });
