@@ -199,8 +199,8 @@ test('図の中でテーマを指定したときだけ、画面側の色を混�
 	for (const [config, expected, nodeFill] of [
 		['fontSize: 16', undefined, '#123456'],
 		['theme: dark', '#333333', '#1f2020'],
-		// 知らない名前は、既定の明るい配色で描かれる
-		['theme: dark-mode', '#ffffff', '#f0f1fe'],
+		// 知らない名前は、「標準」の配色で描かれる
+		['theme: dark-mode', '#ffffff', '#ececff'],
 		[
 			`theme: base\n  themeVariables:\n    background: '#111827'`,
 			'#111827',
@@ -317,6 +317,25 @@ test('リンク付きのタスク名を、棒の中でも、暗い背景に出�
 			`%%{init: ${JSON.stringify({ themeVariables: { taskBkgColor: bar } })}}%%\n`,
 		);
 		assert.deepEqual(linked, { bar, name, outside: false });
+	}
+});
+
+test('知らないテーマ名を書いた図は、v12 までと同じく「標準」の配色で描く（#990・#1001）', async () => {
+	const draw = async (theme: string) => {
+		const { svg, ownBackground } = await renderMermaidSvg(
+			`%%{init: {"theme": "${theme}"}}%%\nflowchart TD\n subgraph G\n A --> B\n end`,
+			'unknown',
+			'dark',
+		);
+		return [svg.replace(/mermaid-render-unknown-\d+/g, ''), ownBackground];
+	};
+	const standard = await draw('default');
+	// auto は v13 だけの名前。constructor は、名前の表を引くときに、表にない値が見つかる名前
+	for (const theme of ['dark-mode', 'Dark', 'null', 'auto', 'constructor']) {
+		assert.deepEqual(await draw(theme), standard, theme);
+	}
+	for (const theme of ['dark', 'forest', 'neutral', 'base', 'neo', 'redux']) {
+		assert.notDeepEqual(await draw(theme), standard, theme);
 	}
 });
 
