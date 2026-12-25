@@ -54,10 +54,6 @@ function readSurface(element: Element, style: CSSStyleDeclaration): Paint {
 	if (element instanceof SVGGeometryElement && element.localName !== 'line') {
 		return readPaint(style.fill, style.fillOpacity, style.opacity);
 	}
-	// 段落を中に持つ span（inline）の背景は、画面には描かれない
-	if (element instanceof HTMLElement && style.display !== 'inline') {
-		return readPaint(style.backgroundColor, style.opacity);
-	}
 	return readPaint('none');
 }
 
@@ -83,11 +79,8 @@ export function suitsDarkBackground(
 		const surfaces: (Paint & { box: DOMRect })[] = [];
 		for (const element of stage.querySelectorAll('svg *')) {
 			const box = element.getBoundingClientRect();
-			// 画面に出ない要素。大きさは 0 だが、Safari の WebKit は defs などの中の図形にも大きさを返す
+			// 画面に出ない要素
 			if (box.width === 0 && box.height === 0) continue;
-			if (element.closest('clipPath, defs, marker')) continue;
-			// 矢印の番号は、矢印の端の丸（marker）に載る。丸の位置は測れず、背景に載る文字と間違える
-			if (element.matches('.sequenceNumber')) continue;
 			const style = getComputedStyle(element);
 			const surface = readSurface(element, style);
 			if (surface.alpha > 0) surfaces.push({ ...surface, box });
@@ -105,10 +98,7 @@ export function suitsDarkBackground(
 				);
 				if (!hasText) continue;
 				kind = 'text';
-				ink = readPaint(
-					element instanceof SVGElement ? style.fill : style.color,
-					style.opacity,
-				);
+				ink = readPaint(style.fill, style.opacity);
 			}
 
 			const x = (box.left + box.right) / 2;
