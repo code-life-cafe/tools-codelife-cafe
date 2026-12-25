@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { SAMPLE_MERMAID_CODES } from '../../src/lib/tools/mermaid.ts';
 import { expect, test } from './fixtures/base.ts';
 import { textContrast } from './helpers/contrast.ts';
 
@@ -836,6 +837,31 @@ flowchart TD
 		expect(small.natural.width).toBeLessThan(small.inner.width);
 		expect(small.shown.width).toBeCloseTo(small.natural.width, 0);
 		expect(small.shown.height).toBeCloseTo(small.natural.height, 0);
+	});
+
+	test('ガントチャートのタスク名は、画面の幅が変わっても、読める大きさのまま（#1001）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		for (const width of [390, 1280]) {
+			await page.setViewportSize({ width, height: 844 });
+			// 幅を変えただけでは描き直さないので、別の図を描いてから戻す
+			await drawDiagram(page, 'flowchart TD\nA[受付] --> B[終了]', '終了');
+			const svg = await drawDiagram(
+				page,
+				SAMPLE_MERMAID_CODES.gantt.code,
+				'要件定義',
+			);
+			const fontSize = await svg
+				.locator('text', { hasText: '要件定義' })
+				.evaluate(
+					(text: SVGTextElement) =>
+						Number.parseFloat(getComputedStyle(text).fontSize) *
+						(text.getScreenCTM()?.a ?? 0),
+				);
+			expect(fontSize, `幅${width}px`).toBeGreaterThan(5);
+		}
 	});
 
 	test('全画面では、横に長い図は幅いっぱい、縦に長い図は上下が切れずに表示される（#976）', async ({

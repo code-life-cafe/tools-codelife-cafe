@@ -411,12 +411,41 @@ test('描いた図に、読み上げに使う名前を付ける（#1001）', asy
 	const root = async (code: string) =>
 		(await renderMermaidSvg(code, 'name')).svg.match(/^<svg [^>]*>/)?.[0] ?? '';
 	const plain = await root('flowchart TD\n A --> B');
-	assert.match(plain, / role="img"/);
+	// 画像（img）とみなされると、中の文字とリンクが読み上げに出ない
+	assert.match(plain, / role="graphics-document document"/);
 	assert.match(plain, / aria-label="Mermaidの図"/);
 	// 図の中で名前を付けた図は、その名前のまま
 	const named = await root('flowchart TD\n accTitle: 受付の流れ\n A --> B');
+	assert.match(named, / role="graphics-document document"/);
 	assert.match(named, / aria-labelledby="[^"]+"/);
 	assert.doesNotMatch(named, / aria-label=/);
+});
+
+test('ガントチャートだけを、ページの幅で組む（#1001）', async (t) => {
+	const widthOf = async (code: string) => {
+		const { svg } = await renderMermaidSvg(code, 'width');
+		return Number(svg.match(/ viewBox="0 0 (\S+)/)?.[1]);
+	};
+	const gantt = SAMPLE_MERMAID_CODES.gantt.code;
+	const wideFlow = `flowchart LR\n ${[...'ABCDEFGHIJ'].join(' --> ')}`;
+	const flowWidth = await widthOf(wideFlow);
+	assert.ok(flowWidth > 390);
+
+	t.after(() => Reflect.deleteProperty(globalThis, 'document'));
+	for (const clientWidth of [390, 1600]) {
+		Object.defineProperty(globalThis, 'document', {
+			configurable: true,
+			value: { body: { clientWidth } },
+		});
+		assert.equal(await widthOf(gantt), clientWidth);
+		// 図の中で幅を指定した図は、その幅のまま
+		assert.equal(
+			await widthOf(`---\nconfig:\n  gantt:\n    useWidth: 800\n---\n${gantt}`),
+			800,
+		);
+		// 幅を渡すと、横に長いフローチャートは縦に組み替わる
+		assert.equal(await widthOf(wideFlow), flowWidth);
+	}
 });
 
 test('同じ図は、何度描いても同じ絵になる（#1001）', async () => {

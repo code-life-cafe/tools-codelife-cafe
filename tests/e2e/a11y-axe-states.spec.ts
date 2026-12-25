@@ -76,5 +76,24 @@ for (const theme of ['light', 'dark'] as const) {
 				list.getByRole('button', { name: /^compress-alpha\.png.*比較$/ }),
 			).toBeVisible();
 		});
+
+		test('リンクのある Mermaid の図（#1001）', async ({ page }) => {
+			await page.goto('/mermaid/');
+			await expectTheme(page);
+			const editorTab = page.getByRole('tab', { name: 'コード入力' });
+			const isTabbed = await editorTab.isVisible();
+			if (isTabbed) await editorTab.click();
+			await page
+				.locator('textarea')
+				.fill(
+					'flowchart LR\n A[公式] --> B\n click A "https://example.com/" "説明"',
+				);
+			if (isTabbed) await page.getByRole('tab', { name: 'プレビュー' }).click();
+			const frame = '[aria-label^="Mermaidダイアグラムのプレビュー"]';
+			await expect(
+				page.locator(frame).getByRole('link', { name: '公式' }),
+			).toBeVisible();
+			await expectNoViolations(page, frame);
+		});
 	});
 }
