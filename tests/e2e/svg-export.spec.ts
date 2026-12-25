@@ -35,6 +35,16 @@ async function saveAndOpenSvg(page: Page, button: string) {
 const mermaidPreview = (page: Page) =>
 	page.locator('[aria-label^="Mermaidダイアグラムのプレビュー"]');
 
+/** プレビューの枠の背景色（RGBA） */
+const previewColor = (page: Page) =>
+	mermaidPreview(page).evaluate((el) => {
+		const ctx = document.createElement('canvas').getContext('2d');
+		if (!ctx) throw new Error('Canvasを作成できません');
+		ctx.fillStyle = getComputedStyle(el).backgroundColor;
+		ctx.fillRect(0, 0, 1, 1);
+		return [...ctx.getImageData(0, 0, 1, 1).data];
+	});
+
 async function selectMermaidTheme(page: Page, name: string) {
 	await page.getByRole('combobox', { name: 'テーマ' }).click();
 	await page.getByRole('option', { name, exact: true }).click();
@@ -189,27 +199,19 @@ test('Mermaid: PNGの背景は、プレビューと同じ色になる', async ({
 }) => {
 	await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
 	await createToolPage('mermaid').goto();
-	const previewColor = () =>
-		mermaidPreview(page).evaluate((el) => {
-			const ctx = document.createElement('canvas').getContext('2d');
-			if (!ctx) throw new Error('Canvasを作成できません');
-			ctx.fillStyle = getComputedStyle(el).backgroundColor;
-			ctx.fillRect(0, 0, 1, 1);
-			return [...ctx.getImageData(0, 0, 1, 1).data];
-		});
 	const pngCorner = async () => [
 		...(await savePng(page, 'PNG保存')).rgba.subarray(0, 4),
 	];
 
 	await drawMermaid(page, 'flowchart LR\n A[DARK]', 'DARK');
-	const dark = await previewColor();
+	const dark = await previewColor(page);
 	expect(dark[0]).toBeLessThan(50);
 	expect(await pngCorner()).toEqual(dark);
 
 	// 「標準」テーマのプレビューは、ダークモードでも白背景
 	await page.getByRole('combobox', { name: 'テーマ' }).click();
 	await page.getByRole('option', { name: '標準' }).click();
-	await expect.poll(previewColor).toEqual([255, 255, 255, 255]);
+	await expect.poll(() => previewColor(page)).toEqual([255, 255, 255, 255]);
 	expect(await pngCorner()).toEqual([255, 255, 255, 255]);
 });
 
@@ -275,10 +277,10 @@ for (const [theme, colorScheme] of [
 	});
 }
 
-const WHITE = [255, 255, 255];
-const NEAR_BLACK = [23, 23, 23];
+const WHITE = [255, 255, 255, 255];
+const NEAR_BLACK = [23, 23, 23, 255];
 
-/** 図を描き、保存した PNG の背景の色と、文字のコントラスト比を確かめる */
+/** 図を描き、プレビューの枠と保存した PNG の背景の色、文字のコントラスト比を確かめる */
 async function expectReadableOn(
 	background: number[],
 	page: Page,
@@ -291,7 +293,8 @@ async function expectReadableOn(
 	const previewTab = page.getByRole('tab', { name: 'プレビュー' });
 	if (await previewTab.isVisible()) await previewTab.click();
 	const png = await savePng(page, 'PNG保存');
-	expect([...png.rgba.subarray(0, 3)]).toEqual(background);
+	expect([...png.rgba.subarray(0, 4)]).toEqual(background);
+	expect(await previewColor(page)).toEqual(background);
 	for (const label of labels) {
 		const text = svg.getByText(label, { exact: true });
 		const ratio = await measureText(text, png);
@@ -329,6 +332,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				);
 			});
 		}
+		await test.step('図の種類の欄に書いたテーマ', () =>
+			expectReadableOn(
+				NEAR_BLACK,
+				page,
+				`%%{init: {'flowchart': {'theme': 'dark'}}}%%\nflowchart LR\n subgraph G[SECTION GROUP]\n A[SECTION NODE]\n end`,
+				['SECTION GROUP', 'SECTION NODE'],
+			));
 	});
 }
 

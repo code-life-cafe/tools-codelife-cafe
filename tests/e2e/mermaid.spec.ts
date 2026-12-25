@@ -545,6 +545,19 @@ flowchart TD
 		await expect(
 			page.getByText('AI構文・日本語全角記号エラーを自動修復しました'),
 		).toHaveCount(0);
+
+		// テーマを図の種類の欄に書いても、色の設定が反映される
+		await drawDiagram(
+			page,
+			`%%{init: {'flowchart': {'theme': 'base'}, 'themeVariables': {'primaryColor': '#0066cc'}}}%%
+flowchart TD
+  A[種類の欄]`,
+			'種類の欄',
+		);
+		await expect(svg.locator('.node rect').first()).toHaveCSS(
+			'fill',
+			'rgb(0, 102, 204)',
+		);
 	});
 
 	test('横に長い図は枠の幅いっぱい、枠に収まる図は等倍で表示される（#976）', async ({

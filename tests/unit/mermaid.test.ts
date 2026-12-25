@@ -191,6 +191,9 @@ test('図の中でテーマを指定したときだけ、画面側の色を混�
 		],
 		// 文字列でないテーマ名でも、エラーにしない
 		['theme: 123', { svg: '<svg/>', ownBackground: 'white' }],
+		// 図の種類の欄のテーマ。ほかの種類の欄は、この図には使われない
+		['flowchart:\n    theme: dark', { svg: '<svg/>', ownBackground: '#333' }],
+		['sequence:\n    theme: dark', { svg: '<svg/>' }],
 	] as const) {
 		const drawing = await renderMermaidSvg(
 			`---\nconfig:\n  ${config}\n---\nflowchart TD\n A --> B`,
