@@ -629,6 +629,7 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			['flowchart TD\n  A[申請] --> B（株）山田)', '申請株）山田'],
 			['flowchart TD\n  A（1）受付) →|甲→乙| B[確認]', '甲→乙1）受付確認'],
 			['flowchart TD\n  A[申請] --> B（1）受付):::重要', '申請1）受付'],
+			['flowchart TD\n  A[申請] -->|はい| B（1）受付)', 'はい申請1）受付'],
 			['flowchart TD\n  A（1)受付） --> B[確認]', '1)受付確認'],
 			['flowchart TD\n  A（受付(窓口） --> B[確認]', '受付(窓口確認'],
 			// かっこの数が合う「SNS（広告）運用（仮）」は、1つの文字
@@ -778,7 +779,12 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			assert.equal(repair.repairedCode, chart, note);
 			assert.equal(repair.isModified, true);
 			assert.ok(drawing);
-			assert.equal(repairMermaidCode(code).repairedCode, chart);
+			// 描けるかどうかを見ない repair_mermaid_code は、図の行かもしれない文を消さない
+			assert.equal(
+				repairMermaidCode(code).repairedCode.split('\n').length,
+				`${chart}\n\n${note}`.split('\n').length,
+				note,
+			);
 		}
 	});
 
@@ -812,6 +818,19 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 			[
 				'flowchart LR\nA → B\n\nA（申請を受け付ける。）\nB（内容を審査する。）',
 				'申請を受け付ける。内容を審査する。',
+			],
+			// 直すところが別にあっても、後ろの線と箱は残す
+			[
+				'graph TD\nA[申請] ーー＞ B{承認？}\n\nB ーー＞ C（承認を記録する。）\nB ーー＞ D（申請者に差し戻す。）',
+				'申請承認？承認を記録する。申請者に差し戻す。',
+			],
+			[
+				'flowchart TD\n    A[受付] --> B{承認？}\n    B -->|はい| C[出荷]\n\nB → D（申請者に差し戻す。）',
+				'はい受付承認？出荷申請者に差し戻す。',
+			],
+			[
+				'flowchart TD\n    A[受付(窓口)] --> B{承認？}\n\nメモ(承認は部長が行う。)',
+				'受付(窓口)承認？メモ(承認は部長が行う。)',
 			],
 		]);
 		// 図の行と見分けられない文は、消さず、箱にもしない
