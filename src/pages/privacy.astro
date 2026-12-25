@@ -51,8 +51,33 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
       <section class="space-y-3">
         <h2 class="text-xl font-semibold border-b border-border pb-2">4. アクセス解析・広告について</h2>
+        <p>本サイトでは、改善のために次の2種類の計測を行っています。どちらも Cookie を使用せず、個人を特定する目的では利用しません。</p>
+
+        <h3 class="pt-2 font-semibold">Cloudflare Web Analytics</h3>
         <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
-          <li>本サイトでは、Cloudflare Web Analytics を使用してページビュー数などの集計データを計測しています。このサービスは Cookie を使用せず、個人を識別・追跡する情報は収集しません。</li>
+          <li>ページビュー数などの集計データを計測しています。このサービスは Cookie を使用せず、個人を識別・追跡する情報は収集しません。</li>
+        </ul>
+
+        <h3 class="pt-2 font-semibold">サイト独自の匿名計測</h3>
+        <p>どのツールがどれくらい使われているかを知るため、次の項目を当サイトのサーバー（Cloudflare）へ送信し、記録しています。</p>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
+          <li><strong>ページを表示したとき:</strong> ページのパス（例: /json-formatter/）。URL の「?」以降は記録しません。</li>
+          <li><strong>ツールのページを操作したとき、ツールを実行したとき:</strong> ツール名、実行のきっかけ（ボタン、ファイルの選択、文字の入力、AIエージェントからの呼び出しなど）、二重に数えないための使い捨てのランダムなID。</li>
+          <li><strong>共有URLや保存済みの設定でツールを開いたとき:</strong> ツール名と、共有URL・保存済みの設定のどちらを使ったか。設定の中身は記録しません。</li>
+          <li><strong>サイト内のツールへのリンクを選んだとき（関連ツール、サイドメニュー、トップページの「目的から探す」）:</strong> 移動先と移動元のツール名、リンクのまとまりの名前、並び順。</li>
+          <li><strong>サイト内の検索で該当するツールがなかったとき:</strong> 検索語の文字数の区分、日本語を含むかどうか、単語の数、個人情報の可能性がある文字列や長い文字列かどうか。このうち記録するのは、文字数の区分と日本語を含むかどうかだけです。検索語そのものは送信しません。</li>
+          <li><strong>共通の項目:</strong> 日時と、アクセスの種別（人・AIエージェント・クローラー・不明）。種別は、ブラウザが送る User-Agent と、自動操作のブラウザかどうかの情報から判定します。ページの表示以外の記録には、同じタブでの操作をまとめて数えるためのランダムなIDも付きます。</li>
+        </ul>
+        <p>ツールに入力したテキスト、選択したファイルの内容やファイル名、処理結果は、この計測では送信しません。IPアドレスと User-Agent の原文は、この計測の記録に残しません。</p>
+        <p>記録は Cloudflare の Workers Analytics Engine に保存され、3か月で削除されます。件数などの集計結果は、その後も残す場合があります。</p>
+
+        <h3 class="pt-2 font-semibold">計測を行わないページ</h3>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
+          <li><a href="/transcribe/" class="text-primary underline underline-offset-2">文字起こし（ローカル）</a>と<a href="/video-compress/" class="text-primary underline underline-offset-2">動画圧縮・リサイズ</a>のページでは、上の2種類の計測をどちらも行いません。</li>
+        </ul>
+
+        <h3 class="pt-2 font-semibold">広告</h3>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
           <li>本サイトでは、第三者配信広告を表示していません。</li>
           <li>広告配信を目的としたサードパーティ Cookie は使用していません。</li>
         </ul>
@@ -66,6 +91,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <li><strong>ツール設定:</strong> 一部ツールの出力形式や表示モードなど、ユーザーが選択した設定を保存します。</li>
           <li>これらの設定はお使いのブラウザ内に保存され、当サイトのサーバーへ送信されません。</li>
         </ul>
+        <p>「4. アクセス解析・広告について」の匿名計測では、同じタブでの操作をまとめて数えるためのランダムなIDを、ブラウザの sessionStorage に保存し、計測データと一緒に送信します。このIDは通常、タブを閉じると消えます。氏名や端末の情報から作ったものではなく、Cookie や localStorage には保存しません。</p>
       </section>
 
       <section class="space-y-3">
@@ -93,6 +119,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <li>改定日: 2026年6月8日 — アクセス解析・広告の不使用、およびAIモデル取得通信について明記</li>
           <li>改定日: 2026年6月28日 — Cloudflare Web Analytics（Cookieレス・個人追跡なし）の導入に伴い記載を更新</li>
           <li>改定日: 2026年6月30日 — 入力データ非送信と匿名閲覧統計取得に関する表現の明文化および信頼バッジ表記との統一</li>
+          <li>改定日: 2026年12月26日 — サイト独自の匿名計測について、送信・記録する項目、保存期間、計測を行わないページを追記（計測の内容に変更はありません）</li>
         </ul>
       </section>
     </div>
