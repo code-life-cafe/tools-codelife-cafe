@@ -647,6 +647,10 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 				'flowchart TD\n  A[受付] --> B([確認]) --> C[完了]',
 			],
 			[
+				'flowchart TD\n  A［受付] --> B>確認］ --> C>"50％"］\n  C --> D［出荷］',
+				'flowchart TD\n  A[受付] --> B>確認] --> C>"50％"]\n  C --> D[出荷]',
+			],
+			[
 				'flowchart TD\n  A｛受付} --> B{{確認｝} --> C[完了]',
 				'flowchart TD\n  A{受付} --> B{{確認}} --> C[完了]',
 			],
