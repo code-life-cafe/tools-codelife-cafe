@@ -171,7 +171,10 @@ export function MarkdownPreviewPage() {
 				className="md:hidden"
 				panelIdBase={mobileTabsId}
 			>
-				<TabsList className="w-full grid grid-cols-2">
+				<TabsList
+					aria-label="表示の切り替え"
+					className="w-full grid grid-cols-2"
+				>
 					<TabsTrigger value="editor" className="gap-1.5">
 						<FileCode className="h-3.5 w-3.5" />
 						エディタ

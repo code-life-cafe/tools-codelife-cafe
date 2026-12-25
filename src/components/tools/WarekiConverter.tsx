@@ -309,7 +309,7 @@ export default function WarekiConverter() {
 					panelIdBase={rangeTabsId}
 					sharedPanel
 				>
-					<TabsList>
+					<TabsList aria-label="表示範囲">
 						{TABLE_RANGE_YEAR_OPTIONS.map((option) => (
 							<TabsTrigger key={option} value={String(option)}>
 								±{option}年

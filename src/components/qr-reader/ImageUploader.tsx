@@ -14,6 +14,13 @@ interface ImageUploaderProps {
 	/** ページへ貼り付けられた、まだ読み取っていない画像 */
 	pastedFiles?: File[] | null;
 	onPastedFilesTaken?: () => void;
+	/**
+	 * 結果を1つしか使わない画面で指定する。1つ見つかったら終え、
+	 * 読み取り中に新しい画像を入れたら、前の画像の残りは読まない
+	 */
+	singleResult?: boolean;
+	/** 画像を選ぶ欄。画像の読み取りへ切り替えたときにフォーカスを移すために使う */
+	dropzoneRef?: React.Ref<HTMLButtonElement>;
 }
 
 type BatchState = {
@@ -26,13 +33,18 @@ export default function ImageUploader({
 	onDecoded,
 	pastedFiles,
 	onPastedFilesTaken,
+	singleResult = false,
+	dropzoneRef,
 }: ImageUploaderProps) {
 	const [isDragOver, setIsDragOver] = useState(false);
 	const [batch, setBatch] = useState<BatchState>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [zeroDetectHint, setZeroDetectHint] = useState(false);
-	const cancelRef = useRef(false);
-	const runIdRef = useRef(0); // 実行中バッチを識別し、古いバッチの結果混入を防ぐ
+	// 読み取り中に足された画像を、足した回ごとに並べる。null なら読み取り中ではない
+	const queueRef = useRef<File[][] | null>(null);
+	// 読み取り中に親の設定（通知音など）が変わっても、最新の値で通知する
+	const onDecodedRef = useRef(onDecoded);
+	onDecodedRef.current = onDecoded;
 	const fileInputRef = useRef<HTMLInputElement>(null);
 
 	const validateBatch = useCallback((files: File[]): string | null => {
@@ -55,58 +67,73 @@ export default function ImageUploader({
 		return null;
 	}, []);
 
+	const stopReading = useCallback(() => {
+		queueRef.current = null;
+		setBatch(null);
+	}, []);
+
+	// 画面から消えたあとに結果を渡すと、そのとき使われている別の結果を上書きしてしまう
+	useEffect(() => stopReading, [stopReading]);
+
 	const processFiles = useCallback(
 		async (files: File[]) => {
+			// 前の画像についての案内は、新しい画像を入れた時点で古くなる
+			setZeroDetectHint(false);
 			const validationError = validateBatch(files);
-			if (validationError) {
-				setError(validationError);
+			setError(validationError);
+			if (validationError) return;
+
+			const runningQueue = singleResult ? null : queueRef.current;
+			if (runningQueue) {
+				runningQueue.push(files);
+				setBatch((prev) =>
+					prev ? { ...prev, total: prev.total + files.length } : prev,
+				);
 				return;
 			}
-			setError(null);
-			setZeroDetectHint(false);
-			cancelRef.current = false;
-			// 実行中バッチがあれば無効化し、新しいバッチだけが結果を反映できるようにする
-			const runId = ++runIdRef.current;
-			const isCurrentRun = () =>
-				runIdRef.current === runId && !cancelRef.current;
+
 			setBatch({ total: files.length, done: 0, currentFileName: null });
+			const queue = [files];
+			queueRef.current = queue;
+			let hasEmptyBatch = false;
 
-			let detectedAny = false;
+			// 読み取り中に push された分も、続けてこのループが読む
+			for (const batchFiles of queue) {
+				let detectedAny = false;
 
-			for (const file of files) {
-				if (!isCurrentRun()) break;
+				for (const file of batchFiles) {
+					setBatch((prev) =>
+						prev ? { ...prev, currentFileName: file.name } : prev,
+					);
 
-				setBatch((prev) =>
-					prev ? { ...prev, currentFileName: file.name } : prev,
-				);
-
-				try {
-					const symbols = await decodeImageFile(file.name, file);
-					// デコード待ちの間にキャンセル/新バッチ開始された場合は結果を破棄する
-					if (!isCurrentRun()) break;
-					if (symbols.length > 0) {
-						detectedAny = true;
-						onDecoded(
-							file.name,
-							symbols.map((s) => s.text),
-						);
+					let values: string[] = [];
+					try {
+						const symbols = await decodeImageFile(file.name, file);
+						values = symbols.map((s) => s.text);
+					} catch {
+						// 破損ファイル等はスキップして続行
 					}
-				} catch {
-					// 破損ファイル等はスキップして続行
-					if (!isCurrentRun()) break;
+					// 待っている間に止められた場合は、結果を破棄して終える
+					if (queueRef.current !== queue) return;
+
+					if (values.length > 0) {
+						detectedAny = true;
+						onDecodedRef.current(file.name, values);
+						if (singleResult) {
+							stopReading();
+							return;
+						}
+					}
+					setBatch((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
 				}
 
-				setBatch((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
+				if (!detectedAny) hasEmptyBatch = true;
 			}
 
-			if (runIdRef.current === runId) {
-				setBatch(null);
-				if (!detectedAny && !cancelRef.current) {
-					setZeroDetectHint(true);
-				}
-			}
+			stopReading();
+			setZeroDetectHint(hasEmptyBatch);
 		},
-		[validateBatch, onDecoded],
+		[validateBatch, singleResult, stopReading],
 	);
 
 	// 受け取ったらすぐ親の値を消す。残すと、タブを往復したときに同じ画像を読み直す
@@ -136,14 +163,10 @@ export default function ImageUploader({
 		[processFiles],
 	);
 
-	const handleCancel = useCallback(() => {
-		cancelRef.current = true;
-		setBatch(null);
-	}, []);
-
 	return (
 		<div className="space-y-3">
 			<button
+				ref={dropzoneRef}
 				type="button"
 				onDragOver={(e) => {
 					e.preventDefault();
@@ -155,6 +178,10 @@ export default function ImageUploader({
 				}}
 				onDrop={handleDrop}
 				onClick={() => fileInputRef.current?.click()}
+				onKeyDown={(e) => {
+					// 切り替えボタンで Enter を押し続けても、移った先のファイル選択まで開かない
+					if (e.repeat && e.key === 'Enter') e.preventDefault();
+				}}
 				className={`flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors cursor-pointer ${
 					isDragOver
 						? 'border-primary bg-primary/5'
@@ -202,7 +229,7 @@ export default function ImageUploader({
 							/>
 						</div>
 					</div>
-					<Button variant="ghost" size="sm" onClick={handleCancel}>
+					<Button variant="ghost" size="sm" onClick={stopReading}>
 						キャンセル
 					</Button>
 				</div>

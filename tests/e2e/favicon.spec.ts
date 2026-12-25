@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './fixtures/base';
-import { findTabPanelProblems } from './helpers/tab-panels';
+import {
+	findTabPanelProblems,
+	findUnnamedTablists,
+} from './helpers/tab-panels';
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'e2e', 'fixtures');
 const PNG_512 = path.join(FIXTURES, 'favicon-512.png');
@@ -101,6 +104,7 @@ test.describe('ファビコン生成', () => {
 	}) => {
 		await uploadAndWait(page, NON_SQUARE);
 		expect(await findTabPanelProblems(page)).toEqual([]);
+		expect(await findUnnamedTablists(page)).toEqual([]);
 
 		await page.getByRole('tab', { name: '余白をつける' }).focus();
 		await page.keyboard.press('ArrowRight');
