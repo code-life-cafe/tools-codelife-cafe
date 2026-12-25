@@ -1286,3 +1286,278 @@ test.describe('文字化け変換: 見た目・原因・元に戻せるかの早
 		}
 	});
 });
+
+/** 「元に戻す」の件数の文（読み上げの対象）。 */
+function restoreStatus(page: Page): Locator {
+	return page
+		.getByRole('tabpanel', { name: '文字化けを元に戻す', includeHidden: true })
+		.locator('[aria-live="polite"]');
+}
+
+/** 件数の文が変わらないまま候補や理由が変わったことを、読み上げに知らせる領域（画面には表示しない）。 */
+function restoreUpdateNotice(page: Page): Locator {
+	return page
+		.getByRole('tabpanel', { name: '文字化けを元に戻す', includeHidden: true })
+		.getByRole('status', { includeHidden: true });
+}
+
+/**
+ * ページの時計を止める。止めているあいだは `page.clock.runFor` で進めた分だけ時間がたつので、
+ * 知らせを出すまでの待ち時間を、1ミリ秒の単位で確かめられる。
+ * ページが操作できるようになってから呼ぶ（止めた時計では、部品の読み込みが始まらない）。
+ */
+async function pauseClock(page: Page): Promise<void> {
+	const start = new Date('2026-01-01T00:00:00Z');
+	await page.clock.install({ time: start });
+	await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+}
+
+/**
+ * 知らせの領域の内容が変わるたびに、内容と、そのときのページの時計を記録しはじめる。
+ * 返す関数は、記録を「内容と、記録を始めてからの経過ミリ秒」の並びで返す。
+ */
+async function recordNotice(
+	page: Page,
+	notice: Locator,
+): Promise<() => Promise<[string, number][]>> {
+	const startedAt = await notice.evaluate((element) => {
+		const log: [string, number][] = [];
+		(window as unknown as { noticeLog: [string, number][] }).noticeLog = log;
+		new MutationObserver(() => {
+			log.push([element.textContent ?? '', Date.now()]);
+		}).observe(element, {
+			childList: true,
+			characterData: true,
+			subtree: true,
+		});
+		return Date.now();
+	});
+	return async () => {
+		const log = await page.evaluate(
+			() => (window as unknown as { noticeLog: [string, number][] }).noticeLog,
+		);
+		return log.map(([text, at]) => [text, at - startedAt]);
+	};
+}
+
+test.describe('文字化け変換: 「元に戻す」の結果が変わったことを、読み上げで知らせる（#1003）', () => {
+	// 「こん」「こんに」「こんにち」「こんにちは」「東京」を UTF-8 で保存し、Shift_JIS として読んだ表示。どれも候補は1件。
+	const KON = '縺薙ｓ';
+	const KONNI = '縺薙ｓ縺ｫ';
+	const KONNICHI = '縺薙ｓ縺ｫ縺｡';
+	const KONNICHIWA = '縺薙ｓ縺ｫ縺｡縺ｯ';
+	const TOKYO = '譚ｱ莠ｬ';
+	// 「リスト」の文字化けの、最後の文字が欠けたもの。候補は「リス�」の1件で、理由が出る。
+	const LIST_CUT = '繝ｪ繧ｹ繝・';
+	const UPDATED = '復元の候補を更新しました。';
+	const NOT_FOUND = '復元の候補は見つかりませんでした。';
+	const found = (count: number) =>
+		`復元の候補が${count}件見つかりました。日本語として自然な順に並べています。`;
+
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('件数が同じまま候補が変わると、直後には出さず、ちょうど1秒たってから知らせる', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		await expect(notice).toHaveCount(1);
+		await expect(notice).toHaveText('');
+
+		// はじめて候補が出たときは、件数の文が変わる。そちらが読み上げられるので、重ねて知らせない。
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await expect(status).toHaveText(found(1));
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 件数は1件のまま、候補の内容と理由が変わる。件数の文は変わらない。
+		const history = await recordNotice(page, notice);
+		await input.fill(LIST_CUT);
+		await expect(first).toHaveValue('リス\ufffd');
+		await expect(page.locator('[data-reason="has-middle-dot"]')).toBeVisible();
+		await expect(status).toHaveText(found(1));
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([[UPDATED, 1000]]);
+
+		// 知らせが出ているあいだに変わると、いったん空にしてから、1秒後に入れ直す（内容が変わるので読み上げ直される）。
+		await input.fill(TOKYO);
+		await expect(first).toHaveValue('東京');
+		await expect(status).toHaveText(found(1));
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([
+			[UPDATED, 1000],
+			['', 1000],
+			[UPDATED, 2000],
+		]);
+	});
+
+	test('続けて変わるあいだは知らせず、入力が止まってから1回だけ知らせる', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		await input.fill(KON);
+		await expect(first).toHaveValue('こん');
+		await expect(status).toHaveText(found(1));
+
+		// 0.6秒おきに3回変える。どの変化からも、次の変化まで1秒たっていない。
+		const history = await recordNotice(page, notice);
+		await input.fill(KONNI);
+		await expect(first).toHaveValue('こんに');
+		await page.clock.runFor(600);
+		await input.fill(KONNICHI);
+		await expect(first).toHaveValue('こんにち');
+		await page.clock.runFor(600);
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await expect(status).toHaveText(found(1));
+		// 最後の変化（1.2秒の時点）から 0.999秒。最初の変化からは 2.199秒たっている。
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		expect(await history()).toEqual([]);
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+		expect(await history()).toEqual([[UPDATED, 2200]]);
+	});
+
+	test('理由だけが変わったときは知らせ、結果が同じときと、件数の文が変わったときは知らせない', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		const reasons = page.locator('[data-reason]');
+		await expect(notice).toHaveCount(1);
+
+		// 候補が出ない入力。案内の文から「見つかりませんでした」に変わるので、重ねて知らせない。
+		await input.fill('abc');
+		await expect(status).toHaveText(NOT_FOUND);
+		await expect(reasons).toHaveCount(1);
+		await expect(page.locator('[data-reason="ascii-only"]')).toBeVisible();
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 入力が変わっても、候補も理由も同じなら、知らせない。
+		await input.fill('abcd');
+		await expect(input).toHaveValue('abcd');
+		await expect(page.locator('[data-reason="ascii-only"]')).toBeVisible();
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 候補は0件のまま、下に出る理由だけが変わる。件数の文は変わらない。
+		await input.fill('こんにちは');
+		await expect(page.locator('[data-reason="no-pattern"]')).toBeVisible();
+		await expect(reasons).toHaveCount(1);
+		await expect(status).toHaveText(NOT_FOUND);
+		await page.clock.runFor(999);
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(1);
+		await expect(notice).toHaveText(UPDATED);
+
+		// 件数の文が変わったとき（0件 → 1件）は、その文が読み上げられるので、出ていた知らせを消して、重ねて知らせない。
+		await input.fill(KONNICHIWA);
+		await expect(status).toHaveText(found(1));
+		await expect(notice).toHaveText('');
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+
+		// 入力を消したとき（案内の文に戻る）も、知らせない。
+		await input.fill('');
+		await expect(status).toHaveText(
+			'テキストを貼り付けると、ここに候補が表示されます。',
+		);
+		await page.clock.runFor(3000);
+		await expect(notice).toHaveText('');
+	});
+
+	test('出した知らせは、しばらくすると消える。別のタブを開いているあいだも消え、戻っても残っていない', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const notice = restoreUpdateNotice(page);
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await input.fill(TOKYO);
+		await expect(first).toHaveValue('東京');
+		await page.clock.runFor(1000);
+		await expect(notice).toHaveText(UPDATED);
+
+		// 出してから5秒では残り、10秒では消えている。
+		await page.clock.runFor(5000);
+		await expect(notice).toHaveText(UPDATED);
+		await page.clock.runFor(5000);
+		await expect(notice).toHaveText('');
+
+		// 知らせが出ているあいだに「文字化けを作る」タブへ移る。パネルは隠れるだけで、残っている。
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await page.clock.runFor(1000);
+		await expect(notice).toHaveText(UPDATED);
+		await page.getByRole('tab', { name: '文字化けを作る' }).click();
+		await expect(input).toBeHidden();
+		await expect(notice).toHaveText(UPDATED);
+		// 隠れているあいだも、時間がたてば消える。戻ったときに、古い知らせは残っていない。
+		await page.clock.runFor(10_000);
+		await expect(notice).toHaveText('');
+		await page.getByRole('tab', { name: '文字化けを元に戻す' }).click();
+		await expect(input).toBeVisible();
+		await expect(first).toHaveValue('こんにちは');
+		await expect(notice).toHaveText('');
+	});
+
+	test('知らせは画面に表示せず、出ても候補の位置は変わらない。「作る」タブの知らせとは別に動く', async ({
+		page,
+	}) => {
+		await pauseClock(page);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const first = page.getByLabel('候補1', { exact: true });
+		const status = restoreStatus(page);
+		const notice = restoreUpdateNotice(page);
+		await input.fill(KONNICHIWA);
+		await expect(first).toHaveValue('こんにちは');
+		await input.fill(TOKYO);
+		await expect(first).toHaveValue('東京');
+		const before = {
+			status: await status.boundingBox(),
+			first: await first.boundingBox(),
+		};
+		await page.clock.runFor(1000);
+		await expect(notice).toHaveText(UPDATED);
+		expect({
+			status: await status.boundingBox(),
+			first: await first.boundingBox(),
+		}).toEqual(before);
+		// 読み上げ専用。画面には 1px 四方に切り取られて、見えない。
+		const box = await notice.boundingBox();
+		expect(box?.width).toBeLessThanOrEqual(1);
+		expect(box?.height).toBeLessThanOrEqual(1);
+		await expect(notice).toHaveCSS('position', 'absolute');
+		await expect(notice).toHaveCSS('overflow', 'hidden');
+		// 「作る」タブの知らせは、「元に戻す」の結果が変わっても出ない。
+		await expect(
+			page
+				.getByRole('tabpanel', { name: '文字化けを作る', includeHidden: true })
+				.getByRole('status', { includeHidden: true }),
+		).toHaveText('');
+	});
+});
