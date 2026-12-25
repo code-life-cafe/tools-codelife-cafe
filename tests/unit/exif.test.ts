@@ -956,3 +956,23 @@ test('EOI が欠けたまま次の画像（独自の EXIF を含む）が続い�
 	assert.equal(Buffer.from(result.data).includes(Buffer.from('Exif')), false);
 	assert.match(result.warnings[0], /追加データ/);
 });
+
+test('画像データ（SOS）までたどれない JPEG は、成功扱いにせずエラーにする（#1025）', () => {
+	const exifOnly = buildJpegWithExif(buildGpsTiff('II')).subarray(0, -6);
+	const cases: [string, number[]][] = [
+		['マーカーの同期が外れる', [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 7, 7, 7]],
+		['EXIF の途中で終わる', [...exifOnly.subarray(0, -3)]],
+		['EXIF の直後で終わる', [...exifOnly]],
+		['セグメントの長さが不正', [0xff, 0xd8, 0xff, 0xe0, 0, 1, 7, 7]],
+		['SOS なしで EOI が来る', [...exifOnly, 0xff, 0xd9]],
+		['SOS の途中で終わる', [0xff, 0xd8, 0xff, 0xda, 0, 12, 1, 2]],
+		['SOI だけ', [0xff, 0xd8, 0xff, 0xe0]],
+	];
+	for (const [name, bytes] of cases) {
+		assert.throws(
+			() => stripMetadata(new Uint8Array(bytes), 'jpeg'),
+			/画像データが見つからない/,
+			name,
+		);
+	}
+});
