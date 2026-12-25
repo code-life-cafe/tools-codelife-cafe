@@ -330,7 +330,7 @@ ${GANTT_NAMES.map(({ leftTask }) => leftTask).join('\n')}
 			.evaluate((el) => getComputedStyle(el).fill.match(/\d+/g)?.map(Number));
 		expect(contrast(band ?? [], NEAR_BLACK.slice(0, 3))).toBeGreaterThan(1.3);
 
-		// 図の中でリンクの色を指定した図は、その色のまま
+		// 図の中でリンクの色を指定しても、Mermaid v13 は読み飛ばす。リンクのない名前と同じ色で読める
 		const linked = ['LINK RIGHT', 'LINK ACTIVE LEFT', 'LINK CRIT LEFT'];
 		await expectReadableOn(
 			NEAR_BLACK,
@@ -338,8 +338,53 @@ ${GANTT_NAMES.map(({ leftTask }) => leftTask).join('\n')}
 			`${init}%%{init: {'themeVariables': {'taskTextClickableColor': '#80bfff'}}}%%\n${gantt('OWN COLOR')}`,
 			['OWN COLOR', ...linked],
 		);
+		const fill = (name: string) =>
+			text(name).evaluate((el) => getComputedStyle(el).fill);
 		for (const name of linked) {
-			await expect(text(name)).toHaveCSS('fill', 'rgb(128, 191, 255)');
+			expect(await fill(name)).toBe(await fill('ACTIVE RIGHT'));
+		}
+	});
+}
+
+// 棒の中に収まるタスク名。状態の組み合わせごとに、リンクのないものとあるもの
+const GANTT_BARS = [
+	['PLAIN', ''],
+	['ACTIVE', 'active, '],
+	['DONE', 'done, '],
+	['CRIT', 'crit, '],
+	['ACTIVE CRIT', 'active, crit, '],
+	['DONE CRIT', 'done, crit, '],
+].map(([name, state], i) => ({ name, link: `LINK ${name}`, state, i }));
+
+for (const [theme, colorScheme, background] of [
+	['標準', 'light', WHITE],
+	['ダーク', 'light', NEAR_BLACK],
+	['フォレスト', 'light', WHITE],
+	['モノクロ（自動）', 'light', WHITE],
+	['モノクロ（自動）', 'dark', NEAR_BLACK],
+] as const) {
+	test(`Mermaid: ガントチャートの棒の中のタスク名を、リンク付きでも読める（${theme}、サイトの表示 ${colorScheme}、#1001）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+		await expectReadableOn(
+			background,
+			page,
+			`gantt
+ title BARS
+ dateFormat YYYY-MM-DD
+ section S
+${GANTT_BARS.map(({ name, link, state, i }) => ` ${name} :${state}t${i}, 2026-01-05, 20d\n ${link} :${state}l${i}, 2026-01-05, 20d`).join('\n')}
+ click ${GANTT_BARS.map(({ i }) => `l${i}`).join(',')} href "https://example.com"`,
+			['BARS', ...GANTT_BARS.flatMap(({ name, link }) => [name, link])],
+		);
+		for (const { link } of GANTT_BARS) {
+			await expect(
+				mermaidPreview(page).getByText(link, { exact: true }),
+			).toHaveClass(/\btaskText\b/);
 		}
 	});
 }

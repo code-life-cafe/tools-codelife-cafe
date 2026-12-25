@@ -4,6 +4,7 @@ import {
 	assertMermaidModelNoExternalImages,
 	assertMermaidNoExternalImages,
 	assertMermaidSvgNoExternalImages,
+	MONO_THEME_VARIABLES,
 	removeExternalCssUrls,
 	renderMermaidSvg,
 	SAMPLE_MERMAID_CODES,
@@ -219,6 +220,103 @@ test('図の中でテーマを指定したときだけ、画面側の色を混�
 		);
 		assert.equal(ownBackground, expected, config);
 		assert.match(svg, new RegExp(`fill="${nodeFill}"`), config);
+	}
+});
+
+// ガントチャートの棒の状態。どれも、リンクのないもの（0）とあるもの（1）を描く
+const GANTT_STATES = [
+	'',
+	'active',
+	'done',
+	'crit',
+	'active, crit',
+	'done, crit',
+];
+
+/** ガントチャートを描き、状態ごとの、棒の色・名前の色・名前が棒の外に出たかを読む */
+async function drawGantt(
+	days: number,
+	theme: 'default' | 'dark' | 'forest' | 'base',
+	themeVariables?: Record<string, string>,
+	init = '',
+) {
+	const tasks = GANTT_STATES.flatMap((state, i) =>
+		[0, 1].map(
+			(link) =>
+				` タスクの名前 :${state && `${state}, `}t${i}${link}, 2026-01-05, ${days}d`,
+		),
+	);
+	const { svg } = await renderMermaidSvg(
+		`${init}gantt\n dateFormat YYYY-MM-DD\n section S\n 目盛りを広げる棒 :base, 2026-01-01, 40d\n${tasks.join('\n')}\n click ${GANTT_STATES.map((_, i) => `t${i}1`).join(',')} href "https://example.com"`,
+		'gantt',
+		theme,
+		themeVariables,
+	);
+	return GANTT_STATES.map((state, i) => {
+		const [plain, linked] = [0, 1].map((link) => {
+			const tag = (name: string) =>
+				svg.match(
+					new RegExp(`<${name} [^>]*data-id="t${i}${link}"[^>]*>`),
+				)?.[0];
+			const fill = (name: string) => tag(name)?.match(/ fill="([^"]*)"/)?.[1];
+			return {
+				bar: fill('rect'),
+				name: fill('text'),
+				outside: tag('text')?.includes('taskTextOutside'),
+			};
+		});
+		return { state, plain, linked };
+	});
+}
+
+test('ガントチャートの棒を、v12 までと同じ色で塗る（#1001）', async () => {
+	for (const [theme, plain, active, done, crit] of [
+		['default', '#8a90dd', '#bfc7ff', 'lightgrey', 'red'],
+		['dark', '#595c5c', '#81b1db', 'lightgrey', '#e83737'],
+		['forest', '#487e3a', '#cde498', 'lightgrey', 'red'],
+	] as const) {
+		const states = await drawGantt(20, theme);
+		assert.deepEqual(
+			states.map((state) => state.plain.bar),
+			[plain, active, done, crit, active, done],
+			theme,
+		);
+	}
+});
+
+test('リンク付きのタスク名を、棒の中でも、暗い背景に出ても読める色で描く（#987）', async () => {
+	const dark = MONO_THEME_VARIABLES.dark;
+	for (const [theme, themeVariables, init, outside] of [
+		['dark', undefined, '', 'lightgrey'],
+		['default', undefined, "%%{init: {'theme': 'dark'}}%%\n", 'lightgrey'],
+		['base', dark, '', dark.textColor],
+	] as const) {
+		for (const { state, plain, linked } of await drawGantt(
+			1,
+			theme,
+			themeVariables,
+			init,
+		)) {
+			assert.ok(plain.outside && linked.outside);
+			assert.equal(plain.name, outside, `${theme} ${state}`);
+			assert.equal(linked.name, outside, `${theme} ${state}・リンク`);
+		}
+	}
+	// 図の中で棒の色を指定した図。濃い紺（v13 のリンクの色）で読める棒では、その色のまま
+	for (const [bar, name] of [
+		['#1d4ed8', 'white'],
+		['#ef4444', 'black'],
+		['red', 'black'],
+		['hsl(220, 90%, 20%)', 'white'],
+		['#e0f2fe', '#003163'],
+	]) {
+		const [{ linked }] = await drawGantt(
+			20,
+			'default',
+			undefined,
+			`%%{init: ${JSON.stringify({ themeVariables: { taskBkgColor: bar } })}}%%\n`,
+		);
+		assert.deepEqual(linked, { bar, name, outside: false });
 	}
 });
 
