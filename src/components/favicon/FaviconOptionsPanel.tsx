@@ -56,7 +56,7 @@ export function FaviconOptionsPanel({
 					panelIdBase={fitPanelIdBase}
 					sharedPanel
 				>
-					<TabsList>
+					<TabsList aria-label="非正方形画像の収め方">
 						<TabsTrigger value="contain">余白をつける</TabsTrigger>
 						<TabsTrigger value="cover">中央をクロップ</TabsTrigger>
 					</TabsList>

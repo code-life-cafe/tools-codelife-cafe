@@ -132,7 +132,7 @@ export function SortPanel({
 								variant="ghost"
 								size="sm"
 								onClick={() => removeSortKey(idx)}
-								className="h-8 w-8 p-0 text-muted-foreground hover:text-red-600 ml-auto"
+								className="h-8 w-8 p-0 text-muted-foreground ml-auto"
 							>
 								<Trash2 className="h-4 w-4" />
 							</Button>

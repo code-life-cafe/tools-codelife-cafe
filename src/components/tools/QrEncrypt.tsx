@@ -608,7 +608,10 @@ export default function QrEncrypt() {
 			<Tabs defaultValue="encrypt">
 				<div className="flex justify-center sm:justify-start">
 					{/* 幅430px未満では、余白を詰めないと2つのタブがカードからはみ出す */}
-					<TabsList className="mb-4 bg-muted/50 p-1 rounded-xl max-[430px]:w-full">
+					<TabsList
+						aria-label="暗号化と復号の切り替え"
+						className="mb-4 bg-muted/50 p-1 rounded-xl max-[430px]:w-full"
+					>
 						<TabsTrigger
 							value="encrypt"
 							className="rounded-lg px-6 max-[430px]:px-1 max-[360px]:text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"

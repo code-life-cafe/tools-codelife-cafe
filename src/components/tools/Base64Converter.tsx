@@ -176,7 +176,10 @@ export default function Base64Converter() {
 		<div className="space-y-6">
 			<Tabs value={tab} onValueChange={setTab}>
 				<div className="flex justify-center sm:justify-start">
-					<TabsList className="mb-4 bg-muted/50 p-1 rounded-xl">
+					<TabsList
+						aria-label="変換する対象"
+						className="mb-4 bg-muted/50 p-1 rounded-xl"
+					>
 						<TabsTrigger
 							value="text"
 							className="rounded-lg px-6 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md transition-all font-medium"

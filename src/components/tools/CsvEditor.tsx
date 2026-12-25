@@ -610,7 +610,7 @@ export default function CsvEditor() {
 						size="sm"
 						onClick={() => setClearConfirmOpen(true)}
 						disabled={!inputText && !csvData}
-						className="h-8 flex-1 sm:flex-none text-destructive border-destructive/40 hover:text-destructive sm:ml-2"
+						className="h-8 flex-1 sm:flex-none text-destructive border-destructive/40 sm:ml-2"
 						aria-label="全消去（入力と編集内容をすべて消去）"
 					>
 						<Trash2 className="h-4 w-4 mr-1 sm:mr-2" />
@@ -726,7 +726,10 @@ export default function CsvEditor() {
 
 			{/* Main Tabs */}
 			<Tabs value={activeTab} onValueChange={setActiveTab}>
-				<TabsList className="grid w-full grid-cols-4 max-w-[600px]">
+				<TabsList
+					aria-label="編集画面の切り替え"
+					className="grid w-full grid-cols-4 max-w-[600px]"
+				>
 					<TabsTrigger value="input">テキスト</TabsTrigger>
 					<TabsTrigger value="edit" disabled={!csvData}>
 						<Table className="h-3.5 w-3.5 mr-1 hidden sm:inline" /> テーブル

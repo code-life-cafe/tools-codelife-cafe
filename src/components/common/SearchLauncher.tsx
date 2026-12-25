@@ -1,5 +1,6 @@
 import { type ComponentType, useEffect, useState } from 'react';
 import { prefetchWhenControlled } from '@/lib/prefetch-when-controlled';
+import { canOpenSearch } from '@/lib/search-open';
 
 type SearchModalComponent = ComponentType<{ initialOpen?: boolean }>;
 
@@ -22,8 +23,11 @@ function loadSearchModal(): Promise<SearchModalComponent> {
 }
 
 function requestOpen() {
+	if (!canOpenSearch()) return;
 	loadSearchModal().then(
 		(Component) => {
+			// 読み込みを待つ間にダイアログが開いた場合
+			if (!canOpenSearch()) return;
 			// ハイドレーション前に押された場合は、マウント時に開く
 			loadedModal = Component;
 			showModal?.(Component);

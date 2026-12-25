@@ -524,7 +524,7 @@ export default function SqlFormatter() {
 								size="sm"
 								onClick={() => setInput('')}
 								disabled={!input}
-								className="h-8 text-muted-foreground hover:text-foreground"
+								className="h-8 text-muted-foreground"
 							>
 								<Trash2 className="h-4 w-4 mr-1" />
 								クリア
