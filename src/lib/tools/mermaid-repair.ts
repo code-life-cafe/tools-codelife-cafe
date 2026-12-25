@@ -144,9 +144,9 @@ function findDiagramStart(lines: string[], headerIndex: number): number {
 /** 図の行にはなく、説明の文にだけある書き方。見出しと箇条書きは、文と並んでいるときだけ説明とみなす */
 const SENTENCE = /。[）」』)]*$/;
 const NOTE_MARK = /^(?:#+\s|\*\*|[-*・※]\s?|\d+[.)．]\s)|[:：]$/;
-/** 説明の文にはなく、図の行にだけある書き方。「確認する。 → 完了する。」は、箱の文字 */
+/** 説明の文にはなく、図の行にだけある書き方。「確認する。 → 完了する。」と「A（確認する。）」は、箱の文字 */
 const DIAGRAM_SYNTAX =
-	/--|==|-\.|~~~|[[\]{}|";]|:::|^%%|^acc(?:Title|Descr)|。\s*(?:→|ー+[>＞])/;
+	/--|==|-\.|~~~|[[\]{}|";]|:::|^%%|^acc(?:Title|Descr)|。\s*(?:→|ー+[>＞])|^\w+\s*[(（].*[)）]$/;
 
 /**
  * フローチャートの後ろに、空行をはさんで付いた説明の文を探す。
@@ -155,7 +155,7 @@ const DIAGRAM_SYNTAX =
 function findClosingText(lines: string[]): {
 	/** 始めの行。説明の文がなければ、行の数 */
 	start: number;
-	/** 取り除いてよいか。字下げのない図では、→ のある文を、図の行と見分けられない */
+	/** 取り除いてよいか。図の行と見分けられない文は、消さない */
 	isCertain: boolean;
 } {
 	const header = findDiagramHeader(lines);
@@ -176,18 +176,31 @@ function findClosingText(lines: string[]): {
 		if (DIAGRAM_SYNTAX.test(line) || !(isMarked || isSentence)) break;
 		hasSentence ||= isSentence;
 	}
-	const isFlat = lines
-		.slice(header + 1, start)
-		.some((line) => /^\S.*(?:→|--|==|-\.)/.test(line));
-	const hasArrow = lines.slice(start).some((line) => line.includes('→'));
-	return { start, isCertain: start < lines.length && !(isFlat && hasArrow) };
+	const body = lines.slice(header + 1, start).filter((line) => line.trim());
+	const isFlat = body.some((line) => /^(?!%%)\S/.test(line));
+	// 字下げのない図では、→ のある文は線かもしれず、「受付（確認する。）」は箱の文字かもしれない
+	const isAmbiguous = lines.slice(start).some((line) => {
+		const name = /^([^\s、。]+?)\s*[(（].*[)）]$/.exec(line.trim())?.[1];
+		return (
+			(isFlat && line.includes('→')) ||
+			(name && body.some((bodyLine) => bodyLine.includes(name)))
+		);
+	});
+	return {
+		start,
+		isCertain: start < lines.length && body.length > 0 && !isAmbiguous,
+	};
 }
 
 /**
  * AIが出力したMarkdownコードフェンスや前後の会話テキストを検出し、
  * 純粋なMermaidコードブロックを抽出する
  */
-export function extractMermaidCode(rawText: string): {
+export function extractMermaidCode(
+	rawText: string,
+	/** true なら、図の後ろの説明の文を残す。そのまま描ける図では、箱の文字かもしれない */
+	keepsClosingText = false,
+): {
 	code: string;
 	extracted: boolean;
 	fenceRemoved: boolean;
@@ -263,7 +276,7 @@ export function extractMermaidCode(rawText: string): {
 		break;
 	}
 	const closingText = findClosingText(lines);
-	if (closingText.isCertain) {
+	if (closingText.isCertain && !keepsClosingText) {
 		lines.splice(closingText.start);
 		extracted = true;
 	}
@@ -1166,13 +1179,13 @@ function normalizeIndent(line: string): string {
 	return line.replace(/^　+/gm, (spaces) => '  '.repeat(spaces.length));
 }
 
-/** 「ーー＞」「-ー>」「--＞」のような、全角や長音の混ざった線の終わりを、半角にする */
+/** 「ーー＞」「-ー>」「--＞」「-.-＞」のような、全角や長音の混ざった線の終わりを、半角にする */
 function normalizeArrows(syntax: string): string {
 	return syntax
 		.replace(/ーー＞/g, '-->')
 		.replace(/ーー>>/g, '-->>')
 		.replace(/(?<!ー)ー+(?=>)/g, '--')
-		.replace(/(--|==)＞/g, '$1>');
+		.replace(/(--|==|\.-)＞/g, '$1>');
 }
 
 export function replaceSyntaxZenkaku(
@@ -2130,6 +2143,7 @@ const SAFE_QUOTES_DESCRIPTION =
 export function repairMermaidCode(
 	rawInput: string,
 	scope: RepairScope = 'all',
+	keepsClosingText = false,
 ): MermaidRepairResult {
 	if (exceedsMaxCharacters(rawInput, MAX_REPAIR_INPUT_LENGTH)) {
 		return {
@@ -2147,7 +2161,7 @@ export function repairMermaidCode(
 		code: extractedCode,
 		extracted,
 		fenceRemoved,
-	} = extractMermaidCode(rawInput);
+	} = extractMermaidCode(rawInput, keepsClosingText);
 	if (fenceRemoved || extracted) {
 		changes.push({
 			lineNumber: 1,

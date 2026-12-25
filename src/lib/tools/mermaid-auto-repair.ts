@@ -81,9 +81,12 @@ export async function drawWithRepair<T extends { svg: string }>(
 		});
 	}
 
+	// 後ろの説明の文は、そのままでは描けないときだけ外す。描けるなら、箱の文字かもしれない
+	let asIs = await attempt(repairMermaidCode(input, 'extract', true));
+	const keepsClosingText = asIs.drawing !== undefined;
 	/** 直す範囲を広げても同じコードなら、描き直さない */
 	const widen = (previous: RepairedDrawing<T>, scope: RepairScope) => {
-		const repair = repairMermaidCode(input, scope);
+		const repair = repairMermaidCode(input, scope, keepsClosingText);
 		return repair.repairedCode === previous.repair.repairedCode
 			? previous
 			: attempt(repair);
@@ -96,7 +99,7 @@ export async function drawWithRepair<T extends { svg: string }>(
 			? after
 			: before;
 
-	const asIs = await attempt(repairMermaidCode(input, 'extract'));
+	if (!asIs.drawing) asIs = await widen(asIs, 'extract');
 	if (!asIs.drawing) {
 		const closed = await widen(asIs, 'blocks');
 		return closed.drawing ? closed : widen(closed, 'all');
