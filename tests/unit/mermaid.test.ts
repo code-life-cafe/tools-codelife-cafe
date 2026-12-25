@@ -465,9 +465,12 @@ for (const [name, code, textClass, count] of [
 			const svg = await drawIn(code, theme, colors);
 			const labels = readLabels(svg, textClass, background);
 			assert.equal(labels.length, count, screen);
-			// 時期と出来事は、文字の色が同じで、箱の明るさが違う。ダークの8番目は、白でも黒でも、どちらかが 4.5 に届かない
+			// 時期と出来事は、文字の色が同じで、箱の明るさが違う。ダークの8番目は、白でも黒でも、どちらかが 4.5 に届かない。
+			// 12番目の文字の色は、年表の横軸と点線にも使われるので、替えない
 			const limit = (text: string) =>
-				screen === 'ダーク' && text === '出来事7' ? 4 : 4.5;
+				screen === 'ダーク' && /^(?:出来事7|(?:時期|年)11)$/.test(text)
+					? 4
+					: 4.5;
 			assert.deepEqual(
 				labels.filter(({ text, ratio }) => ratio < limit(text)),
 				[],
@@ -476,6 +479,15 @@ for (const [name, code, textClass, count] of [
 		}
 	});
 }
+
+test('年表の横軸・点線・矢じりの色は、文字の色を替えても変わらない（#1031）', async () => {
+	const svg = await drawIn(TIMELINE_CODE, 'dark');
+	const colors = [
+		...svg.matchAll(/<(?:line x1|path class="arrowhead")[^>]*>/g),
+	].map(([tag]) => attribute(tag, tag.startsWith('<line') ? 'stroke' : 'fill'));
+	// 時期ごとの点線12本と、横軸。それぞれに矢じりが付く
+	assert.deepEqual(colors, Array(26).fill('#d3d3d3'));
+});
 
 const C4_KINDS = ['System', 'Container', 'Component'].flatMap((kind) =>
 	['', 'Db', 'Queue'].flatMap((shape) => [
