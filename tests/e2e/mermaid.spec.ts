@@ -734,6 +734,37 @@ flowchart TD
 		]);
 	});
 
+	test('ラベルのタグとアイコンの指定は、図に文字のまま出ず、コードには残る（#1001）', async ({
+		page,
+		context,
+		createToolPage,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await createToolPage('mermaid').goto();
+		const code = `flowchart TD
+  A["fa:fa-user 利用者<br/><small>（会員）</small>"] --> B[<div>受付</div><div>確認</div>]`;
+		const svg = await drawDiagram(page, code, '利用者');
+		const frame = previewFrame(page);
+		for (const line of ['利用者', '（会員）', '受付', '確認']) {
+			await expect(frame.getByText(line, { exact: true })).toBeVisible();
+		}
+		await expect(svg).not.toContainText(/fa-user|small|div/);
+
+		await expect(page.getByText(/自動修復しました/)).toHaveCount(0);
+		await expect(page.locator('textarea')).toHaveValue(code);
+		await page.getByRole('button', { name: 'コピー' }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe(code);
+
+		await drawDiagram(
+			page,
+			'mindmap\n  root((読書))\n    T_小説_図鑑\n      ::icon(fa fa-book)',
+			'T_小説_図鑑',
+		);
+		await expect(svg).not.toContainText('fa-book');
+	});
+
 	test('図の先頭の %%{init: …}%% の設定が、修復ONでも図に反映される（#990）', async ({
 		page,
 		createToolPage,
