@@ -276,17 +276,28 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'qr-reader',
 		title: 'QRコード読み取り',
 		description:
-			'カメラや画像ファイルからQRコードを読み取り。URL・Wi-Fi・連絡先も判定。',
+			'パソコンの画像・スクショの貼り付けやカメラからQRコードを読み取り。URL・Wi-Fiも判定。',
 		href: '/qr-reader/',
 		icon: 'ScanLine',
 		categories: ['ユーティリティ'],
 		categoryColor: 'border-l-chart-2',
-		keywords: ['QR', 'コード', '読み取り', 'スキャン', 'カメラ'],
+		keywords: [
+			'QR',
+			'コード',
+			'読み取り',
+			'スキャン',
+			'カメラ',
+			'パソコン',
+			'画像',
+			'スクショ',
+			'スクリーンショット',
+		],
 		related: ['qr-generator', 'qr-restore', 'url-encoder'],
 		llmsFull: {
 			useCase:
 				'カメラ映像または画像ファイルからQRコードを読み取り、内容を一覧表示',
-			inputs: 'カメラ映像、または画像ファイル（PNG/JPG/WEBP/GIF）',
+			inputs:
+				'カメラ映像、または画像（PNG/JPG/WEBP/GIF。ファイル選択・ドラッグ＆ドロップ・貼り付け）',
 			outputs:
 				'読み取ったテキスト一覧（URL/Wi-Fi/連絡先/テキスト判定付き）、CSVエクスポート',
 			options: '自動保存のON/OFF、CSVエクスポート',

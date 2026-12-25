@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import AutosaveToggle from '@/components/qr-reader/AutosaveToggle';
 import BeepToggle from '@/components/qr-reader/BeepToggle';
 import CameraScanner from '@/components/qr-reader/CameraScanner';
@@ -19,6 +19,10 @@ import {
 } from '@/components/ui/dialog';
 import { tabsSharedPanelProps } from '@/components/ui/tabs';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import {
+	extractPastedImages,
+	shouldLeavePasteToTarget,
+} from '@/lib/image-paste';
 import {
 	addResult,
 	buildCsv,
@@ -43,6 +47,7 @@ export default function QrReader() {
 	const { trackRun } = useToolAnalytics('qr-reader');
 	const [mode, setMode] = useState<ScanMode>('camera');
 	const modeTabsId = useId();
+	const [pastedFiles, setPastedFiles] = useState<File[] | null>(null);
 	const [results, setResults] = useState<ScanResult[]>([]);
 	const [autosave, setAutosave] = useState(false);
 	// 複数画像の読み取り中に自動保存をOFFにしても、開始時の値で保存し続けないよう最新値を持つ
@@ -77,6 +82,31 @@ export default function QrReader() {
 	useEffect(() => {
 		return () => terminateWorker();
 	}, []);
+
+	// カメラのタブを開いたままでも貼り付けられるよう、ページ全体で受ける（#1005）
+	useEffect(() => {
+		const onPaste = (event: ClipboardEvent) => {
+			const images = extractPastedImages(event.clipboardData);
+			if (images.length === 0) return;
+			if (
+				shouldLeavePasteToTarget(
+					event.target as HTMLElement | null,
+					event.clipboardData,
+				)
+			) {
+				return;
+			}
+			// 自動保存の確認やサイト内検索を開いている間は、背後の表示を変えない
+			if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+			event.preventDefault();
+			setMode('image');
+			setPastedFiles(images);
+		};
+		document.addEventListener('paste', onPaste);
+		return () => document.removeEventListener('paste', onPaste);
+	}, []);
+
+	const clearPastedFiles = useCallback(() => setPastedFiles(null), []);
 
 	// --- トースト表示中のタイマーをアンマウント時にクリア ---
 	useEffect(() => {
@@ -182,7 +212,16 @@ export default function QrReader() {
 				</div>
 			</div>
 
-			<ModeTabs mode={mode} onModeChange={setMode} panelIdBase={modeTabsId} />
+			<div className="space-y-2">
+				<ModeTabs mode={mode} onModeChange={setMode} panelIdBase={modeTabsId} />
+				<p
+					className="hidden text-sm text-muted-foreground pointer-fine:block"
+					data-testid="qr-paste-hint"
+				>
+					スクリーンショットやコピーした画像は、Ctrl+V（Macは
+					⌘+V）で貼り付けても読み取れます。
+				</p>
+			</div>
 
 			<div {...tabsSharedPanelProps(modeTabsId, mode)} className="relative">
 				{mode === 'camera' ? (
@@ -192,7 +231,11 @@ export default function QrReader() {
 						onSwitchToImageMode={() => setMode('image')}
 					/>
 				) : (
-					<ImageUploader onDecoded={handleImageDecoded} />
+					<ImageUploader
+						onDecoded={handleImageDecoded}
+						pastedFiles={pastedFiles}
+						onPastedFilesTaken={clearPastedFiles}
+					/>
 				)}
 				<ScanToast message={toastMessage} reducedMotion={reducedMotion} />
 			</div>
