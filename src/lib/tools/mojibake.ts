@@ -776,8 +776,9 @@ export type GarbledText = {
 	unsupportedCount: number;
 	/**
 	 * 表示に含まれる、目に見えない文字や画面に表示できない文字の数
-	 * （改行・タブ以外の制御文字、ゼロ幅の文字、文字の方向を変える文字、U+00A0、U+00AD、私用領域など）。
-	 * 手で打ち直すと抜けて、元に戻せなくなる。
+	 * （改行・タブ以外の制御文字、ゼロ幅の文字、文字の方向を変える文字、U+00AD、私用領域、
+	 * ふつうの空白と見分けがつかない空白（U+00A0 や幅のある空白）など）。
+	 * 手で打ち直すと、抜けたり別の文字になったりして、元に戻せなくなる。
 	 */
 	hiddenCount: number;
 };
@@ -872,11 +873,13 @@ function matchesExceptLost(candidate: string, expected: string): boolean {
  * - 制御文字（U+0000〜U+001F、U+007F〜U+009F）。改行・復帰・タブは、見える形で表示されるので除く
  * - 既定では表示されない文字（ゼロ幅の文字、文字の方向を変える文字、U+00AD、異体字セレクタなど）
  * - 行・段落の区切り（U+2028・U+2029）と、注釈の区切り（U+FFF9〜U+FFFB）
- * - 改行しない空白（U+00A0）
+ * - ふつうの空白と見分けがつかない空白（改行しない空白 U+00A0、幅のある空白 U+2000〜U+200A・U+202F・U+205F、
+ *   オガム文字の空白 U+1680）。手で打ち直すと、別の空白になる。
+ *   キーボードで打てる、ふつうの空白（U+0020）と全角の空白（U+3000）は除く
  * - 私用領域（U+E000〜U+F8FF と、第15・16面）
  */
 const HIDDEN_CHAR_PATTERN =
-	/(?![\t\n\r])[\p{Cc}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u00a0\ufff9-\ufffb]/gu;
+	/(?![\t\n\r \u3000])[\p{Cc}\p{Co}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
 
 function countHidden(text: string): number {
 	return text.match(HIDDEN_CHAR_PATTERN)?.length ?? 0;
