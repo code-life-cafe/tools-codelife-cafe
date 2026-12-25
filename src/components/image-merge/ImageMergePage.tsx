@@ -11,6 +11,10 @@ import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { useSingleResultProcessing } from '@/lib/hooks/useSingleResultProcessing.ts';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import {
+	extractPastedImages,
+	shouldLeavePasteToTarget,
+} from '@/lib/image-paste';
 import { createId } from '@/lib/tools/image-common';
 import {
 	assertCanvasWithinLimit,
@@ -23,7 +27,6 @@ import {
 	DEFAULT_MERGE_OPTIONS,
 	drawMerged,
 	exportCanvas,
-	extractPastedImages,
 	type ImageSize,
 	loadImageBitmap,
 	MAX_FILE_COUNT,
@@ -31,7 +34,6 @@ import {
 	mergeImages,
 	releaseCanvas,
 	scaleLayout,
-	shouldLeavePasteToTarget,
 	validateBatch,
 	validateImageFile,
 	waitForNextPaint,
