@@ -194,7 +194,7 @@ export function ImageBase64Page() {
 
 	return (
 		<Tabs value={mode} onValueChange={handleModeChange}>
-			<TabsList className="w-full grid grid-cols-2">
+			<TabsList aria-label="変換の向き" className="w-full grid grid-cols-2">
 				<TabsTrigger value="encode" data-testid="tab-encode">
 					<FileImage className="h-4 w-4 mr-1" />
 					画像 → Base64

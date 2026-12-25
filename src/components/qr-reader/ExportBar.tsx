@@ -42,7 +42,7 @@ export default function ExportBar({
 					size="sm"
 					disabled={disabled}
 					onClick={() => setConfirmOpen(true)}
-					className="gap-1.5 text-destructive hover:text-destructive"
+					className="gap-1.5 text-destructive"
 				>
 					<Trash2 className="h-4 w-4" aria-hidden="true" />
 					全クリア

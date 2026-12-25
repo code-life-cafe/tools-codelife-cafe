@@ -369,7 +369,10 @@ export default function DummyDataGenerator() {
 									panelIdBase={formatTabsId}
 									sharedPanel
 								>
-									<TabsList className="grid w-full grid-cols-3">
+									<TabsList
+										aria-label="出力形式"
+										className="grid w-full grid-cols-3"
+									>
 										<TabsTrigger value="json">JSON</TabsTrigger>
 										<TabsTrigger value="csv">CSV</TabsTrigger>
 										<TabsTrigger value="tsv">TSV</TabsTrigger>

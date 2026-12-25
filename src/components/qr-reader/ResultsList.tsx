@@ -74,7 +74,7 @@ export default function ResultsList({ results }: ResultsListProps) {
 								href={r.rawValue}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-sm shadow-xs hover:bg-accent hover:text-accent-foreground transition-colors"
+								className="inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-sm shadow-xs hover:bg-[#0F766E] hover:text-accent-foreground dark:hover:bg-accent transition-colors"
 							>
 								<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
 								開く

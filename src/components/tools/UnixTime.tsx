@@ -215,7 +215,7 @@ export default function UnixTime() {
 				panelIdBase={modeTabsId}
 				sharedPanel
 			>
-				<TabsList>
+				<TabsList aria-label="変換する件数">
 					<TabsTrigger value="single">単体変換</TabsTrigger>
 					<TabsTrigger value="batch">一括変換</TabsTrigger>
 				</TabsList>

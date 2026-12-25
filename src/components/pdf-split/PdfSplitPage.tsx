@@ -283,7 +283,7 @@ export function PdfSplitPage() {
 							resetOutputs();
 						}}
 					>
-						<TabsList>
+						<TabsList aria-label="分割の方法">
 							<TabsTrigger value="range">範囲で分割</TabsTrigger>
 							<TabsTrigger value="extract">ページ抽出</TabsTrigger>
 							<TabsTrigger value="single">1ページずつ分割</TabsTrigger>

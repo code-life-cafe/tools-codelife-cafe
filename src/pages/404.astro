@@ -44,11 +44,11 @@ const popularTools = POPULAR_TOOL_IDS.map((id) =>
         <button
           type="button"
           id="not-found-search"
-          class="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring border border-input bg-background hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2"
+          class="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring border border-input bg-background hover:bg-[#0F766E] hover:text-accent-foreground dark:hover:bg-accent h-9 px-4 py-2"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
           ツールを検索
-          <kbd class="hidden md:inline rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-mono">Ctrl+K</kbd>
+          <kbd class="hidden md:inline rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground font-mono">Ctrl+K</kbd>
         </button>
       </div>
 
@@ -59,9 +59,9 @@ const popularTools = POPULAR_TOOL_IDS.map((id) =>
             <li>
               <a
                 href={tool.href}
-                class="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+                class="group flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground hover:bg-[#0F766E] hover:text-accent-foreground dark:hover:bg-accent transition-colors"
               >
-                <span class="text-primary" aria-hidden="true"><ToolIcon name={tool.icon} className="h-4 w-4" /></span>
+                <span class="text-primary group-hover:text-accent-foreground" aria-hidden="true"><ToolIcon name={tool.icon} className="h-4 w-4" /></span>
                 <span>{tool.title}</span>
               </a>
             </li>
