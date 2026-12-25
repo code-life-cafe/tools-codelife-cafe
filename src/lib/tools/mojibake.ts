@@ -59,6 +59,7 @@ export type MojibakeReason =
 	| 'latin-incomplete'
 	| 'has-middle-dot'
 	| 'partial-loss'
+	| 'ambiguous-reading'
 	| 'no-pattern';
 
 export type MojibakeResult = {
@@ -608,6 +609,30 @@ function rereadSteps(
 	return steps;
 }
 
+/** 次の文字の種類（nextCharKind）。 */
+const NEXT_UNKNOWN = 0;
+const NEXT_ORDINARY = 1;
+const NEXT_RARE = 2;
+
+/**
+ * 文字の1バイト目まで読んだ状態から、その文字の種類を分ける。同じ表示になる読み方が2通りあるときの手がかりにする。
+ * ありふれた文字（NEXT_ORDINARY）: 記号・全角の英数字・かな（A1〜A5）と、第1水準の漢字（B0〜CF）。
+ * まれな文字（NEXT_RARE）: ギリシャ文字・キリル文字（A6・A7）と、第2水準の漢字・拡張の漢字（D0〜FE）。
+ * 罫線（A8）と機種依存の記号（AD。丸数字など）は、表や注の番号として漢字のすぐあとにも現れるので、
+ * どちらにも入れない（手がかりにしない）。
+ */
+function nextCharKind(state: number): number {
+	if ((state & ~0xff) !== HAS_FIRST) return NEXT_UNKNOWN;
+	const first = state & 0xff;
+	if ((first >= 0xa1 && first <= 0xa5) || (first >= 0xb0 && first <= 0xcf)) {
+		return NEXT_ORDINARY;
+	}
+	if (first === 0xa6 || first === 0xa7 || (first >= 0xd0 && first <= 0xfe)) {
+		return NEXT_RARE;
+	}
+	return NEXT_UNKNOWN;
+}
+
 function asciiOnly(text: string): string {
 	let out = '';
 	for (let i = 0; i < text.length; i++) {
@@ -629,6 +654,13 @@ function asciiOnly(text: string): string {
  * 日本語らしさの点数では選ばない（漢字の多い文章で、別の文字を選んでしまうため）。ただし、かなの数が
  * ほかの読み方より KANA_MARGIN 以上少ない読み方は、成り立たないものとして捨てる（区切りがずれた読み方は、
  * かなの並ぶ部分が漢字や記号の並びになる）。これがないと、欠けのあとに続く長い部分がまるごと「�」になる。
+ *
+ * 同じ文字に Shift_JIS のバイト列が2つある文字（IBM拡張漢字）では、文字の区切りが同じまま、2通りの文章が
+ * 同じ表示になる（「博物」と「縛罟」、「既存」と「喜Ω」）。違うのは前後の2文字だけで、1文字目は同じ区の漢字、
+ * 2文字目は1バイト目が 1C だけ離れた文字になる。2文字目が、片方ではありふれた文字、もう片方ではまれな文字
+ * （nextCharKind）になるときだけ、ありふれた文字になるほうで読む。どちらもありふれた文字（「作り」と「笹占」、
+ * 「丁目」と「注移」）のときは選ばずに「�」にする。限界: 元の文章の2文字目がまれな文字（第2水準の漢字。
+ * 「寺澤」など）で、もう片方がありふれた文字（「試歎」）になるときは、誤ったほうを選ぶ。
  */
 function rereadShiftJisAsEucJp(text: string): string | null {
 	const table = getTable('shift_jis');
@@ -680,6 +712,25 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 	const restAt: Map<number, number>[] = new Array(cells.length + 1);
 	restAt[cells.length] = new Map([[AT_BOUNDARY, 0]]);
 	for (let i = cells.length - 1; i >= 0; i--) {
+		const cell = cells[i];
+		if (cell.kind === 'bytes' && cell.options.length > 1) {
+			// 同じ状態から、次の文字がありふれた文字になる読み方で最後まで読めるなら、まれな文字になる読み方は捨てる。
+			const ordinary = new Set<number>();
+			for (const step of stepsAt[i]) {
+				if (
+					nextCharKind(step.to) === NEXT_ORDINARY &&
+					restAt[i + 1].has(step.to)
+				) {
+					ordinary.add(step.from);
+				}
+			}
+			if (ordinary.size > 0) {
+				stepsAt[i] = stepsAt[i].filter(
+					(step) =>
+						!(ordinary.has(step.from) && nextCharKind(step.to) === NEXT_RARE),
+				);
+			}
+		}
 		const rest = new Map<number, number>();
 		for (const step of stepsAt[i]) {
 			const after = restAt[i + 1].get(step.to);
@@ -911,19 +962,29 @@ function countScored(text: string): number {
 	return count;
 }
 
-/** ASCII 以外の文字が、半角カタカナ・半角の記号（U+FF61〜U+FF9F）と「�」だけか。 */
-function isHalfWidthKatakanaOnly(text: string): boolean {
-	for (let i = 0; i < text.length; i++) {
-		const code = text.charCodeAt(i);
-		if (
-			code >= 0x80 &&
-			code !== REPLACEMENT &&
-			(code < 0xff61 || code > 0xff9f)
-		) {
-			return false;
+/**
+ * EUC-JP の文章を Shift_JIS として読んだ表示に現れる文字だけでできているか。
+ * EUC-JP の2バイトの文字は A1〜FE のバイトだけでできているので、Shift_JIS として読むと、半角カタカナ・
+ * 半角の記号（U+FF61〜U+FF9F）、1バイト目が E0 以上の文字（第2水準の漢字・IBM拡張漢字・私用領域の文字）、
+ * 「�」のどれかになる。ASCII はそのまま残る。漢字や私用領域の文字がまじる表示は、半角カタカナも
+ * 含むときだけ当てはまるものとする（半角カタカナのない表示は、ふつうの文章と区別できない）。
+ */
+function looksLikeEucJpReadAsShiftJis(text: string): boolean {
+	const table = getTable('shift_jis');
+	let halfWidthKatakana = false;
+	let others = false;
+	for (const char of text) {
+		const cp = char.codePointAt(0) as number;
+		if (cp < 0x80 || cp === REPLACEMENT) continue;
+		if (cp >= 0xff61 && cp <= 0xff9f) {
+			halfWidthKatakana = true;
+			continue;
 		}
+		const bytes = table.get(cp);
+		if (bytes?.length !== 2 || bytes[0] < 0xe0) return false;
+		others = true;
 	}
-	return true;
+	return halfWidthKatakana || !others;
 }
 
 function countKanji(text: string): number {
@@ -936,12 +997,14 @@ function countKanji(text: string): number {
 }
 
 /**
- * 半角カタカナだけの表示を「Shift_JIS の文章を EUC-JP として読んだもの」とみなすときの、漢字の数の上限。
+ * 半角カタカナの並ぶ表示を「Shift_JIS の文章を EUC-JP として読んだもの」とみなすときの、漢字の数の上限。
  * この読み方では、半角カタカナ1文字が、Shift_JIS で1バイト目が 8E の漢字（「実」「写」「漆」など）
- * 1文字になる。文章がこの漢字だけでできていることは考えにくいので、短い語（「実写」など）だけを候補にする。
+ * 1文字になる。文章がこの漢字ばかりでできていることは考えにくいので、短い語（「実写」など）だけを候補にする。
  * 半角カタカナが並ぶ表示の多くは、EUC-JP の文章を Shift_JIS として読んだもの。
  */
 const MAX_KANJI_FROM_HALF_WIDTH_KATAKANA = 2;
+/** 逆向きの読み方の候補を、正しい向きの候補のすぐ下に置くときの、順位の点数の差。 */
+const REVERSE_RANK_STEP = 0.01;
 
 /**
  * 文字化けしたテキストから、元の文の候補を日本語らしい順に返す。
@@ -973,7 +1036,9 @@ export function analyzeMojibake(input: string): MojibakeResult {
 	// EUC-JP と Shift_JIS の取り違えの候補の作り方（下の2つ）は、跡を含まない入力だけで変える。
 	// 跡として知らせるかは、欠けのない候補があるかで決まるので、跡を含む入力で候補を変えると、その判定も変わってしまう。
 	const rereadEucJp = !garbledReplacement;
-	const halfWidthKatakanaOnly = isHalfWidthKatakanaOnly(input);
+	const eucJpDisplay = rereadEucJp && looksLikeEucJpReadAsShiftJis(input);
+	// EUC-JP として読み直した結果に、同じ表示になる読み方が2通りあって決められない箇所（「�」）があるか。
+	let ambiguousReread = false;
 
 	if (hasNonAscii(input) && !traceOnly) {
 		for (const pair of PAIRS) {
@@ -998,15 +1063,20 @@ export function analyzeMojibake(input: string): MojibakeResult {
 								? MIDDLE_DOT_CODE_POINT
 								: undefined,
 						);
-			// 半角カタカナと「�」だけの入力では、逆向き（Shift_JIS の文章を EUC-JP として読んだ）の候補を、
-			// 欠けがなく漢字が少ないときだけ出す。「�」があるときは、残った半角カタカナだけが漢字になり、
+			// 入力に「�」がないのに読み直した結果に「�」があれば、同じ表示になる読み方が2通りあって決められない箇所。
+			if (reread?.includes('\ufffd') && !input.includes('\ufffd')) {
+				ambiguousReread = true;
+			}
+			// EUC-JP の文章を Shift_JIS として読んだ表示（半角カタカナの並び。漢字や私用領域の文字がまじることもある）
+			// では、逆向き（Shift_JIS の文章を EUC-JP として読んだ）の候補を、欠けがなく漢字が少ないときだけ出す。
+			// この読み方では、半角カタカナだけが決まった漢字になり、入力の「�」や漢字は読めずに残るので、
 			// 元の文章にない文字の並びになる。
 			if (
-				rereadEucJp &&
+				eucJpDisplay &&
 				pair.shownAs === 'euc-jp' &&
 				pair.actual === 'shift_jis' &&
-				halfWidthKatakanaOnly &&
 				(input.includes('\ufffd') ||
+					text.includes('\ufffd') ||
 					countKanji(text) > MAX_KANJI_FROM_HALF_WIDTH_KATAKANA)
 			) {
 				continue;
@@ -1083,6 +1153,18 @@ export function analyzeMojibake(input: string): MojibakeResult {
 		});
 	}
 
+	if (eucJpDisplay) {
+		// 逆向きの読み方の候補（短い語だけが残っている）は、正しい向きの候補より上に置かない。
+		const same = ranked.find(
+			(item) => item.candidate.id === 'euc-jp@shift_jis',
+		);
+		const reverse = ranked.find(
+			(item) => item.candidate.id === 'shift_jis@euc-jp',
+		);
+		if (same && reverse && reverse.rank >= same.rank) {
+			reverse.rank = same.rank - REVERSE_RANK_STEP;
+		}
+	}
 	ranked.sort(
 		(a, b) => b.rank - a.rank || a.candidate.lostCount - b.candidate.lostCount,
 	);
@@ -1123,7 +1205,14 @@ export function analyzeMojibake(input: string): MojibakeResult {
 			reasons.push('has-middle-dot');
 		}
 		if (reasons.length === 0) {
-			if (top.length > 0) {
+			if (
+				ambiguousReread &&
+				(top.length === 0 ||
+					top.some((candidate) => candidate.id === 'euc-jp@shift_jis'))
+			) {
+				// 入力に欠けはなく、同じ表示になる読み方が2通りあって決められない箇所だけが「�」になっている。
+				reasons.push('ambiguous-reading');
+			} else if (top.length > 0) {
 				reasons.push('partial-loss');
 			} else {
 				reasons.push(hasNonAscii(input) ? 'no-pattern' : 'ascii-only');
@@ -1151,6 +1240,8 @@ export const MOJIBAKE_REASON_MESSAGES: Record<MojibakeReason, string> = {
 		'Windows は、読み取れなかったデータを「・」に置き換えて表示します。元のデータと区別できないため、入力の「・」の箇所は復元できません（候補では「�」で示します）。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
 	'partial-loss':
 		'入力の一部が欠けている（文字の途中で切れている、表示のときに一部の文字が消えた、など）ため、「�」の箇所は復元できません。文字化けしている範囲を選び直して、コピーし直してください。',
+	'ambiguous-reading':
+		'この表示になる元の文章が2通りあり、表示からは決められない箇所があります（EUC-JP の文章を Shift_JIS として読み込むと、別々の漢字の並びが同じ表示になることがあります）。その箇所は「�」で示し、候補に出せる文字が残らないときは候補を出しません。文字化けする前のファイルやメールを、正しい文字コードで開き直してください。',
 	'no-pattern':
 		'対応している文字コードの取り違えには当てはまりませんでした。文字化けしていないか、途中で一部の文字が失われている可能性があります。',
 };

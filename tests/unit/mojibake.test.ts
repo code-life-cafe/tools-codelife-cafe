@@ -578,9 +578,7 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 				source,
 			);
 		}
-		assert.ok(
-			MOJIBAKE_REASON_MESSAGES['ambiguous-reading'].includes('2通り'),
-		);
+		assert.ok(MOJIBAKE_REASON_MESSAGES['ambiguous-reading'].includes('2通り'));
 	});
 
 	test('「�」が複数あって文字の区切りが決まらない範囲は「�」にし、ASCII で区切られた別の範囲は読む', () => {

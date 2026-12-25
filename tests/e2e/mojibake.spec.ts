@@ -368,6 +368,55 @@ test.describe('文字化け変換: EUC-JP の文章を Shift_JIS として読ん
 		).toHaveCount(0);
 	});
 
+	test('2通りに読める漢字の並びは、まれな文字にならない読み方で戻し、決められないときは理由を知らせる', async ({
+		page,
+	}) => {
+		const shownAs = (bytes: number[]) =>
+			page.evaluate((list) => {
+				const data = Uint8Array.from(list);
+				return {
+					source: new TextDecoder('euc-jp').decode(data),
+					display: new TextDecoder('shift_jis').decode(data),
+				};
+			}, bytes);
+		const input = page.getByLabel('文字化けしたテキスト');
+		const panel = page.getByRole('tabpanel', { name: '文字化けを元に戻す' });
+
+		// 「博物館」の EUC-JP のバイト列（文字コード表から書き起こした固定値）。「博」の2バイト目と「物」の1バイト目
+		// （EE CA）が IBM拡張漢字として表示される。「縛罟館」（C7 FB・E6 AA・B4 DB）も同じ表示になるが、
+		// 「罟」は第2水準の漢字なので、「博物館」のほうで読む。
+		const museum = await shownAs([0xc7, 0xee, 0xca, 0xaa, 0xb4, 0xdb]);
+		expect(museum.source).toBe('博物館');
+		expect(await shownAs([0xc7, 0xfb, 0xe6, 0xaa, 0xb4, 0xdb])).toEqual({
+			source: '縛罟館',
+			display: museum.display,
+		});
+		await input.fill(museum.display);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'博物館',
+		);
+		await expect(
+			panel.getByRole('listitem').filter({ hasText: '候補1' }),
+		).toContainText('欠けなし');
+		// 半角カタカナを漢字に読み替えた候補（Shift_JIS の文章を EUC-JP として読んだもの）は出さない。
+		await expect(page.getByLabel('候補2', { exact: true })).toHaveCount(0);
+
+		// 「作ります」（BA EE・A4 EA…）は「笹占ます」（BA FB・C0 EA…）と同じ表示になる。
+		// どちらもありふれた文字なので決めずに、その箇所を「�」にして、理由を知らせる。
+		const make = await shownAs([
+			0xba, 0xee, 0xa4, 0xea, 0xa4, 0xde, 0xa4, 0xb9,
+		]);
+		expect(make.source).toBe('作ります');
+		await input.fill(make.display);
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'\ufffdます',
+		);
+		await expect(
+			page.locator('[data-reason="ambiguous-reading"]'),
+		).toContainText('元の文章が2通り');
+		await expect(page.locator('[data-reason="partial-loss"]')).toHaveCount(0);
+	});
+
 	test('半角カタカナと「�」だけの入力から、漢字だけの候補を作らない', async ({
 		page,
 	}) => {
