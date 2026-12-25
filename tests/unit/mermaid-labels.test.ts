@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { mermaidRenderMcpTool } from '../../src/lib/tools/mermaid.mcp.ts';
 import { renderMermaidSvg } from '../../src/lib/tools/mermaid.ts';
+import {
+	hasMisreadUnderscore,
+	removeUndrawableLabelMarkup,
+} from '../../src/lib/tools/mermaid-labels.ts';
 import { generateWebMcpDescriptor } from '../../src/lib/webmcp/descriptor-generator.ts';
 
 /** 描いた図。id は描くたびに変わる */
@@ -188,6 +192,74 @@ describe('ラベルの書き方を外しても、ほかの所は変えない（#
 			],
 		]) {
 			assert.ok((await drawnText(code)).includes(expected), code);
+		}
+	});
+});
+
+describe('描く直前の本文の書き換え（#1001）', () => {
+	test('設定・コメント・リンク先・図形のアイコンの欄と、v13 が読める書き方は変えない', () => {
+		for (const code of [
+			'---\ntitle: <small>題</small>\n---\nflowchart LR\n  A[甲]',
+			'%%{init: {"themeVariables":\n {"x": "<small>fa:fa-car"}}}%%\nflowchart LR\n  A[甲]',
+			'flowchart LR\n  %% <small>メモ</small> fa:fa-car\n  A[甲]',
+			'flowchart LR\n  A[甲]\n  click A "https://example.com/?q=<small>&i=fa:fa-car" "<small>題</small>"',
+			'flowchart LR\n  A@{ shape: icon, icon: "fa:fa-car", label: "車" }',
+			'flowchart LR\n  A[前<br/><br/>後] --> B[<b>太字</b><sub>2</sub>]',
+			'flowchart LR\n  A[&lt;small&gt;] --> B[#lt;div#gt;]',
+			'flowchart LR\n  A[x <p ] --> B[y> z]',
+		]) {
+			assert.equal(removeUndrawableLabelMarkup(code, 'flowchart-v2'), code);
+		}
+	});
+
+	test('改行のタグと空白は、文字の間のものだけを残す', () => {
+		for (const [label, expected] of [
+			['前</small><br/><br/><small>後', '前<br/><br/>後'],
+			['前</div> <br/> <div>後', '前<br>後'],
+			['<small>前</small> <small>後</small>', '前 後'],
+			['fa:fa-car   車', '車'],
+			['<b>fa:fa-car 車</b>', '<b>車</b>'],
+		]) {
+			assert.equal(
+				removeUndrawableLabelMarkup(`flowchart\n A[${label}]`, 'flowchart-v2'),
+				`flowchart\n A[${expected}]`,
+			);
+		}
+		// 字下げが変わると、マインドマップの枝のつながり方が変わる
+		assert.equal(
+			removeUndrawableLabelMarkup(
+				'mindmap\n  中心\n    fa:fa-car 車\n    fa:fa-bus\n      子',
+				'mindmap',
+			),
+			'mindmap\n  中心\n    車\n    #160;\n      子',
+		);
+	});
+
+	test('日本語の隣の「_」が、同じ行に別の「_」とあるときだけ、読み違えるとみなす', () => {
+		for (const [code, expected] of [
+			['erDiagram\n  T_受注_明細', true],
+			['mindmap\n  売上_2026_04', true],
+			['mindmap\n  _x 顧客_ID', true],
+			['erDiagram\n  顧客_ID\n  商品_ID', false],
+			['erDiagram\n  user_id_name', false],
+			['mindmap\n  _強調_', false],
+		] as const) {
+			assert.equal(hasMisreadUnderscore(code), expected, code);
+		}
+	});
+
+	test('5万文字の入力でも、すぐに終わる', { timeout: 3000 }, () => {
+		for (const part of [
+			'<small>',
+			'</div> ',
+			'<p a="',
+			'fa:fa-a ',
+			' ',
+			'あ_',
+		]) {
+			const code = `flowchart LR\n  A[<p fa:fa-a${part.repeat(50_000 / part.length)}`;
+			removeUndrawableLabelMarkup(code, 'flowchart-v2');
+			hasMisreadUnderscore(code);
 		}
 	});
 });

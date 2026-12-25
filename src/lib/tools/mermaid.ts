@@ -1,6 +1,11 @@
 import type { InitializeConfig, MermaidConfig, Prepared } from 'mermaid';
 import { exceedsMaxCharacters } from '../string-length.ts';
 import { INVALID_XML_CHARS, svgToPngBlob } from '../svg-export.ts';
+import {
+	hasMisreadUnderscore,
+	removeUndrawableLabelMarkup,
+} from './mermaid-labels.ts';
+
 /**
  * Mermaidレンダリング・エクスポート共通ロジック
  * 完全クライアントサイド・securityLevel: 'strict' で動作
@@ -381,14 +386,23 @@ export async function renderMermaidSvg(
 		maxEdges: 500,
 		// 保存した図をブラウザ以外で開いても色が出るよう、CSS の変数ではなく実際の色で書き出す
 		output: { cssVariables: false },
+		// 図の種類によっては、ラベルを Markdown として読むのが既定
+		...(hasMisreadUnderscore(code) && { markdownAlwaysOn: false }),
 		...renderLimits,
 	};
 
 	const prepared: Prepared = await mermaid.prepare(code, { config });
 	assertMermaidModelNoExternalImages(own.diagramType, prepared.parse.model);
+	const drawnCode = removeUndrawableLabelMarkup(code, own.diagramType);
+	if (drawnCode !== code) {
+		// 書き換えで画像の構文が現れることもあるので、書き換えた後も同じように調べる
+		await assertMermaidNoExternalImages(drawnCode);
+		const { parse } = await mermaid.prepare(drawnCode, { config });
+		assertMermaidModelNoExternalImages(own.diagramType, parse.model);
+	}
 	const { svg } = await mermaid.render(
 		`mermaid-render-${containerId}-${Date.now()}`,
-		code,
+		drawnCode,
 		{ config },
 	);
 	assertMermaidSvgNoExternalImages(svg);
