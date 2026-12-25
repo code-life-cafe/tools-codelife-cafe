@@ -966,6 +966,10 @@ test('画像データ（SOS）までたどれない JPEG は、成功扱いに�
 		['セグメントの長さが不正', [0xff, 0xd8, 0xff, 0xe0, 0, 1, 7, 7]],
 		['SOS なしで EOI が来る', [...exifOnly, 0xff, 0xd9]],
 		['SOS の途中で終わる', [0xff, 0xd8, 0xff, 0xda, 0, 12, 1, 2]],
+		[
+			'余分なバイトがあり、寸法（SOF）がない',
+			[0xff, 0xd8, 0, 0, 0xff, 0xda, 0, 2, 0x11, 0xff, 0xd9],
+		],
 		['SOI だけ', [0xff, 0xd8, 0xff, 0xe0]],
 	];
 	for (const [name, bytes] of cases) {
@@ -984,7 +988,7 @@ const hasExifHeader = (data: Uint8Array) =>
 	Buffer.from(data).includes(Buffer.from('Exif\0\0'));
 
 test('画像データの後で構造が崩れた JPEG でも、後ろの画像の EXIF・GPS を出力しない（#1025）', () => {
-	const scan = [0xff, 0xd8, 0xff, 0xda, 0, 2, 0x11];
+	const scan = [0xff, 0xd8, 0xff, 0xc0, 0, 2, 0xff, 0xda, 0, 2, 0x11];
 	const cases: [string, number[]][] = [
 		['予約済みのマーカー', [...scan, 0xff, 0x10, 0, 2, 0x22, 0xff, 0xd9]],
 		[
@@ -1000,14 +1004,15 @@ test('画像データの後で構造が崩れた JPEG でも、後ろの画像�
 		assert.equal(hasExifHeader(input), true, name);
 		const result = stripMetadata(input, 'jpeg');
 		assert.equal(hasExifHeader(result.data), false, name);
-		assert.deepEqual([...result.data.subarray(0, 7)], scan, name);
+		assert.deepEqual([...result.data.subarray(0, scan.length)], scan, name);
 	}
 });
 
 test('どの1バイトが壊れても、EXIF を残したまま成功しない（#1025）', () => {
 	const main = [
 		...buildJpegWithExif(buildGpsTiff('MM')).subarray(0, -6),
-		...[0xff, 0xdb, 0, 5, 1, 2, 3, 0xff, 0xda, 0, 4, 1, 2, 0x11, 0xff, 0],
+		...[0xff, 0xc0, 0, 2, 0xff, 0xdb, 0, 5, 1, 2, 3],
+		...[0xff, 0xda, 0, 4, 1, 2, 0x11, 0xff, 0],
 		...[0x22, 0xff, 0xc4, 0, 4, 9, 9, 0xff, 0xda, 0, 2, 0x33, 0xff, 0xd9],
 	];
 	const original = withTrailingGpsImage(main);
@@ -1036,7 +1041,7 @@ test('どの1バイトが壊れても、EXIF を残したまま成功しない�
 
 test('余分なバイトがあっても開ける JPEG は、余分なバイトを除いて処理し、警告する（#1025）', () => {
 	const exif = [...buildJpegWithExif(buildGpsTiff('II')).subarray(2, -6)];
-	const image = [0xff, 0xda, 0, 2, 0x11, 0xff, 0xd9];
+	const image = [0xff, 0xc0, 0, 2, 0xff, 0xda, 0, 2, 0x11, 0xff, 0xd9];
 	const input = [0xff, 0xd8, ...exif, 0x12, 0x34, 0xff, 0x00, ...image];
 	const result = stripMetadata(new Uint8Array(input), 'jpeg');
 	assert.deepEqual([...result.data], [0xff, 0xd8, ...image]);
