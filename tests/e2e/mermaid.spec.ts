@@ -522,6 +522,91 @@ flowchart TD
 		await expect(textarea).toHaveValue('flowchart TD\n  A[開始] --> B[終了]');
 	});
 
+	test('正しい図は、自動修復がオンでも、オフのときと同じに描ける（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const autoRepair = page.getByRole('switch', { name: '日本語・AI修復' });
+		const notice = page.getByText(/自動修復しました/);
+		for (const [label, code] of [
+			[
+				'サービスを使う人',
+				'C4Context\n  title 全体\n  Person(customer, "顧客", "サービスを使う人")\n  System(web, "画面")\n  Rel(customer, web, "使う")',
+			],
+			[
+				'帯の中',
+				'sequenceDiagram\n  rect rgba(255,200,0,0.3)\n  客->>店: 帯の中\n  end',
+			],
+			[
+				'小説',
+				'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)\n    SNS（広告）',
+			],
+			['三つ目', 'block-beta\n  a["一つ目"] b(("二つ目")) c[("三つ目")]'],
+			[
+				'10：30 設計',
+				'---\nconfig:\n  gantt:\n    barHeight: 40\n---\ngantt\n  dateFormat YYYY-MM-DD\n  10：30 設計 :a1, 2026-03-02, 30d',
+			],
+			[
+				'未着手',
+				'---\nconfig:\n  kanban:\n    sectionWidth: 300\n---\nkanban\n  todo[未着手]\n    t1[調査]',
+			],
+			['平行四辺形', 'flowchart TD\n  A[/平行四辺形/] --> B[\\出力\\]'],
+		]) {
+			await autoRepair.uncheck();
+			const svg = await drawDiagram(page, code, label);
+			// id は描くたびに変わる
+			const readPicture = () =>
+				svg.evaluate((el) =>
+					el.outerHTML.replaceAll(el.id, '').replace(/ id="[^"]*"/g, ''),
+				);
+			const asWritten = await readPicture();
+			const id = await svg.evaluate((el) => el.id);
+			await autoRepair.check();
+			await expect.soft(svg, code).not.toHaveAttribute('id', id);
+			expect.soft((await readPicture()) === asWritten, code).toBe(true);
+			await expect.soft(notice, code).toHaveCount(0);
+		}
+	});
+
+	test('そのまま描けても、全角の矢印が線にならない図は、直して知らせる（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const svg = await drawDiagram(
+			page,
+			'stateDiagram-v2\n  待機 → 処理中',
+			'処理中',
+		);
+		await expect(svg.locator('.transition')).toHaveCount(1);
+		await expect(page.getByText(/自動修復しました/)).toBeVisible();
+	});
+
+	test('コピーと反映は、いまの入力を直したコードだけを使う（#1011）', async ({
+		page,
+		context,
+		createToolPage,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		const apply = page.getByRole('button', {
+			name: '修復コードをエディタに反映',
+		});
+		await textarea.fill('flowchart TD\n  A[開始] → B[終了]');
+		await expect(apply).toBeVisible();
+		await page.getByRole('button', { name: 'コピー' }).click();
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe('flowchart TD\n  A[開始] --> B[終了]');
+
+		// 描き直しを待たずに押しても、書き足した行は消えない
+		await textarea.fill('flowchart TD\n  A[開始] → B[終了]\n  B --> C[次へ]');
+		await apply.click();
+		await expect(textarea).toHaveValue(/次へ/);
+	});
+
 	test('図の先頭の %%{init: …}%% の設定が、修復ONでも図に反映される（#990）', async ({
 		page,
 		createToolPage,

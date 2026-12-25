@@ -1695,3 +1695,80 @@ describe('図の先頭の設定とコメントの保持（#990）', () => {
 		);
 	});
 });
+
+describe('正しい図を書き換えない（#1011）', () => {
+	const assertUntouched = (codes: string[]) => {
+		for (const code of codes) {
+			const { repairedCode, changes } = repairMermaidCode(code);
+			assert.equal(repairedCode, code);
+			assert.deepEqual(changes, []);
+		}
+	};
+
+	test('フローチャートの箱と似た、ほかの書き方はそのまま返す', () => {
+		assertUntouched([
+			'C4Context\n  Person(customer, "顧客", "サービスを使う人")',
+			'C4Container\n  Container(app, "画面", "React", "注文を受ける")',
+			'sequenceDiagram\n  rect rgba(255,200,0,0.3)\n  A->>B: 依頼\n  end',
+			'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)',
+			'block-beta\n  a["甲"] b(("乙")) c[("丙")]',
+			'classDiagram\n  class Order {\n    +total(tax, fee) int\n  }',
+			'flowchart TD\n  A --> B\n  style A fill:rgb(255, 200, 0)',
+		]);
+	});
+
+	test('frontmatter の設定にある図の種類の名前を、図の宣言と読まない', () => {
+		const configs = '---\nconfig:\n  gantt:\n    barHeight: 30\n---\n';
+		const gantt = `${configs}gantt\n  設計 :a1, 2026-03-02, 3d`;
+		const kanban =
+			'---\nconfig:\n  kanban:\n    sectionWidth: 300\n---\nkanban\n  todo[未着手]';
+		assertUntouched([gantt, kanban]);
+		for (const code of [gantt, kanban]) {
+			for (const text of [
+				`こちらです。\n${code}`,
+				`\`\`\`mermaid\n${code}\n\`\`\``,
+			]) {
+				assert.equal(extractMermaidCode(text).code, code);
+			}
+		}
+	});
+
+	test('本文とコメントの全角記号はそのまま返す', () => {
+		assertUntouched([
+			'gantt\n  title 2026-03-01(日) の作業\n  10：30 設計→実装（仮） :a1, 2026-03-02, 3d',
+			'timeline\n  2020 : 設立（東京）：3人 : 東京→大阪',
+			'mindmap\n  root((施策))\n    SNS（広告）\n    設計→実装：確認，修正',
+			'kanban\n  todo[未着手]\n    API（外部）の調査',
+			'flowchart TD\n  A["彼は“はい”と言う"] --> B',
+			'flowchart TD\n  %% 東京→大阪（仮）\n  A --> B',
+		]);
+	});
+
+	test('構文の位置の全角記号と、囲み忘れたラベルは、図の種類に合わせて直す', () => {
+		for (const [input, expected] of [
+			[
+				'gantt\n  設計：前半 :a1, 2026-03-02 10：00, 3h\n  実装 ：a2, 2026-03-03(火), 3d',
+				'gantt\n  設計：前半 :a1, 2026-03-02 10: 00, 3h\n  実装: a2, 2026-03-03, 3d',
+			],
+			['timeline\n  2020：設立', 'timeline\n  2020: 設立'],
+			[
+				'mindmap\n　root［施策］\n　　販売（店舗）\n　　a[東京(本社)]',
+				'mindmap\n  root[施策]\n    販売（店舗）\n    a["東京(本社)"]',
+			],
+			[
+				'C4Context\n  Person（customer, "顧客"）',
+				'C4Context\n  Person(customer, "顧客")',
+			],
+			[
+				'block-beta\n  a[東京(本社)] b["大阪"]',
+				'block-beta\n  a["東京(本社)"] b["大阪"]',
+			],
+			[
+				'flowchart TD\n  A{2026-03-01(日)} --> B[2026-03-02(月)]',
+				'flowchart TD\n  A{2026-03-01} --> B["2026-03-02(月)"]',
+			],
+		]) {
+			assert.equal(repairMermaidCode(input).repairedCode, expected);
+		}
+	});
+});
