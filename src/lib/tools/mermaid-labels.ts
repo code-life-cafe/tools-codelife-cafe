@@ -13,29 +13,31 @@ const LINE_TAGS =
 	'blockquote|center|div|h[1-6]|hr|li|ol|p|pre|table|tbody|td|th|thead|tr|ul';
 const TEXT_TAGS = 'big|code|font|img|kbd|mark|samp|small|span|tt';
 const ATTRIBUTES = String.raw`(?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))*`;
+// 字下げや区切りには、全角の空白も使われる
+const GAP = String.raw`[^\S\r\n]*`;
 // <<table>> は、クラス図の種類。List<Table> のような型の名前は、大文字で始まる。
 // 書き間違いの </br> を、v13 は改行せずに読み飛ばす
 const TAG = String.raw`(?<!<)(?:</?(?:${LINE_TAGS}|${TEXT_TAGS})${ATTRIBUTES}\s*/?>|</br\s*>)(?!>)`;
-const ICON = String.raw`\bfa[bdklrs]?:fa-[\w-]+[ \t]*(?![ \t])`;
-const PART = String.raw`[ \t]*(?:${TAG}|${ICON}|<br\s*/?>)`;
+const ICON = String.raw`\bfa[bdklrs]?:fa-[\w-]+${GAP}(?![^\S\r\n])`;
+const PART = String.raw`${GAP}(?:${TAG}|${ICON}|<br\s*/?>)`;
 /** 続けて書いた、描けないタグとアイコンのまとまり。間の改行のタグも含める */
 const RUN = `(?:${TAG}|${ICON})(?:${PART})*(?!${PART})`;
 
 // ラベルの囲みや線（-- 文字 -->）の内側と、行や太字などの始まり・終わり
-const OPEN = String.raw`(?<=(?:[[({|"'\`][/\\]?|--|==|-\.)[ \t]*)`;
-const CLOSE = String.raw`(?=[ \t]*(?:[/\\]?["'\`\])}|]|--|==|\.-))`;
-const START = String.raw`(?<=(?:^|[ \t]:|<\w[^<>]*>)[ \t]*)`;
-const END = '(?=[ \\t]*(?:$|</))';
+const OPEN = String.raw`(?<=(?:[[({|"'\`][/\\]?|--|==|-\.)${GAP})`;
+const CLOSE = String.raw`(?=${GAP}(?:[/\\]?["'\`\])}|]|--|==|\.-))`;
+const START = String.raw`(?<=(?:^|\s:|<\w[^<>]*>)${GAP})`;
+const END = `(?=${GAP}(?:$|</))`;
 
 const LABEL_PARTS = new RegExp(
 	[
 		// 外さない所: 先頭の設定（frontmatter）、%%{ … }%%、コメント、リンク先を書く行、図形として描くアイコンの欄
-		String.raw`(?<![\s\S])\s*---[ \t]*$[\s\S]*?^[ \t]*---[ \t]*$`,
+		String.raw`(?<![\s\S])\s*---${GAP}$[\s\S]*?^${GAP}---${GAP}$`,
 		String.raw`%%\{[\s\S]*?(?:\}%%|(?![\s\S]))`,
-		'^[ \\t]*%%.*',
-		String.raw`^[ \t]*(?:callback|click|link)[ \t].*`,
-		String.raw`\bicon[ \t]*:[ \t]*["']?[^"',}\s]*`,
-		String.raw`(^[ \t]*::icon\([^)\r\n]*\)[ \t]*$)`,
+		`^${GAP}%%.*`,
+		String.raw`^${GAP}(?:callback|click|link)\s.*`,
+		String.raw`\bicon${GAP}:${GAP}["']?[^"',}\s]*`,
+		String.raw`(^${GAP}::icon\([^)\r\n]*\)${GAP}$)`,
 		`(?=[<f])(?:(${OPEN}${RUN}${CLOSE}|${START}(?:${ICON})+(?=$))|((?:${OPEN}|${START})${RUN}|${RUN}(?:${CLOSE}|${END}))|(${RUN}))`,
 	].join('|'),
 	'gm',
