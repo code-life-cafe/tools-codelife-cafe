@@ -750,6 +750,41 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		assert.ok(error);
 	});
 
+	test('空白のない線でつないだ図でも、反映して続きに書いた箱の文字を欠かさない', async () => {
+		for (const link of [
+			...['-->', '---', '--x', '--o', '==>', '===', '-.->', '-.-', '~~~'],
+			...['<-->', '-->|はい|', '--はい---', '==はい===', '-.はい.-'],
+		]) {
+			for (const [first, next, labels] of [
+				[
+					`A${link}東京(本社)`,
+					'B --> 大阪(支社)',
+					['東京(本社)', '大阪(支社)'],
+				],
+				[
+					`営業(山田)${link}営業(佐藤)`,
+					'A --> 営業(鈴木)',
+					['営業(山田)', '営業(佐藤)', '営業(鈴木)'],
+				],
+			] as const) {
+				const { repair } = await drawWithRepair(
+					`flowchart TD\n  ${first}`,
+					true,
+					draw,
+				);
+				const { drawing } = await drawWithRepair(
+					`${repair.repairedCode}\n  ${next}`,
+					true,
+					draw,
+				);
+				const drawn = readText(drawing?.svg ?? '');
+				for (const label of labels) {
+					assert.ok(drawn.includes(label), `${first} / ${next}: ${drawn}`);
+				}
+			}
+		}
+	});
+
 	test('反映したあとで箱の形を変えても、続きに書いた同じ文字は、同じ箱を指す', async () => {
 		for (const shape of ['{"T"}', '(("T"))', '[T]', '{T}', '[/"T"/]']) {
 			for (const [name, text] of [
@@ -793,6 +828,19 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 	});
 
 	test('図の行かもしれない文は、消さない', async () => {
+		// 名前で始まる行が多すぎるものは、説明の文とみなさない
+		const write = (count: number) => {
+			const rows = Array.from({ length: count }, (_, i) => `名${i} → 完了。`);
+			return `flowchart TD\n  A --> B\n\n${rows.join('\n')}`;
+		};
+		assert.equal(
+			repairMermaidCode(write(100), 'extract', true).repairedCode,
+			'flowchart TD\n  A --> B',
+		);
+		assert.equal(
+			repairMermaidCode(write(101), 'extract', true).repairedCode,
+			write(101),
+		);
 		// そのまま描ける図は、「。」で終わる行があっても変えない
 		for (const code of [
 			'flowchart TD\n  A --> B\n\naccDescr: 受付から始まります。',

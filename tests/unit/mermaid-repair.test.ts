@@ -1993,7 +1993,7 @@ describe('正しい図を書き換えない（#1011）', () => {
 		}
 	});
 
-	test('書きかけの10万字の図でも、直す時間が長さに比例する（#1028）', () => {
+	test('書きかけの10万字の図でも、直す時間が長さに比例する（#1028・#1033）', () => {
 		const url = new URL(
 			'../../src/lib/tools/mermaid-repair.ts',
 			import.meta.url,
@@ -2005,15 +2005,36 @@ describe('正しい図を書き換えない（#1011）', () => {
 			...[' ', 'A  ', '　', '名 ', 'A -->|(', 'A -- ', 'A & ', ']&', ' %% ('],
 			...['受付(窓口) --> ', '営業(山田) & ', 'ー＞', ':::重要', '@{'],
 		];
-		const script = `import {repairMermaidCode} from ${JSON.stringify(url)};
-			for (const unit of ${JSON.stringify(units)}) {
-				for (const [before, after] of [['', ''], ['受付(', ') --> B'], ['A[', '] --> B'], ['subgraph ', '(']]) {
-					const body = unit.repeat(Math.floor(99_900 / unit.length));
-					repairMermaidCode('flowchart TD\\n  ' + before + body + after);
-				}
+		const chart = 'flowchart TD\n  ';
+		const fill = (before: string, unit: string, after: string) =>
+			before + unit.repeat(Math.floor(99_800 / unit.length)) + after;
+		const codes = units.flatMap((unit) => [
+			fill(chart, unit, ''),
+			fill(`${chart}受付(`, unit, ') --> B'),
+			fill(`${chart}A[`, unit, '] --> B'),
+			fill(`${chart}subgraph `, unit, '('),
+		]);
+		// 独立レビューで見つかった、時間が長さの2乗になった形
+		const nested = '（'.repeat(49_900) + '）'.repeat(49_900);
+		codes.push(
+			`${chart}受付${nested}`,
+			fill(`${chart}A --> B\n\n受`, '（', '。'),
+			fill(chart, "\\'", "('"),
+			fill(`${chart}A--a`, '=', '-->B'),
+			fill(`${chart}A--`, '→a（', '-->B'),
+		);
+		const script = `import { readFileSync } from 'node:fs';
+			import { repairMermaidCode } from ${JSON.stringify(url)};
+			for (const code of JSON.parse(readFileSync(0, 'utf8'))) {
+				const start = performance.now();
+				repairMermaidCode(code);
+				const time = performance.now() - start;
+				// 長さに比例すれば1秒ほど。2乗になると10秒を超える
+				if (time > 5000) throw new Error(code.slice(0, 40) + ' ' + time);
 			}`;
 		execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-			timeout: 60_000,
+			input: JSON.stringify(codes),
+			timeout: 180_000,
 		});
 	});
 
