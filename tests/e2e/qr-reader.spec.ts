@@ -612,6 +612,181 @@ test.describe('QRコード読み取りツール: 画像の貼り付け（#1005�
 	});
 });
 
+test.describe('QRコード読み取りツール: 読み取り中の追加とフォーカス（#1008）', () => {
+	const results = (page: import('@playwright/test').Page) =>
+		page
+			.getByRole('list', { name: 'QRコード読み取り結果一覧' })
+			.getByRole('listitem');
+	const imageTab = (page: import('@playwright/test').Page) =>
+		page.getByRole('tab', { name: '画像から読み取り' });
+	const dropzone = (page: import('@playwright/test').Page) =>
+		page.getByRole('button', { name: /画像をドラッグ＆ドロップ/ });
+	const switchButton = (page: import('@playwright/test').Page) =>
+		page.getByRole('button', { name: '画像から読み取りに切り替える' });
+
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await page.addInitScript(() => {
+			navigator.mediaDevices.getUserMedia = () =>
+				Promise.reject(
+					new DOMException('Permission denied', 'NotAllowedError'),
+				);
+			// 「読み取り中」に操作できるよう、画像1枚ごとの読み取りを遅らせる
+			const post = Worker.prototype.postMessage;
+			Worker.prototype.postMessage = function (
+				this: Worker,
+				...args: unknown[]
+			) {
+				setTimeout(() => Reflect.apply(post, this, args), 300);
+			};
+		});
+		await createToolPage('qr-reader').goto();
+		await expect(switchButton(page)).toBeVisible();
+	});
+
+	test('読み取り中に別の画像を足すと、前の分のあとに続けてすべて読み取る', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, {
+			files: [pasteFixture('single-qr.png'), pasteFixture('vcard-qr.png')],
+		});
+		await expect(
+			page.getByText(/^処理中: single-qr\.png（0\/2）/),
+		).toBeVisible();
+		await dispatchPaste(page, { files: [pasteFixture('wifi-qr.png')] });
+		await expect(page.getByText(/^処理中: .+（\d\/3）/)).toBeVisible();
+
+		await expect(results(page)).toHaveCount(3, { timeout: 15000 });
+		// 新しい結果ほど上に出る
+		await expect(results(page).nth(0)).toContainText('wifi-qr.png');
+		await expect(results(page).nth(1)).toContainText('vcard-qr.png');
+		await expect(results(page).nth(2)).toContainText('single-qr.png');
+		await expect(page.getByText(/^処理中:/)).toHaveCount(0);
+		await expect(page.getByText('QRコードが見つかりませんでした')).toHaveCount(
+			0,
+		);
+	});
+
+	test('続けて足した画像のうち、1枚も見つからない回があれば、最後に案内を出す', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, { files: [pasteFixture('not-a-qr.png')] });
+		await expect(page.getByText(/^処理中:/)).toBeVisible();
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(
+			page.getByText('QRコードが見つかりませんでした'),
+		).toBeVisible();
+	});
+
+	test('キャンセルすると、足した分も止まり、そのあとの画像は読み取れる', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(page.getByText(/^処理中:/)).toBeVisible();
+		await dispatchPaste(page, { files: [pasteFixture('vcard-qr.png')] });
+		await page.getByRole('button', { name: 'キャンセル' }).click();
+		await expect(page.getByText(/^処理中:/)).toHaveCount(0);
+
+		await dispatchPaste(page, { files: [pasteFixture('wifi-qr.png')] });
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(results(page)).toContainText('wifi-qr.png');
+	});
+
+	test('読み取り中にカメラのタブへ移って戻っても、残りの画像を読み取る', async ({
+		page,
+	}) => {
+		await dispatchPaste(page, {
+			files: [
+				pasteFixture('single-qr.png'),
+				pasteFixture('vcard-qr.png'),
+				pasteFixture('wifi-qr.png'),
+			],
+		});
+		await expect(page.getByText(/^処理中:/)).toBeVisible();
+		await page.getByRole('tab', { name: 'カメラで読み取り' }).click();
+		await expect(switchButton(page)).toBeVisible();
+		await expect(dropzone(page)).toBeHidden();
+		await imageTab(page).click();
+		await expect(page.getByText(/^処理中:/)).toBeVisible();
+		await expect(results(page)).toHaveCount(3, { timeout: 15000 });
+	});
+
+	test('「見つかりませんでした」の案内は、対応外の形式を入れても残らない', async ({
+		page,
+	}) => {
+		const hint = page.getByText('QRコードが見つかりませんでした');
+		await dispatchPaste(page, { files: [pasteFixture('not-a-qr.png')] });
+		await expect(hint).toBeVisible({ timeout: 15000 });
+		await dispatchPaste(page, {
+			files: [{ ...pasteFixture('single-qr.png'), type: 'image/bmp' }],
+		});
+		await expect(page.getByRole('alert')).toContainText(
+			'対応形式: PNG、JPG、WEBP、GIF のみ',
+		);
+		await expect(hint).toHaveCount(0);
+	});
+
+	test('31件の貼り付けはエラーになり、読み取らない', async ({ page }) => {
+		await dispatchPaste(page, {
+			files: Array.from({ length: 31 }, () => pasteFixture('single-qr.png')),
+		});
+		await expect(page.getByRole('alert')).toContainText(
+			'一度に読み込めるのは30ファイルまでです',
+		);
+		await expect(page.getByText(/^処理中:/)).toHaveCount(0);
+		await expect(results(page)).toHaveCount(0);
+	});
+
+	test('カメラのタブの中のボタンから切り替えると、画像を選ぶ欄へフォーカスを移す', async ({
+		page,
+	}) => {
+		await switchButton(page).focus();
+		await page.keyboard.press('Enter');
+		await expect(dropzone(page)).toBeFocused();
+
+		// 同じボタンにフォーカスがあるまま貼り付けたとき
+		await page.getByRole('tab', { name: 'カメラで読み取り' }).click();
+		await switchButton(page).focus();
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(dropzone(page)).toBeFocused();
+	});
+
+	test('カメラのタブの外にあるフォーカスは、貼り付けても動かさない', async ({
+		page,
+	}) => {
+		const autosave = page.getByRole('switch', {
+			name: '読み取り結果を自動保存',
+		});
+		await autosave.focus();
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(imageTab(page)).toHaveAttribute('aria-selected', 'true');
+		await expect(autosave).toBeFocused();
+	});
+});
+
+for (const slug of ['qr-reader', 'qr-encrypt']) {
+	test(`${slug}: 320px幅で横にはみ出さず、読み取り方法のタブが枠に収まる（#1008）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width: 320, height: 700 });
+		await createToolPage(slug).goto();
+		if (slug === 'qr-encrypt') {
+			await page.getByRole('tab', { name: '復号' }).click();
+		}
+		const tab = page.getByRole('tab', { name: '画像から読み取り' });
+		await tab.scrollIntoViewIfNeeded();
+		await expect(tab).toBeInViewport({ ratio: 1 });
+		expect(
+			await page.evaluate(
+				() =>
+					document.documentElement.scrollWidth -
+					document.documentElement.clientWidth,
+			),
+		).toBe(0);
+	});
+}
+
 test.describe('QRコード読み取りツール: 自動保存', () => {
 	test.beforeEach(async ({ page }) => {
 		await page.addInitScript(() => {
