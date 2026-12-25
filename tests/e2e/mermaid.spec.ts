@@ -277,7 +277,7 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 		await expect(svg).not.toContainText('東京-->大阪');
 	});
 
-	test('図の設定の色が不正になっても、直せばそのまま描ける（#989）', async ({
+	test('図の設定が不正になっても、直せばそのまま描ける（#989）', async ({
 		page,
 		createToolPage,
 	}) => {
@@ -286,16 +286,20 @@ test.describe('Mermaidプレビュー・修復 Tool', () => {
 config:
   theme: base
   themeVariables:
-    primaryColor: "${color}"
+    primaryColor: ${color}
 ---
 flowchart TD
   A[開始] --> B[終了]`;
 		const frame = previewFrame(page);
-		await enterCode(page, code('#ff'));
+		const box = frame.locator('g.node[data-id="A"] rect');
+		await enterCode(page, code('"#ff'));
 		await expect(frame.getByText('Mermaid構文エラー')).toBeVisible();
-		await enterCode(page, code('#ffcc00'));
-		await expect(frame.getByText('終了')).toBeVisible();
+		await enterCode(page, code('"#ffcc00"'));
+		await expect(box).toHaveCSS('fill', 'rgb(255, 204, 0)');
 		await expect(frame.getByText('Mermaid構文エラー')).toBeHidden();
+		// 色として読めない値は、Mermaid が読み飛ばして、base の既定の色で描く
+		await enterCode(page, code('"#ff"'));
+		await expect(box).toHaveCSS('fill', 'rgb(255, 244, 221)');
 	});
 
 	test('SVG保存・PNG保存ボタンが有効であること', async ({
@@ -397,17 +401,14 @@ flowchart TD
 			['E', '競技場 ) & 本文'],
 			['F', '円柱 ] ; 本文'],
 		]) {
-			// 実描画のIDは mermaid-render-...-flowchart-A-0 のように接頭辞が付く。
-			await expect(
-				svg.locator(`g.node[id*="-flowchart-${id}-"] .nodeLabel`),
-			).toHaveText(label);
+			await expect(svg.locator(`g.node[data-id="${id}"] text`)).toHaveText(
+				label,
+			);
 		}
-		await expect(svg.locator('g.node[id*="-flowchart-A-"] circle')).toHaveCount(
-			1,
-		);
-		await expect(
-			svg.locator('g.node[id*="-flowchart-B-"] polygon'),
-		).toHaveCount(1);
+		await expect(svg.locator('g.node[data-id="A"] circle')).toHaveCount(1);
+		// サブルーチンの形は、四角と左右の縦線
+		await expect(svg.locator('g.node[data-id="B"] rect')).toHaveCount(1);
+		await expect(svg.locator('g.node[data-id="B"] path')).toHaveCount(1);
 		await expect(
 			page.getByText('AI構文・日本語全角記号エラーを自動修復しました'),
 		).toHaveCount(0);
@@ -479,8 +480,7 @@ flowchart TD
 		const count = await pageParts.count();
 		for (const [code, message] of [
 			[gantt('2026-99-99'), '2026-99-99'],
-			// CSSに使えないクラス名（数字で始まる）は、図を描き始める前に失敗する
-			['flowchart TD\n A --> B\n classDef 1st fill:#f00', '1st'],
+			['flowchart TD\n A --> B\n classDef hot fill:url(x)', 'classDef'],
 		]) {
 			await enterCode(page, code);
 			await expect(previewFrame(page)).toContainText(message);
@@ -1083,11 +1083,7 @@ flowchart TD
 		const rows = svg.locator('.row-rect-odd, .row-rect-even');
 		await expect(rows).toHaveCount(4);
 		for (const [index, name] of ['id', 'name', 'mail', 'age'].entries()) {
-			const fill = await rows
-				.nth(index)
-				.locator('path')
-				.first()
-				.getAttribute('fill');
+			const fill = await rows.nth(index).locator('rect').getAttribute('fill');
 			expect(fill).toBeTruthy();
 			const text = svg
 				.locator('.attribute-name')

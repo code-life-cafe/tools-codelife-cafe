@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-	assertMermaidDiagramNoExternalImages,
+	assertMermaidModelNoExternalImages,
 	assertMermaidNoExternalImages,
+	assertMermaidSvgNoExternalImages,
 	removeExternalCssUrls,
 	renderMermaidSvg,
 	SAMPLE_MERMAID_CODES,
@@ -39,124 +40,93 @@ for (const [name, code] of F10_CASES) {
 
 test('F10回帰: Mermaid本体が解析したimgを文字列検査に依存せず拒否する', async () => {
 	const { default: mermaid } = await import('mermaid');
-	for (const [, code] of F10_CASES) {
-		mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
-		await mermaid.parse(code);
-		const diagram = await mermaid.mermaidAPI.getDiagramFromText(code);
-		assert.equal(diagram.type, 'flowchart-v2');
-		assert.ok('getVertices' in diagram.db);
-		assert.ok(typeof diagram.db.getVertices === 'function');
-		const vertices: unknown = diagram.db.getVertices();
-		assert.ok(vertices instanceof Map);
-		assert.match(vertices.get('A').img, /pixel/);
-		// 安全な文字列を渡しても拒否されることにより、DB自体の検査を確認する。
-		await assert.rejects(
-			assertMermaidDiagramNoExternalImages('flowchart TD\n A --> B', diagram),
-			/外部リソース/,
-		);
+	// v13 は、@ と { の間を分けた書き方を構文エラーにする
+	for (const index of [0, 1, 3]) {
+		await assert.rejects(mermaid.prepare(F10_CASES[index][1]), {
+			code: 'SEMANTIC',
+		});
 	}
-});
-
-test('描画入口は文字列検査を通った入力も実解析DBで検査し、拒否後に回復する', async (t) => {
-	const { default: mermaid } = await import('mermaid');
-	const api = mermaid.mermaidAPI;
-	t.after(() => {
-		mermaid.mermaidAPI = api;
-	});
-	// Mermaid本体で生成した危険なDBを返し、描画入口とDB検査の接続を確認する。
-	mermaid.mermaidAPI = {
-		...api,
-		getDiagramFromText: () => api.getDiagramFromText(F10_CASES[0][1]),
-	};
-	const draw = t.mock.method(mermaid, 'render', async () => ({
-		svg: '<svg/>',
-	}));
-	await assert.rejects(
-		renderMermaidSvg('flowchart TD\n A --> B', 'parsed-image'),
-		/外部リソース/,
-	);
-	assert.equal(draw.mock.callCount(), 0);
-	mermaid.mermaidAPI = api;
-	assert.deepEqual(await renderMermaidSvg('flowchart TD\n A --> B', 'safe'), {
-		svg: '<svg/>',
-	});
-	assert.equal(draw.mock.callCount(), 1);
-});
-
-test('FlowDBのない図種は文字列検査へ戻し、flowchartの不明なDBは拒否する', async () => {
-	for (const diagram of [
-		undefined,
-		{ type: 'class', db: {} },
-		{ type: 'sequence', db: { getActors: () => new Map() } },
+	// キーを分けた書き方は、画像として読む
+	for (const code of [
+		'flowchart TD\n A@{ i%%{wrap}%%mg: "/pixel" }',
+		'flowchart TD\n A@{ img: "https://example.com/pixel" }',
 	]) {
-		await assert.rejects(
-			assertMermaidDiagramNoExternalImages(F10_CASES[0][1], diagram),
+		const { diagramType, parse } = await mermaid.prepare(code);
+		assert.throws(
+			() => assertMermaidModelNoExternalImages(diagramType, parse.model),
 			/外部リソース/,
 		);
-		await assert.rejects(
-			assertMermaidDiagramNoExternalImages('flowchart TD\n A@{ img:', diagram),
-			/拡張ノードの構文/,
-		);
-		await assert.doesNotReject(
-			assertMermaidDiagramNoExternalImages(
-				'sequenceDiagram\n participant A@{ "type": "boundary" }',
-				diagram,
-			),
+		const { svg } = await mermaid.render('f10', code);
+		assert.match(svg, /<image [^>]*pixel/);
+		assert.throws(() => assertMermaidSvgNoExternalImages(svg), /外部リソース/);
+	}
+});
+
+test('描画入口は文字列検査を通った入力も図の中身と出力で検査し、拒否後に回復する', async (t) => {
+	const { default: mermaid } = await import('mermaid');
+	const safe = 'flowchart TD\n A --> B';
+	const dangerous = await mermaid.prepare(
+		'flowchart TD\n A@{ img: "https://example.com/pixel" }',
+	);
+	// Mermaid本体で生成した危険な中身を返し、描画入口と検査の接続を確認する。
+	const prepare = t.mock.method(mermaid, 'prepare', async () => dangerous);
+	const draw = t.mock.method(mermaid, 'render');
+	await assert.rejects(renderMermaidSvg(safe, 'parsed-image'), /外部リソース/);
+	assert.equal(draw.mock.callCount(), 0);
+	prepare.mock.restore();
+
+	draw.mock.mockImplementationOnce((async () => ({
+		svg: '<svg><image x="0" href="https://example.com/pixel"/></svg>',
+	})) as unknown as typeof mermaid.render);
+	await assert.rejects(renderMermaidSvg(safe, 'drawn-image'), /外部リソース/);
+
+	const { svg } = await renderMermaidSvg(safe, 'safe');
+	assert.match(svg, /data-id="A"/);
+});
+
+test('描いた図の検査は、埋め込みの画像と文字の中の<image>を許可する', () => {
+	for (const svg of [
+		'<svg><image width="1" href="data:image/png;base64,AA=="/></svg>',
+		'<svg><text>&lt;image href="https://example.com/p"&gt;</text></svg>',
+		'<svg><a href="https://example.com/"><text>x</text></a></svg>',
+	]) {
+		assert.doesNotThrow(() => assertMermaidSvgNoExternalImages(svg));
+	}
+	for (const href of ['https://example.com/p', '//example.com/p', '/p', 'p']) {
+		assert.throws(
+			() => assertMermaidSvgNoExternalImages(`<svg><image href="${href}"/>`),
+			/外部リソース/,
 		);
 	}
-	for (const db of [
+});
+
+test('flowchartの中身を取得できなければ描画を拒否し、ほかの図種は許可する', () => {
+	for (const model of [
+		undefined,
 		null,
 		{},
-		{ getVertices: () => undefined },
-		{ getVertices: () => ({ A: { img: '/pixel' } }) },
-		{ getVertices: () => new Map([['A', null]]) },
+		{ vertices: { A: { img: '/pixel' } } },
+		{ vertices: [null] },
 	]) {
-		await assert.rejects(
-			assertMermaidDiagramNoExternalImages('flowchart TD\n A', {
-				type: 'flowchart-v2',
-				db,
-			}),
+		assert.throws(
+			() => assertMermaidModelNoExternalImages('flowchart-v2', model),
 			/画像検査に失敗/,
 		);
 	}
+	for (const model of [undefined, null, {}]) {
+		assert.doesNotThrow(() =>
+			assertMermaidModelNoExternalImages('classDiagram', model),
+		);
+	}
 });
 
-test('画像なしの実解析・描画前検査はinit、frontmatter、edge、shape、sequenceを許可する', async (t) => {
+test('画像なしの描画はinit、frontmatter、edge、shape、sequenceを許可し、strictのまま描く', async (t) => {
 	const { default: mermaid } = await import('mermaid');
-	const api = mermaid.mermaidAPI;
-	t.after(() => {
-		mermaid.mermaidAPI = api;
-	});
-	let checkedType = '';
-	let checkedConfig: ReturnType<typeof api.getConfig> | undefined;
-	mermaid.mermaidAPI = {
-		...api,
-		async getDiagramFromText(code) {
-			const diagram = await api.getDiagramFromText(code);
-			checkedType = diagram.type;
-			checkedConfig = api.getConfig();
-			return diagram;
-		},
-	};
-	// DOM描画だけを置換する。initialize/parse/getDiagramFromTextはMermaid本体。
-	const draw = t.mock.method(
-		mermaid,
-		'render',
-		async (_id: string, code: string) => {
-			assert.equal(api.getConfig().securityLevel, 'strict');
-			// v12 の既定（ELK・neo）ではなく、v11 と同じ dagre・classic で描画する。
-			assert.equal(api.getConfig().layout, 'dagre');
-			assert.equal(api.getConfig().look, 'classic');
-			assert.deepEqual(api.getConfig(), checkedConfig);
-			assert.ok(code.includes('A'));
-			return { svg: '<svg/>' };
-		},
-	);
-	// Mermaid v12 は defaultRenderer を廃止し、graph / flowchart をどちらも flowchart-v2 として解析する。
-	for (const [type, code] of [
+	const prepare = t.mock.method(mermaid, 'prepare');
+	const cases = [
 		[
 			'flowchart-v2',
-			'%%{init: {"flowchart":{"defaultRenderer":"dagre-d3"}, "securityLevel":"loose"}}%%\ngraph TD\n A --> B',
+			'%%{init: {"flowchart":{"defaultRenderer":"dagre-d3"}, "securityLevel":"loose", "maxEdges": 9999}}%%\ngraph TD\n A --> B',
 		],
 		[
 			'flowchart-v2',
@@ -172,74 +142,64 @@ test('画像なしの実解析・描画前検査はinit、frontmatter、edge、s
 			'sequence',
 			'sequenceDiagram\n participant A@{ "type": "boundary" }\n A->>B: 問い合わせ',
 		],
-	]) {
-		await assert.doesNotReject(renderMermaidSvg(code, 'safe-parser'));
-		assert.equal(checkedType, type);
+	];
+	for (const [type, code] of cases) {
+		const { svg } = await renderMermaidSvg(code, 'safe-parser');
+		assert.match(svg, /^<svg /);
+		const prepared = await prepare.mock.calls.at(-1)?.result;
+		assert.ok(prepared);
+		const { diagramType, config } = prepared;
+		assert.equal(diagramType, type);
+		assert.equal(config.securityLevel, 'strict');
+		assert.equal(config.maxEdges, 500);
 	}
-	assert.equal(draw.mock.callCount(), 6);
+	assert.equal(prepare.mock.callCount(), cases.length);
 });
 
-test('図の中でテーマを指定したときだけ、画面側の色を混ぜない、その背景色を返す（#990）', async (t) => {
-	const { default: mermaid } = await import('mermaid');
-	t.mock.method(mermaid, 'render', async () => ({ svg: '<svg/>' }));
-	for (const [config, expected] of [
-		['fontSize: 16', { svg: '<svg/>' }],
-		['theme: dark', { svg: '<svg/>', ownBackground: '#333' }],
+test('図の中でテーマを指定したときだけ、画面側の色を混ぜない、その背景色を返す（#990）', async () => {
+	for (const [config, expected, nodeFill] of [
+		['fontSize: 16', undefined, '#123456'],
+		['theme: dark', '#333333', '#1f2020'],
+		// 知らない名前は、既定の明るい配色で描かれる
+		['theme: dark-mode', '#ffffff', '#f0f1fe'],
 		[
 			`theme: base\n  themeVariables:\n    background: '#111827'`,
-			{ svg: '<svg/>', ownBackground: '#111827' },
+			'#111827',
+			'#fff4dd',
 		],
-		// 文字列でないテーマ名でも、エラーにしない
-		['theme: 123', { svg: '<svg/>', ownBackground: 'white' }],
+		// 文字列でないテーマ名は、Mermaid が読み飛ばす。画面側の配色で描く
+		['theme: 123', undefined, '#123456'],
 		// 図の種類の欄のテーマ。ほかの種類の欄は、この図には使われない
-		['flowchart:\n    theme: dark', { svg: '<svg/>', ownBackground: '#333' }],
-		['sequence:\n    theme: dark', { svg: '<svg/>' }],
+		['flowchart:\n    theme: dark', '#333333', '#1f2020'],
+		['sequence:\n    theme: dark', undefined, '#123456'],
 	] as const) {
-		const drawing = await renderMermaidSvg(
+		const { svg, ownBackground } = await renderMermaidSvg(
 			`---\nconfig:\n  ${config}\n---\nflowchart TD\n A --> B`,
 			'own-background',
 			'base',
-			{ background: '#fafafa' },
+			{ background: '#fafafa', mainBkg: '#123456' },
 		);
-		assert.deepEqual(drawing, expected, config);
+		assert.equal(ownBackground, expected, config);
+		assert.match(svg, new RegExp(`fill="${nodeFill}"`), config);
 	}
 });
 
-test('同時描画でも初期化・解析・DB検査・描画の設定が混ざらない', async (t) => {
-	const { default: mermaid } = await import('mermaid');
-	const initialize = mermaid.initialize;
-	const events: string[] = [];
-	t.mock.method(
-		mermaid,
-		'initialize',
-		(config: Parameters<typeof initialize>[0]) => {
-			events.push(`initialize:${config.theme}`);
-			initialize(config);
-		},
+test('同時に描いても、設定が混ざらない', async () => {
+	const draw = (theme: 'default' | 'dark', code: string) =>
+		renderMermaidSvg(code, 'parallel', theme).then(({ svg }) =>
+			// 描いた時刻が入る id を除いて比べる
+			svg.replace(/mermaid-render-parallel-\d+/g, ''),
+		);
+	const light = 'flowchart TD\n A --> B';
+	const dark = 'sequenceDiagram\n A->>B: x';
+	const alone = [await draw('default', light), await draw('dark', dark)];
+	assert.deepEqual(
+		await Promise.all([draw('default', light), draw('dark', dark)]),
+		alone,
 	);
-	t.mock.method(mermaid, 'render', async () => {
-		const theme = mermaid.mermaidAPI.getConfig().theme;
-		events.push(`render:${theme}`);
-		await Promise.resolve();
-		assert.equal(mermaid.mermaidAPI.getConfig().theme, theme);
-		events.push(`end:${theme}`);
-		return { svg: '<svg/>' };
-	});
-	await Promise.all([
-		renderMermaidSvg('flowchart TD\n A --> B', 'light', 'default'),
-		renderMermaidSvg('flowchart TD\n C --> D', 'dark', 'dark'),
-	]);
-	assert.deepEqual(events, [
-		'initialize:default',
-		'render:default',
-		'end:default',
-		'initialize:dark',
-		'render:dark',
-		'end:dark',
-	]);
 });
 
-test('imgとiconの外部URLは実解析DBと文字列検査の両方で拒否する', async () => {
+test('imgとiconの外部URLは図の中身と文字列検査の両方で拒否する', async () => {
 	const { default: mermaid } = await import('mermaid');
 	for (const key of ['img', 'icon']) {
 		for (const url of [
@@ -253,11 +213,9 @@ test('imgとiconの外部URLは実解析DBと文字列検査の両方で拒否�
 		]) {
 			const code = `flowchart TD\n A@{ ${key}: "${url}" }`;
 			await assert.rejects(assertMermaidNoExternalImages(code), /外部リソース/);
-			mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
-			await mermaid.parse(code);
-			const diagram = await mermaid.mermaidAPI.getDiagramFromText(code);
-			await assert.rejects(
-				assertMermaidDiagramNoExternalImages('flowchart TD\n A', diagram),
+			const { diagramType, parse } = await mermaid.prepare(code);
+			assert.throws(
+				() => assertMermaidModelNoExternalImages(diagramType, parse.model),
 				/外部リソース/,
 			);
 		}
