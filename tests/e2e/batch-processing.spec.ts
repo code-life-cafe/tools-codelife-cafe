@@ -426,7 +426,8 @@ async function installZipGate(page: Page) {
 		const waiting: ((fail: boolean) => void)[] = [];
 		Object.assign(window, { __zipWaiting: waiting });
 		Blob.prototype.arrayBuffer = function () {
-			if (this instanceof File) return original.call(this);
+			// 選んだファイルの読み込みは止めない（形式の判定は File を切り出した Blob で行う）
+			if (this instanceof File || this.size <= 12) return original.call(this);
 			return new Promise((resolve, reject) => {
 				waiting.push((fail) =>
 					fail
