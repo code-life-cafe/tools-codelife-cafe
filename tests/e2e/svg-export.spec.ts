@@ -421,7 +421,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 		for (const [theme, background] of [
 			['dark', NEAR_BLACK],
 			['forest', WHITE],
-			// 知らない名前は、既定の明るい配色で描かれる
+			// 知らない名前は、「標準」の配色で描かれる
 			['dark-mode', WHITE],
 		] as const) {
 			const init = `%%{init: {'theme': '${theme}'}}%%`;
@@ -429,8 +429,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				await expectReadableOn(
 					background,
 					page,
-					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[${theme} NODE]\n end`,
-					[`${theme} GROUP`, `${theme} NODE`],
+					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[${theme} BOX]\n end`,
+					[`${theme} GROUP`, `${theme} BOX`],
 				);
 				await expectReadableOn(
 					background,
