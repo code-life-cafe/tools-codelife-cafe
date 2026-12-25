@@ -526,12 +526,8 @@ flowchart TD
 		page,
 		createToolPage,
 	}) => {
-		// 14の図を、2回ずつ描く
+		// 15の図を、2回ずつ描く
 		test.slow();
-		// 角の丸い箱の輪郭は、乱数を使って描かれる
-		await page.addInitScript(() => {
-			Math.random = () => 0.5;
-		});
 		await createToolPage('mermaid').goto();
 		const autoRepair = page.getByRole('switch', { name: '日本語・AI修復' });
 		const notice = page.getByText(/自動修復しました/);
@@ -563,7 +559,11 @@ flowchart TD
 				'差し戻し',
 				'flowchart TD\n  受付(書類を預かる) --> 審査[審査]\n  審査 -. 差し戻し .-> 受付',
 			],
-			['全角の字下げ', 'flowchart TD\n　　A[全角の字下げ] --> B[乙]'],
+			['全角の字下げ', 'flowchart TD\n　　A(全角の字下げ) --> B([乙])'],
+			[
+				'API(v2 まで)',
+				'flowchart LR\n  A["API(v2 まで)"] -- はい(承認) --> B(完了)',
+			],
 			['サーバー→DB', 'stateDiagram-v2\n  通信中 : サーバー→DB'],
 			['break', 'stateDiagram-v2\n  work --> break\n  break --> work'],
 			[
@@ -615,15 +615,37 @@ flowchart TD
 				'審査(担当者)',
 				'ステップ2（確認）',
 			],
-			['flowchart LR\n  A[“1行目\n  2行目”] --> B[“終了”]', '1行目 2行目'],
+			[
+				'flowchart LR\n  A[“1行目(前半)\n  2行目”] --> B[“終了”]',
+				'1行目(前半) 2行目',
+			],
 			[
 				'classDiagram\n  class User[利用者(会員)]\n  顧客“1” --> “0..*”User : 登録',
 				'利用者(会員)',
 				'0..*',
 			],
-			['mindmap\n  root((学習計画))\n    数学(週3回)', '数学(週3回)'],
+			[
+				'mindmap\n  root((学習計画))\n    数学(週3回)\n    HTML/CSS(基礎)\n    確認([確認])',
+				'数学(週3回)',
+				'HTML/CSS(基礎)',
+				'確認([確認])',
+			],
+			[
+				'flowchart LR\n  A[注文] -- 在庫あり → B[出荷(当日)]\n  B --> C[完了]',
+				'在庫あり',
+				'出荷(当日)',
+			],
+			[
+				'flowchart LR\n  CI/CD(自動化):::blue -. 連絡 .-> 本番(デプロイ)\n  本番(デプロイ) <--> CI/CD(自動化)\n  classDef blue fill:#ddf',
+				'CI/CD(自動化)',
+				'本番(デプロイ)',
+			],
 			['kanban\n  未着手\n    t1［API1（認証）を作る］', 'API1（認証）を作る'],
-			['erDiagram\n  CUSTOMER ||--o{ ORDER : 注文 する', '注文 する'],
+			[
+				'erDiagram\n  CUSTOMER[顧客 情報]\n  CUSTOMER ||--o{ ORDER : 注文 する',
+				'顧客 情報',
+				'注文 する',
+			],
 			['block-beta\n  columns 1\n  受付(窓口)', '受付(窓口)'],
 			[
 				'gantt\n  dateFormat YYYY-MM-DD\n  設計→実装 ：a1，2026-03-02（月），3d',
@@ -683,6 +705,33 @@ flowchart TD
 		await textarea.fill('flowchart TD\n  A[開始] → B[終了]\n  B --> C[次へ]');
 		await apply.click();
 		await expect(textarea).toHaveValue(/次へ/);
+	});
+
+	test('反映したコードに、同じ書き方で続きを書いても、箱の名前とつながりが残る（#1011）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mermaid').goto();
+		const textarea = page.locator('textarea');
+		await drawDiagram(
+			page,
+			'flowchart TD\n  受付(窓口) --> 審査(担当者)',
+			'審査(担当者)',
+		);
+		await page
+			.getByRole('button', { name: '修復コードをエディタに反映' })
+			.click();
+		await expect(textarea).not.toHaveValue(/ 受付\(窓口\)/);
+		const svg = await drawDiagram(
+			page,
+			`${await textarea.inputValue()}\n  審査(担当者) --> 完了(通知)`,
+			'完了(通知)',
+		);
+		await expect(svg.locator('.node')).toHaveText([
+			'受付(窓口)',
+			'審査(担当者)',
+			'完了(通知)',
+		]);
 	});
 
 	test('図の先頭の %%{init: …}%% の設定が、修復ONでも図に反映される（#990）', async ({

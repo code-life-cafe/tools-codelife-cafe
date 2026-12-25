@@ -85,6 +85,55 @@ describe('描いてみて、必要なときだけ直す（#1011）', () => {
 		}
 	});
 
+	test('線の文字だった所が箱に戻って、ラベルに引用符が要る図は、ラベルも囲む', async () => {
+		for (const [arrow, drawnArrow] of [
+			['→', '→'],
+			['ーー>', 'ーー&gt;'],
+		]) {
+			const [code, quoted] = [
+				`flowchart LR\n  A[受付] -- 提出 ${arrow} B[審査(担当)]\n  B --> C[完了]`,
+				'flowchart LR\n  A[受付] -- 提出 --> B["審査(担当)"]\n  B --> C[完了]',
+			];
+			const { drawn, draw } = createCanvas({
+				[code]: text(`提出 ${drawnArrow} B[審査(担当)]\n  B`, '受付', '完了'),
+				[quoted]: text('提出', '受付', '審査(担当)', '完了'),
+			});
+			const { repair } = await drawWithRepair(code, true, draw);
+			assert.equal(drawn.length, 3);
+			assert.equal(repair.repairedCode, quoted);
+		}
+	});
+
+	test('全角の記号が図に出ていなければ、ラベルを囲んでまでは直さない', async () => {
+		const code = 'flowchart LR\n  A[東京/大阪] -- 往復：片道 --> B[乙]';
+		const { drawn, draw } = createCanvas({
+			[code]: text('往復：片道', '東京/大阪', '乙'),
+		});
+		const { repair } = await drawWithRepair(code, true, draw);
+		assert.equal(drawn.length, 2);
+		assert.equal(repair.repairedCode, code);
+	});
+
+	test('字下げを直すと枝のつながり方が変わる図は、字下げだけを直す', async () => {
+		const [code, indented, symbols] = [
+			'mindmap\n  root\n    a\n　　　“b”',
+			'mindmap\n  root\n    a\n      “b”',
+			'mindmap\n  root\n    a\n      "b"',
+		];
+		const branch = '<path d="M0 0"/>';
+		const { draw } = createCanvas({
+			[code]: text('root', 'a', '“b”'),
+			[indented]: `${text('root', 'a', '“b”')}${branch}`,
+			[symbols]: `${text('root', 'a', '"b"')}${branch}`,
+		});
+		const { repair } = await drawWithRepair(code, true, draw);
+		assert.equal(repair.repairedCode, indented);
+		assert.deepEqual(
+			repair.changes.map(({ lineNumber, rule }) => [lineNumber, rule]),
+			[[4, 'zenkaku-syntax']],
+		);
+	});
+
 	test('直しても絵が同じ図は、直さない', async () => {
 		const code = 'flowchart TD\n　　A[甲] --> B[乙]';
 		const { draw } = createCanvas({

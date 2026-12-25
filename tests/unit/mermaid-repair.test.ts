@@ -1743,9 +1743,19 @@ describe('正しい図を書き換えない（#1011）', () => {
 			'C4Container\n  Container(app, "画面", "React", "注文を受ける")',
 			'sequenceDiagram\n  rect rgba(255,200,0,0.3)\n  A->>B: 依頼\n  end',
 			'mindmap\n  root((読書))\n    小説\n      ::icon(fa fa-book)',
-			'block-beta\n  a["甲"] b(("乙")) c[("丙")]',
+			'block-beta\n  a["甲"] b(("乙")) c[("丙")] x<["API(v2 まで)"]>(right)\n  style a fill:#fdd,stroke:rgb(255,200,0)',
+			'flowchart LR\n  A[/"入力(手動)"/] --> B[\\"出力(自動)"\\]',
+			// コメントの中の、書きかけの引用符
+			'flowchart LR\n  %% 前の案: A["受付\n  A["受付(窓口)"] --> B["審査"]',
 			'classDiagram\n  class Order {\n    +total(tax, fee) int\n  }',
 			'flowchart TD\n  A --> B\n  style A fill:rgb(255, 200, 0)',
+			// 引用符の中と、線の文字の中
+			'flowchart LR\n  A["設計 & 実装(Java) & テスト"] --> B["API(v2 まで)"] --> C(完了)',
+			'flowchart LR\n  A{確認} -- はい(承認) --> B[完了]\n  A -. 差し戻し(再提出) .-> C[修正]',
+			'flowchart LR\n  A[受付] -- "API(v2 まで)" --> B(完了)\n  A -- OK(承認 済) --> C(保留)',
+			'erDiagram\n  CUSTOMER ||--o{ ORDER : "FK(customer_id, id)"\n  ORDER {\n    price decimal(10,2)\n  }',
+			// 英数字だけの名前は、箱に付ける名前
+			'mindmap\n  root((計画))\n    n1(準備)\n    user-auth(認証)',
 		]);
 	});
 
@@ -1777,6 +1787,8 @@ describe('正しい図を書き換えない（#1011）', () => {
 			// 名前と文字を分けて書いた、ほかの形がある
 			'flowchart TD\n  受付(書類を預かる) --> 判定{OK?}\n  判定 --> 審査(書類を見る)',
 			'flowchart TD\n  1.1(要件定義) --> 1.2(設計)',
+			// 空白にはさまれていない & は、名前の一部
+			'flowchart TD\n  R&D(研究開発) --> 製造\n  販売 --> R&D',
 		]);
 	});
 
@@ -1881,6 +1893,62 @@ describe('正しい図を書き換えない（#1011）', () => {
 				'flowchart LR\n  A[“1行目\n  2行目”] --> B[“終了”]',
 				'flowchart LR\n  A["1行目\n  2行目"] --> B["終了"]',
 			],
+			[
+				'flowchart LR\n  A[“受付(窓口)\n  担当者”] -- “書類\n  提出” --> B[終了]',
+				'flowchart LR\n  A["受付(窓口)\n  担当者"] -- "書類\n  提出" --> B[終了]',
+			],
+			// 引用符の中にある「担当者(部長)」と「完了」は、箱ではない
+			[
+				'flowchart LR\n  A[“受付(窓口)\n  担当者(部長)\n  完了”] --> 完了(通知)',
+				'flowchart LR\n  A["受付(窓口)\n  担当者(部長)\n  完了"] --> node_完了["完了(通知)"]',
+			],
+			// 引用符を閉じ忘れたまま、箱が同じ行で終わる
+			['flowchart LR\n  A[“受付] --> B', 'flowchart LR\n  A[“受付] --> B'],
+			[
+				'flowchart LR\n  A[審査(担当)] <--> B[承認(部長)]:::blue -.- C[完了(通知)]',
+				'flowchart LR\n  A["審査(担当)"] <--> B["承認(部長)"]:::blue -.- C["完了(通知)"]',
+			],
+			// かっこの中の & は、箱を並べる記号ではない
+			[
+				'flowchart LR\n  A[受付(窓口) & 担当(部長)] --> 完了(通知)',
+				'flowchart LR\n  A["受付(窓口) & 担当(部長)"] --> node_完了["完了(通知)"]',
+			],
+			[
+				'flowchart LR\n  A[売上[万円] & 利益] --> B(部長 (仮) & 課長)',
+				'flowchart LR\n  A["売上[万円] & 利益"] --> B("部長 (仮) & 課長")',
+			],
+			['mindmap\n  確認([確認])', 'mindmap\n  node_確認["確認([確認])"]'],
+			// 名前と文字を分けて書いた図では、かっこのある文字だけを囲む
+			[
+				'flowchart TD\n  受付(書類[原本]を預かる) --> 審査([審査])\n  審査 --> A(入力[必須]) --> 受付',
+				'flowchart TD\n  受付("書類[原本]を預かる") --> 審査([審査])\n  審査 --> A("入力[必須]") --> 受付',
+			],
+			// 線の文字の引用符の中の | と、箱の後ろの形や線の名前の指定
+			[
+				'flowchart LR\n  A{判定} -->|"可|否"| B[審査(担当)] --> C["完了"]',
+				'flowchart LR\n  A{判定} -->|"可|否"| B["審査(担当)"] --> C["完了"]',
+			],
+			[
+				'flowchart LR\n  A[受付(窓口)]@{ shape: rounded } --> B[審査(担当)] e1@--> C[完了(通知)]',
+				'flowchart LR\n  A["受付(窓口)"]@{ shape: rounded } --> B["審査(担当)"] e1@--> C["完了(通知)"]',
+			],
+			// ブロック図は、引用符のない文字を描けない
+			[
+				'block-beta\n  columns 2\n  営業(国内 & 海外) a(受付 (窓口) 1F)\n  確認([確認]) 受付(受付):2',
+				'block-beta\n  columns 2\n  node_営業["営業(国内 & 海外)"] a("受付 (窓口) 1F")\n  node_確認["確認([確認])"] node_受付["受付(受付)"]:2',
+			],
+			[
+				'block-beta\n  CI/CD(自動化)\n  A[画面] B[API] C[(DB)]',
+				'block-beta\n  node_CI/CD["CI/CD(自動化)"]\n  A["画面"] B["API"] C[("DB")]',
+			],
+			[
+				'erDiagram\n  CUSTOMER[顧客 情報]\n  CUSTOMER ||--o{ ORDER : 出す',
+				'erDiagram\n  CUSTOMER["顧客 情報"]\n  CUSTOMER ||--o{ ORDER : "出す"',
+			],
+			[
+				'erDiagram\n  ORDER }|--|| CUSTOMER : FK(customer_id, id)',
+				'erDiagram\n  ORDER }|--|| CUSTOMER : "FK(customer_id, id)"',
+			],
 			// 宣言に向きがない図と、宣言のない図
 			[
 				'---\ntitle: 全体\n---\nflowchart\n  A[東京(本社)] --> B',
@@ -1889,6 +1957,39 @@ describe('正しい図を書き換えない（#1011）', () => {
 			['A --> B[東京(本社)]', 'A --> B["東京(本社)"]'],
 		]) {
 			assert.equal(repairMermaidCode(input).repairedCode, expected);
+			// 反映したコードを、もう一度直しても変わらない
+			assert.equal(repairMermaidCode(expected).repairedCode, expected);
+		}
+	});
+
+	test('引用符の中で改行した図でも、もとのコードの行番号で知らせる', () => {
+		const { changes } = repairMermaidCode(
+			'flowchart LR\n  A[“1行目\n  2行目”] → B[審査(担当)]\n  subgraph 全体\n  B → C',
+		);
+		assert.deepEqual(
+			changes.map(({ lineNumber, rule }) => [lineNumber, rule]),
+			[
+				[2, 'smart-quotes'],
+				[3, 'zenkaku-syntax'],
+				[3, 'safe-quotes'],
+				[5, 'zenkaku-syntax'],
+				[6, 'auto-close'],
+			],
+		);
+	});
+
+	test('かっこを閉じ忘れた行に箱がいくつ続いても、時間が倍々にならない', () => {
+		const url = new URL(
+			'../../src/lib/tools/mermaid-repair.ts',
+			import.meta.url,
+		).href;
+		const boxes = Array.from({ length: 60 }, (_, i) => `B${i}["審査"]`);
+		for (const box of ['A[受付', 'A(受付', 'A{受付']) {
+			const code = `graph TD; ${[box, ...boxes].join(' --> ')}`;
+			const script = `import {repairMermaidCode} from ${JSON.stringify(url)}; repairMermaidCode(${JSON.stringify(code)});`;
+			execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+				timeout: 10_000,
+			});
 		}
 	});
 
@@ -1906,12 +2007,67 @@ describe('正しい図を書き換えない（#1011）', () => {
 				'kanban\n  未着手\n    見積り(A社)\n    t1［API1（認証）を作る］',
 				'kanban\n  未着手\n    node_見積り["見積り(A社)"]\n    t1[API1（認証）を作る]',
 			],
+			// 記号の入った英数字も、図に出す文字
+			[
+				'mindmap\n  root((Web開発))\n    HTML/CSS(基礎)\n    Q&A(よくある質問)\n    2.1(文法)\n      ::icon(fa fa-book)',
+				'mindmap\n  root((Web開発))\n    node_HTML/CSS["HTML/CSS(基礎)"]\n    node_Q&A["Q&A(よくある質問)"]\n    node_2.1["2.1(文法)"]\n      ::icon(fa fa-book)',
+			],
+			[
+				'flowchart LR\n  CI/CD(自動化) --> 本番(デプロイ)\n  A -->|はい| 出荷(商品を送る)',
+				'flowchart LR\n  node_CI/CD["CI/CD(自動化)"] --> node_本番["本番(デプロイ)"]\n  A -->|はい| node_出荷["出荷(商品を送る)"]',
+			],
+			// どの線の前後でも、色を付けても、同じ箱は同じ名前にする
+			[
+				'flowchart LR\n  受付(窓口):::blue -. 連絡 .-> 審査(担当者) & 控え(保管)\n  審査(担当者) <--> 受付(窓口)\n  classDef blue fill:#ddf',
+				'flowchart LR\n  node_受付["受付(窓口)"]:::blue -. 連絡 .-> node_審査["審査(担当者)"] & node_控え["控え(保管)"]\n  node_審査["審査(担当者)"] <--> node_受付["受付(窓口)"]\n  classDef blue fill:#ddf',
+			],
+			[
+				'flowchart LR\n  受付(窓口):::重要 e1@--> 審査(担当者)@{ shape: rounded }\n  審査(担当者) -.連絡(電話).-> 受付(窓口)\n  classDef 重要 fill:#fdd',
+				'flowchart LR\n  node_受付["受付(窓口)"]:::重要 e1@--> node_審査["審査(担当者)"]@{ shape: rounded }\n  node_審査["審査(担当者)"] -.連絡(電話).-> node_受付["受付(窓口)"]\n  classDef 重要 fill:#fdd',
+			],
+			// かっこの中の記号は、線や区切りではない
+			[
+				'flowchart LR\n  審査(書類 & 面接) --> 承認(部長; 課長)\n  承認(部長; 課長) --> 予算(’24年度 -- ’25年度)',
+				'flowchart LR\n  node_審査["審査(書類 & 面接)"] --> node_承認["承認(部長; 課長)"]\n  node_承認["承認(部長; 課長)"] --> node_予算["予算(\'24年度 -- \'25年度)"]',
+			],
+			// 箱と同じ語が、色の組の名前と説明にあっても、名前だけで箱を指した図とみなさない
+			[
+				'flowchart TD\n  accDescr {\n    受付 から 完了 まで\n  }\n  受付(窓口) --> 完了(通知)\n  A> 受付 ] --> B[差戻し]:::完了\n  class A 完了\n  classDef 完了 fill:#dfd',
+				'flowchart TD\n  accDescr {\n    受付 から 完了 まで\n  }\n  node_受付["受付(窓口)"] --> node_完了["完了(通知)"]\n  A> 受付 ] --> B[差戻し]:::完了\n  class A 完了\n  classDef 完了 fill:#dfd',
+			],
+			// 直したコードをエディタに反映して、続きを書いた図
+			[
+				'flowchart TD\n  node_受付["受付(窓口)"] --> node_審査["審査(担当者)"]\n  審査(担当者) --> 完了(通知) --> 保管[控えを残す]',
+				'flowchart TD\n  node_受付["受付(窓口)"] --> node_審査["審査(担当者)"]\n  node_審査["審査(担当者)"] --> node_完了["完了(通知)"] --> 保管[控えを残す]',
+			],
+			// 箱の後ろの ：：： は直し、箱の中のものは残す
+			[
+				'flowchart LR\n  A[受付]：：：blue → B[審査(仮) ：：： 至急]\n  classDef blue fill:#ddf',
+				'flowchart LR\n  A[受付]:::blue --> B[審査(仮) ：：： 至急]\n  classDef blue fill:#ddf',
+			],
+			[
+				'erDiagram\n  CUSTOMER:::vip ||--o{ ORDER ：注文',
+				'erDiagram\n  CUSTOMER:::vip ||--o{ ORDER: 注文',
+			],
+			// 箱に付けた色の後ろが、線の名前
+			[
+				'erDiagram\n  CUSTOMER ||--o{ ORDER:::vip : 注文',
+				'erDiagram\n  CUSTOMER ||--o{ ORDER:::vip : 注文',
+			],
+			[
+				'erDiagram\n  CUSTOMER ||--o{ ORDER:::vip ：注文 する',
+				'erDiagram\n  CUSTOMER ||--o{ ORDER:::vip : "注文 する"',
+			],
 			[
 				'erDiagram\n  CUSTOMER ||--o{ ORDER : 注文 する\n  ORDER ||--|| INVOICE : 請求',
 				'erDiagram\n  CUSTOMER ||--o{ ORDER : "注文 する"\n  ORDER ||--|| INVOICE : 請求',
 			],
 		]) {
 			assert.equal(repairMermaidCode(input, 'symbols').repairedCode, expected);
+			assert.equal(
+				repairMermaidCode(expected, 'symbols').repairedCode,
+				expected,
+			);
 		}
 	});
 });
