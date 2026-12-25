@@ -339,7 +339,9 @@ export default function PdfCompress() {
 			{loaded && (
 				<>
 					<p className="text-sm" data-testid="pdf-compress-info">
-						<span className="font-medium">{loaded.file.name}</span>
+						<span className="font-medium wrap-anywhere">
+							{loaded.file.name}
+						</span>
 						<span className="ml-2 text-muted-foreground">
 							全{loaded.pageCount}ページ・{formatBytes(loaded.file.size)}
 						</span>

@@ -53,7 +53,7 @@ export default function ResultsList({ results }: ResultsListProps) {
 						<Badge variant="secondary" className="text-[11px]">
 							{FORMAT_LABEL[r.format]}
 						</Badge>
-						<span>{formatSourceLabel(r.source)}</span>
+						<span className="wrap-anywhere">{formatSourceLabel(r.source)}</span>
 						{r.duplicate && (
 							<Badge
 								variant="outline"

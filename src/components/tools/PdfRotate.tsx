@@ -209,7 +209,7 @@ export default function PdfRotate() {
 			{file && pageCount > 0 && (
 				<>
 					<p className="text-sm" data-testid="pdf-page-count">
-						<span className="font-medium">{file.name}</span>
+						<span className="font-medium wrap-anywhere">{file.name}</span>
 						<span className="ml-2 text-muted-foreground">
 							全{pageCount}ページ・{formatBytes(file.size)}
 						</span>

@@ -166,7 +166,9 @@ export default function JsonToTypes() {
 						className="text-xs text-muted-foreground"
 					>
 						使用する型名:{' '}
-						<code className="font-mono-tool">{effectiveRootName}</code>
+						<code className="font-mono-tool wrap-anywhere">
+							{effectiveRootName}
+						</code>
 						（空欄なら Root）
 					</p>
 				</div>
