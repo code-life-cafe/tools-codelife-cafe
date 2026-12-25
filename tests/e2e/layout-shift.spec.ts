@@ -294,6 +294,16 @@ for (const { path, enter, shown = '[role="alert"]', text = LONG_WORD } of [
 				buffer: Buffer.from('x'),
 			}),
 	},
+	{
+		// 横に並ばない幅では、結果をタブで出す
+		path: '/markdown/',
+		enter: async (page: Page) => {
+			await page.getByLabel('Markdown入力').fill(LONG_WORD);
+			const tab = page.getByRole('tab', { name: 'プレビュー' });
+			if (await tab.isVisible()) await tab.click();
+		},
+		shown: '[data-testid="markdown-preview"]',
+	},
 	// 読み込めたファイルの名前
 	{
 		path: '/pdf-split/',
