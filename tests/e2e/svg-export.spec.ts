@@ -241,42 +241,6 @@ test('Mermaid: テーマやコードを変えた直後に保存しても、変�
 	expect((await saveAndOpenSvg(page, 'SVG保存')).text).toContain('AFTER');
 });
 
-for (const [theme, colorScheme] of [
-	['ダーク', 'light'],
-	['モノクロ（自動）', 'dark'],
-] as const) {
-	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出た進行中のタスク名を読める（${theme}、#978）`, async ({
-		page,
-		createToolPage,
-	}) => {
-		await page.emulateMedia({ colorScheme });
-		await createToolPage('mermaid').goto();
-		await selectMermaidTheme(page, theme);
-		const svg = await drawMermaid(
-			page,
-			`gantt
- dateFormat YYYY-MM-DD
- tickInterval 6month
- section PLAN
- WHOLE YEAR :p, 2026-01-01, 365d
- section TASKS
- ON THE RIGHT :active, r, 2026-01-10, 1d
- ON THE LEFT :crit, active, l, 2026-12-20, 1d`,
-			'ON THE LEFT',
-		);
-		const previewTab = page.getByRole('tab', { name: 'プレビュー' });
-		if (await previewTab.isVisible()) await previewTab.click();
-		const png = await savePng(page, 'PNG保存');
-		for (const name of ['ON THE RIGHT', 'ON THE LEFT']) {
-			const text = svg.getByText(name, { exact: true });
-			await expect(text).toHaveClass(/\btaskTextOutside(Left|Right)\b/);
-			const ratio = await measureText(text, png);
-			expect(ratio.screen).toBeGreaterThanOrEqual(4.5);
-			expect(ratio.png).toBeGreaterThanOrEqual(4.5);
-		}
-	});
-}
-
 const WHITE = [255, 255, 255, 255];
 const NEAR_BLACK = [23, 23, 23, 255];
 
@@ -302,6 +266,107 @@ async function expectReadableOn(
 		expect(ratio.png, label).toBeGreaterThanOrEqual(4.5);
 	}
 }
+
+// 棒の外に出るタスク名。左端の短い棒の名前は右に、右端の棒の名前は左に出て、その間は週末になる
+const GANTT_NAMES = [
+	['ACTIVE', 'active, '],
+	['CRIT ACTIVE', 'crit, active, '],
+	['LINK', ''],
+	['LINK ACTIVE', 'active, '],
+	['LINK DONE', 'done, '],
+	['LINK CRIT', 'crit, '],
+].map(([name, state], i) => ({
+	right: `${name} RIGHT`,
+	left: `${name} LEFT`,
+	rightTask: ` ${name} RIGHT :${state}r${i}, 2026-01-02 23:00, 1h`,
+	leftTask: ` ${name} LEFT :${state}l${i}, 2026-01-05 00:00, 1h`,
+	ids: name.startsWith('LINK') ? [`r${i}`, `l${i}`] : [],
+}));
+
+for (const [theme, colorScheme, init] of [
+	['ダーク', 'light', ''],
+	['モノクロ（自動）', 'dark', ''],
+	// 図の中でテーマを指定した図
+	['標準', 'light', "%%{init: {'theme': 'dark'}}%%\n"],
+] as const) {
+	test(`Mermaid: 暗い背景でも、ガントチャートの棒の外に出たタスク名を、週末の帯の上でも読める（${theme}${init && '・図の中で dark を指定'}、#978・#987）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		const gantt = (title: string, excludes = '') => `gantt
+ title ${title}
+ dateFormat YYYY-MM-DD HH:mm
+ tickInterval 6month
+${excludes} section BAR
+ INSIDE :done, bar, 2026-01-02 00:00, 23h
+ section RIGHT
+${GANTT_NAMES.map(({ rightTask }) => rightTask).join('\n')}
+ section LEFT
+${GANTT_NAMES.map(({ leftTask }) => leftTask).join('\n')}
+ click ${['bar', ...GANTT_NAMES.flatMap(({ ids }) => ids)].join(',')} href "https://example.com"`;
+		const text = (name: string) =>
+			mermaidPreview(page).getByText(name, { exact: true });
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		await selectMermaidTheme(page, theme);
+
+		for (const [title, excludes] of [
+			['NO BAND', ''],
+			['WEEKENDS', ' excludes weekends\n'],
+		]) {
+			await expectReadableOn(
+				NEAR_BLACK,
+				page,
+				`${init}${gantt(title, excludes)}`,
+				[title, 'INSIDE', ...GANTT_NAMES.flatMap((n) => [n.right, n.left])],
+			);
+			await expect(text('INSIDE')).toHaveClass(/\btaskText\b/);
+			for (const { right, left } of GANTT_NAMES) {
+				await expect(text(right)).toHaveClass(/\btaskTextOutsideRight\b/);
+				await expect(text(left)).toHaveClass(/\btaskTextOutsideLeft\b/);
+			}
+		}
+		// 帯は、背景と見分けられる色のまま
+		const band = await mermaidPreview(page)
+			.locator('.exclude-range')
+			.evaluate((el) => getComputedStyle(el).fill.match(/\d+/g)?.map(Number));
+		expect(contrast(band ?? [], NEAR_BLACK.slice(0, 3))).toBeGreaterThan(1.3);
+
+		// 図の中でリンクの色を指定した図は、その色のまま
+		const linked = ['LINK RIGHT', 'LINK ACTIVE LEFT', 'LINK CRIT LEFT'];
+		await expectReadableOn(
+			NEAR_BLACK,
+			page,
+			`${init}%%{init: {'themeVariables': {'taskTextClickableColor': '#80bfff'}}}%%\n${gantt('OWN COLOR')}`,
+			['OWN COLOR', ...linked],
+		);
+		for (const name of linked) {
+			await expect(text(name)).toHaveCSS('fill', 'rgb(128, 191, 255)');
+		}
+	});
+}
+
+test('Mermaid: 図の中でガントチャートのリンクの色を指定しても、ほかの色は変わらない（#987）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	const drawBarColor = async (title: string, variables: object) => {
+		const init = `%%{init: ${JSON.stringify({ themeVariables: { primaryColor: '#ffcccc', ...variables } })}}%%`;
+		const svg = await drawMermaid(
+			page,
+			`${init}\ngantt\n title ${title}\n dateFormat YYYY-MM-DD\n section A\n TASK :a, 2026-01-05, 3d`,
+			title,
+		);
+		return svg
+			.locator('rect.task')
+			.evaluate((bar) => getComputedStyle(bar).fill);
+	};
+	const plain = await drawBarColor('PLAIN', {});
+	expect(
+		await drawBarColor('LINK COLOR', { taskTextClickableColor: '#c00000' }),
+	).toBe(plain);
+});
 
 for (const colorScheme of ['light', 'dark'] as const) {
 	test(`Mermaid: 図の先頭でテーマを指定した図は、その配色に合う背景に描かれ、文字を読める（サイトの表示 ${colorScheme}、#990）`, async ({

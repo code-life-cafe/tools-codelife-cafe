@@ -131,14 +131,14 @@ test('Mermaid: 異種未閉じブロックの修復履歴は各追加行を示�
 	);
 });
 
-test('Mermaid: 100000文字の未完構文7種と、空行の続く設定を5秒以内に修復する（隔離プロセス）', () => {
+test('Mermaid: 100000文字の未完構文8種と、空行の続く設定を5秒以内に修復する（隔離プロセス）', () => {
 	const tool = new URL('../../src/lib/tools/mermaid.mcp.ts', import.meta.url)
 		.href;
 	const generator = new URL(
 		'../../src/lib/webmcp/descriptor-generator.ts',
 		import.meta.url,
 	).href;
-	const script = `import { mermaidMcpTool } from ${JSON.stringify(tool)}; import { generateWebMcpDescriptor } from ${JSON.stringify(generator)}; const d=generateWebMcpDescriptor(mermaidMcpTool); for (const text of ['A［'.repeat(50000), 'A（'.repeat(50000), 'A｛'.repeat(50000), '｛'.repeat(100000), 'A'+'　'.repeat(99998)+'B', 'ー'.repeat(100000), String.fromCharCode(92,34).repeat(50000), '%%{init: {'+String.fromCharCode(10).repeat(99900)+'}}%%'+String.fromCharCode(10)+'flowchart TD']) { const r=await d.run({text}); if (!r.ok) process.exit(1); }`;
+	const script = `import { mermaidMcpTool } from ${JSON.stringify(tool)}; import { generateWebMcpDescriptor } from ${JSON.stringify(generator)}; const d=generateWebMcpDescriptor(mermaidMcpTool); for (const text of ['A［'.repeat(50000), 'A（'.repeat(50000), 'A｛'.repeat(50000), '｛'.repeat(100000), 'A'+'　'.repeat(99998)+'B', 'ー'.repeat(100000), String.fromCharCode(92,34).repeat(50000), 'erDiagram'+String.fromCharCode(10)+'A ||--o{ B :'+' '.repeat(99900)+String.fromCharCode(34), '%%{init: {'+String.fromCharCode(10).repeat(99900)+'}}%%'+String.fromCharCode(10)+'flowchart TD']) { const r=await d.run({text}); if (!r.ok) process.exit(1); }`;
 	execFileSync(process.execPath, ['--input-type=module', '-e', script], {
 		timeout: 5000,
 	});
