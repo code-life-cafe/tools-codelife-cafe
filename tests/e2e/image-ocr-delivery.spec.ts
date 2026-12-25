@@ -4,7 +4,7 @@
 // 言語データ取得後はオフラインでも再読み込み・再認識できること、全サイトのprecacheに混入しないことを観測する。
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 import { fixtureImage, insertPngChunk } from './helpers/ocr';
 
 const MARK_FILE = 'synth-file-marker-ocr-3b81f2';
@@ -103,10 +103,7 @@ test('通常配信: 合成マーカーが通信・ログ・保存先に出ず、
 		const logs: string[] = [];
 		page.on('console', (message) => logs.push(message.text()));
 		page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-		const hydrated = () =>
-			expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(0, {
-				timeout: 25_000,
-			});
+		const hydrated = () => waitForClientLoadIslands(page);
 		const fileInput = page.getByTestId('image-ocr-input');
 		const output = page.getByTestId('image-ocr-output');
 		const runButton = page.getByTestId('image-ocr-run');

@@ -294,6 +294,24 @@ const startLongGuide = async (page: Page) => {
 	await page.getByRole('button', { name: 'ガイド開始' }).click();
 	await page.getByRole('button', { name: '今すぐ開始' }).first().click();
 };
+// 長い名前の豆とレシピで記録を残し、履歴のタブを開く
+const recordLongBrew = async (page: Page) => {
+	await chooseLongRecipe(page);
+	await page.getByRole('button', { name: 'ガイドなしで記録' }).click();
+	const form = page.getByRole('dialog');
+	for (const [label, value] of [
+		['豆名', LONG_WORD],
+		['豆量', '20'],
+		['抽出量', '280'],
+		['抽出時間', '180'],
+		['挽き目', LONG_WORD],
+		['メモ', LONG_WORD],
+	]) {
+		await form.getByLabel(label, { exact: true }).fill(value);
+	}
+	await form.getByRole('button', { name: '保存する' }).click();
+	await openTab(page, '履歴');
+};
 const openLongChart = async (page: Page) => {
 	await page
 		.locator('textarea')
@@ -474,23 +492,31 @@ for (const {
 	},
 	{
 		path: '/drip-coffee-guide/',
+		place: '履歴の一覧',
+		enter: recordLongBrew,
+		shown: 'li > button',
+		frame: 'li > button',
+	},
+	{
+		// 前に記録した豆の名前の候補
+		path: '/drip-coffee-guide/',
+		place: '豆名の候補',
+		enter: async (page: Page) => {
+			await recordLongBrew(page);
+			await openTab(page, '抽出');
+			await page.getByRole('button', { name: 'ガイドなしで記録' }).click();
+			await page
+				.getByLabel('豆名', { exact: true })
+				.fill(LONG_WORD.slice(0, 5));
+		},
+		shown: '[data-radix-popper-content-wrapper] button',
+		frame: '[data-radix-popper-content-wrapper] button',
+	},
+	{
+		path: '/drip-coffee-guide/',
 		place: '履歴の詳しい表示',
 		enter: async (page: Page) => {
-			await chooseLongRecipe(page);
-			await page.getByRole('button', { name: 'ガイドなしで記録' }).click();
-			const form = page.getByRole('dialog');
-			for (const [label, value] of [
-				['豆名', LONG_WORD],
-				['豆量', '20'],
-				['抽出量', '280'],
-				['抽出時間', '180'],
-				['挽き目', LONG_WORD],
-				['メモ', LONG_WORD],
-			]) {
-				await form.getByLabel(label, { exact: true }).fill(value);
-			}
-			await form.getByRole('button', { name: '保存する' }).click();
-			await openTab(page, '履歴');
+			await recordLongBrew(page);
 			await page.getByRole('button', { name: LONG_WORD }).click();
 		},
 		shown: '[role="dialog"] h2',

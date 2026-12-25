@@ -593,6 +593,30 @@ test('暗いモノクロの背景に載る、C4 の境界の名前とパケッ�
 	}
 });
 
+test('図の本文で塗った C4 の箱の文字も、塗った色の上で読める色で描く（#1031）', async () => {
+	// 文字の色は書いていないので、塗った色に合う色が選ばれる
+	const code = `${C4_CODE}
+ UpdateElementStyle(Person, $bgColor="#4a148c")
+ UpdateElementStyle(Component, $bgColor="#fff9c4")`;
+	for (const [screen, [theme, themeVariables]] of Object.entries(
+		SCREEN_THEMES,
+	)) {
+		const labels = readLabels(
+			await drawIn(code, theme, themeVariables),
+			/^c4-(?:name|type|descr)$/,
+		);
+		for (const box of ['#4a148c', '#fff9c4']) {
+			const painted = labels.filter((label) => label.box === box);
+			assert.ok(painted.length >= 2, `${screen} ${box}`);
+			assert.deepEqual(
+				painted.filter(({ ratio }) => ratio < 4.5),
+				[],
+				`${screen} ${box}`,
+			);
+		}
+	}
+});
+
 test('C4 の境界の一部を塗った図でも、背景に載る境界の名前を読める色で描く（#1031）', async () => {
 	const svg = await drawIn(
 		`C4Context

@@ -4,7 +4,7 @@
 // 初回取得後にオフラインでも再読み込み・再抽出できることを確認する。
 import fs from 'node:fs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 import { fixturePath } from './helpers/pdf-expansion';
 
 const MARK_TEXT = 'SYNTH-TEXT-MARKER-7F3A9C';
@@ -95,10 +95,7 @@ test('通常配信: 合成マーカーが通信・ログ・保存先に出ず、
 		const logs: string[] = [];
 		page.on('console', (message) => logs.push(message.text()));
 		page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-		const hydrated = () =>
-			expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(0, {
-				timeout: 25_000,
-			});
+		const hydrated = () => waitForClientLoadIslands(page);
 		const fileInput = page.locator('input[type="file"]');
 		const output = page.getByTestId('pdf-to-text-output');
 		const runButton = page.getByRole('button', { name: 'テキストを抽出' });
