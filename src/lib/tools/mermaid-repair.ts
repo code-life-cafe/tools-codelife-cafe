@@ -571,6 +571,8 @@ function withProtectedStrings(
 export function protectNodeLabelBodies(
 	s: string,
 	protect: (content: string) => string,
+	/** 箱のIDに使えない文字 */
+	excluded = '->|;:[({',
 ): string {
 	if (
 		!(
@@ -605,7 +607,6 @@ export function protectNodeLabelBodies(
 	const dashOk = new Uint8Array(n + 2); // ー+ の直後が > / ＞
 	wsEnd[n] = wsEnd[n + 1] = wordEnd[n] = wordEnd[n + 1] = n;
 	idEnd[n] = idEnd[n + 1] = classEnd[n] = classEnd[n + 1] = n;
-	const excluded = '->|;:[({';
 	for (let i = n - 1; i >= 0; i--) {
 		wsEnd[i] = isWs[i] ? wsEnd[i + 1] : i;
 		wordEnd[i] = isAsciiWord(i) || s[i] === '-' ? wordEnd[i + 1] : i;
@@ -758,6 +759,7 @@ export function protectNodeLabelBodies(
 function withProtectedNodeLabels(
 	line: string,
 	transformSyntax: (syntaxOnlyLine: string) => string,
+	excluded?: string,
 ): string {
 	const labels: string[] = [];
 	const prefix = markerPrefix(line, 'LABEL');
@@ -765,10 +767,14 @@ function withProtectedNodeLabels(
 	// 例: A[ラベル], node1(ラベル), A{ラベル}, A([ラベル]), A[[ラベル]], A((ラベル))
 	// 閉じ括弧の直後は、インラインクラス（:::name）に続いて接続子・区切り・行末のいずれかが続く場合に限る。
 	// 接続子: -- / -. / == / ~~~（不可視リンク）/ <- <=（双方向）/ o-- x--（丸・バツ端）/ 全角矢印
-	const protectedLine = protectNodeLabelBodies(line, (content) => {
-		labels.push(content);
-		return `${prefix}${labels.length - 1}__`;
-	});
+	const protectedLine = protectNodeLabelBodies(
+		line,
+		(content) => {
+			labels.push(content);
+			return `${prefix}${labels.length - 1}__`;
+		},
+		excluded,
+	);
 
 	const transformed = transformSyntax(protectedLine);
 
@@ -872,7 +878,13 @@ export function matchHeaderlessSequence(
 }
 
 const BRACKETS: Record<string, string> = { '[': ']', '(': ')', '{': '}' };
-const ALL_BRACKETS = { ...BRACKETS, '［': '］', '（': '）', '｛': '｝' };
+const FULL_WIDTH_BRACKETS = '［］（）｛｝';
+/** 全角のかっこを半角にした写し。文字の位置は変わらない */
+const toHalfBrackets = (text: string) =>
+	text.replace(
+		/[［］（）｛｝]/g,
+		(char) => '[](){}'[FULL_WIDTH_BRACKETS.indexOf(char)],
+	);
 
 /** ["…"] と、平行四辺形などの [/"…"/]。引用符の中のかっこは数えない */
 const QUOTED_GROUP =
@@ -928,14 +940,11 @@ function isFlowShape(
 	end: number,
 	isDoubled: boolean,
 ): boolean {
-	const before = text[start - 1] ?? '';
-	const hasId = /[A-Za-z0-9_]/.test(before);
 	AFTER_NODE.lastIndex = end + 1;
-	// 「A［受付] --> B([確認］)」のように、始めと終わりの一方だけが全角の箱は、別の箱のかっこと組になる
-	if (!AFTER_NODE.test(text))
-		return hasId && /[\])}]/.test(text[end + 1] ?? '');
+	if (!AFTER_NODE.test(text)) return false;
+	const before = text[start - 1] ?? '';
 	if (before === '@') return true;
-	if (text[start] === '（' && !isDoubled) return hasId;
+	if (text[start] === '（' && !isDoubled) return /[A-Za-z0-9_]/.test(before);
 	let at = start;
 	while (
 		at > 0 &&
@@ -951,6 +960,34 @@ function isFlowShape(
 	);
 }
 
+/** 線でつないだ箱の、始めと終わりの一方か両方が全角のかっこを、囲みなら半角にする */
+function replaceFlowBrackets(text: string): string {
+	const half = toHalfBrackets(text);
+	if (half === text) return text;
+	const pairs = matchBrackets(half);
+	const enclosed = markEnclosed(half);
+	const isFull = (at: number) => text[at] !== half[at];
+	const chars = text.split('');
+	for (const [start, end] of pairs) {
+		if (enclosed[start]) continue;
+		// 「A（（中心））」は二重のかっこの形。「A［（仮）］」の（）は文字
+		let depth = 1;
+		while (
+			pairs.get(start + depth) === end - depth &&
+			(half[start + depth] === half[start] ||
+				!(isFull(start + depth) && isFull(end - depth)) ||
+				text.startsWith(STRING_MARKER, start + depth + 1))
+		)
+			depth++;
+		if (!isFlowShape(text, start, end, depth > 1)) continue;
+		for (let i = 0; i < depth; i++) {
+			chars[start + i] = half[start + i];
+			chars[end - i] = half[end - i];
+		}
+	}
+	return chars.join('');
+}
+
 /**
  * 構文位置にある全角記号を半角に置換する。
  * 【重要制約】クォートされた文字列およびノードラベル本文内の「：」「（）」などの日本語本文は一切変更しない。
@@ -964,15 +1001,13 @@ function replaceFullWidthBrackets(
 	requireId: boolean,
 	/** true なら、中のかっこの対を数え、A（（中心））も二重のかっこの形にする */
 	nested: boolean,
-	/** true なら、線でつないだ箱の行 */
-	isLinked: boolean,
 ): string {
 	if (!text.includes(open) || !text.includes(close)) return text;
 	const pairs = nested ? matchBrackets(text, { [open]: close }) : undefined;
 	const nextClose = new Int32Array(text.length + 1).fill(-1);
 	for (let index = text.length - 1; index >= 0; index--)
 		nextClose[index] = text[index] === close ? index : nextClose[index + 1];
-	const enclosed = markEnclosed(text, isLinked ? ALL_BRACKETS : BRACKETS);
+	const enclosed = markEnclosed(text);
 	const parts: string[] = [];
 	let start = 0;
 	for (let index = 0; index < text.length; index++) {
@@ -982,9 +1017,7 @@ function replaceFullWidthBrackets(
 		let depth = 1;
 		while (pairs?.get(index + depth) === end - depth) depth++;
 		const before = text[index - 1] ?? '';
-		if (isLinked && !enclosed[index]) {
-			if (!isFlowShape(text, index, end, depth > 1)) continue;
-		} else if (
+		if (
 			(requireId && !/[A-Za-z0-9_]/.test(before)) ||
 			// 「A[案1（仮）]」の（）は文字。「A{｛甲｝}」と、中が引用符で囲まれたものは、囲み
 			(enclosed[index] &&
@@ -1044,7 +1077,7 @@ const TEXT_LINK =
 const NAME_CHARS = String.raw`\p{L}\w.,:+'/&%#?!*$\-`;
 /** 線の文字「はい→確認」の中で、線の終わりになる →。隣に空白があるか、後ろがそのまま箱として読める */
 const ENDS_LINK = new RegExp(
-	String.raw`\s→|→(?:\s|[${NAME_CHARS}]+\s*(?:$|[[({<&])|[\w-]+[［（｛][^］）｝]*[］）｝]\s*<?$)`,
+	String.raw`\s→|→(?:\s|[${NAME_CHARS}]+\s*(?:$|[[({<&;])|[\w-]+[［（｛][^］）｝]*[］）｝]\s*(?:$|[<&;:]))`,
 	'u',
 );
 
@@ -1200,7 +1233,7 @@ export function replaceSyntaxZenkaku(
 			};
 			res = protectDashedEdgeLabels(res, protectText);
 			// 線の終わりが全角のままだと、次の線までを、線の文字と読んでしまう
-			const enclosed = markEnclosed(res, ALL_BRACKETS);
+			const enclosed = markEnclosed(toHalfBrackets(res));
 			res = res.replace(/(?:--|==|(?<!ー)ー+)[>＞]/g, (arrow, at) =>
 				enclosed[at] ? arrow : normalizeArrows(arrow),
 			);
@@ -1217,15 +1250,18 @@ export function replaceSyntaxZenkaku(
 							: `${start}${protectText(label)}${end}`,
 					),
 			);
+			res = replaceFlowBrackets(res);
 		}
 
 		// 3. ノード定義括弧の全角ブラケット・全角丸括弧・全角波括弧を半角化
-		for (const [open, close, opening, closing, requireId] of [
-			['［', '］', '[', ']', true],
-			['（', '）', '(', ')', true],
-			['｛', '｝', '{', '}', true],
-			['｛', '｝', '{', '}', false],
-		] as const) {
+		for (const [open, close, opening, closing, requireId] of isLinked
+			? []
+			: ([
+					['［', '］', '[', ']', true],
+					['（', '）', '(', ')', true],
+					['｛', '｝', '{', '}', true],
+					['｛', '｝', '{', '}', false],
+				] as const)) {
 			res = replaceFullWidthBrackets(
 				res,
 				open,
@@ -1234,7 +1270,6 @@ export function replaceSyntaxZenkaku(
 				closing,
 				requireId,
 				isFlow,
-				isLinked,
 			);
 		}
 
@@ -1254,39 +1289,44 @@ export function replaceSyntaxZenkaku(
 		);
 
 		// 4. ノードラベル本文を保護した上で、構文位置の矢印・コロン・カンマを置換
-		res = withProtectedNodeLabels(res, (nodeProtected) => {
-			let s = nodeProtected;
+		res = withProtectedNodeLabels(
+			res,
+			(nodeProtected) => {
+				let s = nodeProtected;
 
-			// 構文位置の全角矢印・長音混入矢印（ノードラベル本文は上記で保護済み。
-			// A -- text --> B 形式の text も保護して、構文部分だけを置換する）
-			const edgeLabels: string[] = [];
-			const edgePrefix = markerPrefix(s, 'EDGE');
-			const protectEdgeLabel = (label: string) => {
-				edgeLabels.push(label);
-				return `${edgePrefix}${edgeLabels.length - 1}__`;
-			};
-			s = protectDashedEdgeLabels(s, protectEdgeLabel);
-			s = normalizeArrows(s);
-			if (!LINELESS_KINDS.has(diagramKind)) s = s.replace(/→/g, '-->');
-			s = restoreMarkers(s, edgePrefix, edgeLabels);
-			s = restoreMarkers(s, linePrefix, lineTexts);
+				// 構文位置の全角矢印・長音混入矢印（ノードラベル本文は上記で保護済み。
+				// A -- text --> B 形式の text も保護して、構文部分だけを置換する）
+				const edgeLabels: string[] = [];
+				const edgePrefix = markerPrefix(s, 'EDGE');
+				const protectEdgeLabel = (label: string) => {
+					edgeLabels.push(label);
+					return `${edgePrefix}${edgeLabels.length - 1}__`;
+				};
+				s = protectDashedEdgeLabels(s, protectEdgeLabel);
+				s = normalizeArrows(s);
+				if (!LINELESS_KINDS.has(diagramKind)) s = s.replace(/→/g, '-->');
+				s = restoreMarkers(s, edgePrefix, edgeLabels);
+				s = restoreMarkers(s, linePrefix, lineTexts);
 
-			// 構文位置の全角コロン（ラベル本文は上記で保護済み）と、gantt の全角カンマ
-			const replaceSeparators = (syntax: string) =>
-				syntax
-					.replace(/(>>|-->>|->|-->|--|==|--x|-x)：/g, '$1: ')
-					.replace(/(\S)\s*：\s*/g, '$1: ')
-					.replace(/，/g, ', ');
-			// 線でつないだ箱の「受付：確認」は、文字
-			return isLinked
-				? replaceNodes(
-						s,
-						FLOW_JOINT,
-						(node, inLink) => (inLink ? node : replaceSeparators(node)),
-						replaceSeparators,
-					)
-				: replaceSeparators(s);
-		});
+				// 構文位置の全角コロン（ラベル本文は上記で保護済み）と、gantt の全角カンマ
+				const replaceSeparators = (syntax: string) =>
+					syntax
+						.replace(/(>>|-->>|->|-->|--|==|--x|-x)：/g, '$1: ')
+						.replace(/(\S)\s*：\s*/g, '$1: ')
+						.replace(/，/g, ', ');
+				// 線でつないだ箱の「受付：確認」は、文字
+				return isLinked
+					? replaceNodes(
+							s,
+							FLOW_JOINT,
+							(node, inLink) => (inLink ? node : replaceSeparators(node)),
+							replaceSeparators,
+						)
+					: replaceSeparators(s);
+				// 太い線（==>）の > は、旗の形（A>文字]）の始まりではない
+			},
+			isLinked ? '=->|;:[({' : undefined,
+		);
 
 		res = restoreMarkers(res, classPrefix, classNames);
 		// 箱の中の文字「A[甲 -- 乙 --> 丙]」も、線の文字として保護している
