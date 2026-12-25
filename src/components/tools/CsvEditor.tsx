@@ -870,7 +870,7 @@ export default function CsvEditor() {
 																			e.stopPropagation();
 																			removeColumn(cIdx);
 																		}}
-																		className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:bg-red-100 hover:text-red-600 rounded text-muted-foreground transition-opacity"
+																		className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:bg-red-100 hover:text-red-700 rounded text-muted-foreground transition-opacity"
 																		title="列を削除"
 																	>
 																		<Trash2 className="h-3 w-3" />
@@ -899,7 +899,7 @@ export default function CsvEditor() {
 															<button
 																type="button"
 																onClick={() => removeRow(origRowIdx)}
-																className="opacity-0 group-hover:opacity-100 group-focus-within/row-actions:opacity-100 p-1 hover:bg-red-100 hover:text-red-600 rounded text-muted-foreground transition-opacity absolute"
+																className="opacity-0 group-hover:opacity-100 group-focus-within/row-actions:opacity-100 p-1 hover:bg-red-100 hover:text-red-700 rounded text-muted-foreground transition-opacity absolute"
 																title="行を削除"
 															>
 																<Trash2 className="h-3 w-3" />
