@@ -431,8 +431,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				await expectReadableOn(
 					background,
 					page,
-					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[${theme} BOX]\n end`,
-					[`${theme} GROUP`, `${theme} BOX`],
+					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[NODE]\n end`,
+					[`${theme} GROUP`, 'NODE'],
 				);
 				await expectReadableOn(
 					background,
