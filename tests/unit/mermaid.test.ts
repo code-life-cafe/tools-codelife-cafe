@@ -448,6 +448,39 @@ test('ガントチャートだけを、ページの幅で組む（#1001）', asy
 	}
 });
 
+test('C4 の図は、画面の幅に入る数だけ箱を横に並べる（#1001）', async (t) => {
+	const code = `C4Context\n${['A', 'B', 'C', 'D', 'E'].map((name) => ` System(${name}, "${name}")`).join('\n')}`;
+	const widthOf = async (source: string) => {
+		const { svg } = await renderMermaidSvg(source, 'c4');
+		return Number(svg.match(/ viewBox="0 0 (\S+)/)?.[1]);
+	};
+	const fourInRow = await widthOf(code);
+
+	t.after(() => Reflect.deleteProperty(globalThis, 'screen'));
+	const widthOn = (availWidth: number, source = code) => {
+		Object.defineProperty(globalThis, 'screen', {
+			configurable: true,
+			value: { availWidth },
+		});
+		return widthOf(source);
+	};
+	assert.ok((await widthOn(390)) <= 390);
+	assert.ok((await widthOn(768)) <= 768);
+	// 広い画面でも、4つまで
+	assert.equal(await widthOn(1920), fourInRow);
+	// 図の中で数を指定した図は、その数のまま
+	const twoInRow = ' UpdateLayoutConfig($c4ShapeInRow="2")';
+	assert.equal(
+		await widthOn(390, `${code}\n${twoInRow}`),
+		await widthOn(1920, `${code}\n${twoInRow}`),
+	);
+	const config = '---\nconfig:\n  c4:\n    c4ShapeInRow: 3\n---\n';
+	assert.equal(
+		await widthOn(390, config + code),
+		await widthOn(1920, config + code),
+	);
+});
+
 test('同じ図は、何度描いても同じ絵になる（#1001）', async () => {
 	for (const code of [
 		'flowchart TD\n A(受付) --> B([確認])',
