@@ -1354,6 +1354,80 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 	});
 });
 
+describe('garbleText: ふつうの空白と見分けがつかない空白も、見えない文字として数える（#1006）', () => {
+	const hiddenNote = (count: number) =>
+		`目に見えない文字や、画面に表示できない文字が${count}個含まれています。手で打ち直さず、コピーボタンでコピーしてください。`;
+	/** Shift_JIS のバイト列を、Shift_JIS の文章として読んだもの（「文字化けを作る」に入れる元の文章）。 */
+	const fromShiftJis = (bytes: readonly number[]) => {
+		const source = readAs('shift_jis', [...bytes]);
+		assert.ok(!source.includes('\ufffd'), JSON.stringify(source));
+		return source;
+	};
+
+	test('幅のある空白（U+2001〜U+200A・U+202F・U+205F）と U+1680 を数えて、注意書きを出す', () => {
+		// Shift_JIS の文章を UTF-8 として読んだ表示に現れる。[空白, Shift_JIS のバイト列, 表示]
+		// U+2000・U+2005・U+2006 は、Shift_JIS・EUC-JP のどんな文章からも作れない（80・85・86 で始まる文字がないため）。
+		const cases = [
+			['\u2001', [0xe2, 0x80, 0x81, 0x41], '\u2001A'],
+			['\u2002', [0xe2, 0x80, 0x82, 0x4f], '\u2002O'],
+			['\u2003', [0xe2, 0x80, 0x83, 0x41], '\u2003A'],
+			['\u2004', [0xe2, 0x80, 0x84, 0x41], '\u2004A'],
+			['\u2007', [0xe2, 0x80, 0x87, 0x41], '\u2007A'],
+			['\u2008', [0xe2, 0x80, 0x88, 0x9f], '\u2008\ufffd'],
+			['\u2009', [0xe2, 0x80, 0x89, 0x41], '\u2009A'],
+			['\u200a', [0xe2, 0x80, 0x8a, 0x41], '\u200aA'],
+			['\u202f', [0xe2, 0x80, 0xaf], '\u202f'],
+			['\u205f', [0xe2, 0x81, 0x9f, 0x41], '\u205fA'],
+			// オガム文字の空白。対応するフォントがなければ空白に見え、どちらにしても手では打ち直せない。
+			['\u1680', [0x81, 0xe1, 0x9a, 0x80], '\ufffd\u1680'],
+		] as const;
+		for (const [space, bytes, shown] of cases) {
+			const label = `U+${space.codePointAt(0)?.toString(16).toUpperCase()}`;
+			assert.equal(readAs('utf-8', [...bytes]), shown, label);
+			const item = garbled(fromShiftJis(bytes), 'shift_jis@utf-8');
+			assert.equal(item.text, shown, label);
+			assert.equal(item.hiddenCount, 1, label);
+			assert.ok(
+				garbleNotes(item).includes(hiddenNote(1)),
+				`${label}: ${garbleNotes(item).join(' / ')}`,
+			);
+		}
+		// 1つの表示に2つあれば、2つと数える。
+		const two = garbled(
+			fromShiftJis([0xe2, 0x80, 0x81, 0x41, 0xe2, 0x80, 0x83, 0x41]),
+			'shift_jis@utf-8',
+		);
+		assert.equal(two.text, '\u2001A\u2003A');
+		assert.equal(two.hiddenCount, 2);
+		assert.ok(garbleNotes(two).includes(hiddenNote(2)));
+		// ふつうの空白と並んでいても、数えるのは幅のある空白だけ。
+		const mixed = garbled(
+			fromShiftJis([0x20, 0xe2, 0x80, 0x81, 0x41, 0x20, 0x41]),
+			'shift_jis@utf-8',
+		);
+		assert.equal(mixed.text, ' \u2001A A');
+		assert.equal(mixed.hiddenCount, 1);
+	});
+
+	test('ふつうの空白（U+0020）と全角の空白（U+3000）は数えない', () => {
+		// 「Á@」の UTF-8（C3 81 40）は、Shift_JIS では「ﾃ」と全角の空白（81 40）になる。
+		const wide = garbled('Á@', 'utf-8@shift_jis');
+		assert.equal(wide.text, 'ﾃ\u3000');
+		assert.equal(wide.hiddenCount, 0);
+		// 入力にある空白は、どの組み合わせでもそのまま表示に残る。
+		const spaced = garbleText('日本 語').results;
+		assert.equal(spaced.length, 7);
+		for (const item of spaced) {
+			assert.ok(item.text.includes(' '), item.id);
+			assert.ok(
+				!garbleNotes(item).some((note) => note.includes('目に見えない文字')),
+				`${item.id}: ${garbleNotes(item).join(' / ')}`,
+			);
+			assert.equal(item.hiddenCount, 0, item.id);
+		}
+	});
+});
+
 describe('analyzeMojibake: 「�」がさらに別の文字コードで読まれた跡（#965）', () => {
 	test('跡だけの入力は候補を出さず、理由 replacement-garbled を返す', () => {
 		// 「�」（EF BF BD）を EUC-JP・Windows-1252 として読んだ表示（固定のバイト列から）。
