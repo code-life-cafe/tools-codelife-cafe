@@ -54,7 +54,10 @@ import {
 import { mermaidMcpTool, mermaidRenderMcpTool } from '@/lib/tools/mermaid.mcp';
 import { drawWithRepair } from '@/lib/tools/mermaid-auto-repair';
 import { suitsDarkBackground } from '@/lib/tools/mermaid-background';
-import type { MermaidRepairResult } from '@/lib/tools/mermaid-repair';
+import {
+	type MermaidRepairResult,
+	repairMermaidCode,
+} from '@/lib/tools/mermaid-repair';
 import { useCopyFeedback } from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
 import { provideToolsFromFactory } from '@/lib/webmcp';
@@ -238,7 +241,11 @@ export function MermaidPreviewPage() {
 
 	// レンダリング実行
 	useEffect(() => {
-		if (!input.trim()) {
+		// コードの囲みだけの入力も、中身がないので描かない
+		const code = settings.autoRepair
+			? repairMermaidCode(input, 'extract').repairedCode
+			: input;
+		if (!code.trim()) {
 			setDrawing({ svg: '' });
 			setRenderError(null);
 			setRepair(null);

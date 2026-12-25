@@ -228,18 +228,31 @@ export function extractMermaidCode(rawText: string): {
 	};
 }
 
-// 語の区切りにある、対の二重引用符。文字にはさまれた引用符（彼は“はい”と言う）は本文とみなす
+// 語の区切りにある、対の二重引用符。文字にはさまれた引用符（彼は“はい”と言う、“春”（仮））は本文とみなす
 const DOUBLE_QUOTED =
-	/(?<![\p{L}\p{N}])(?:"[^"]*"|["“”][^"“”]*["“”])(?![\p{L}\p{N}])/gu;
+	/(?<![\p{L}\p{N}）］｝」])(?:"[^"]*"|["“”][^"“”]*["“”])(?![\p{L}\p{N}（［｛「])/gu;
 
 /**
  * スマートクォート（“” ‘’）を標準のクォート（" '）に置換する
  */
-export function normalizeSmartQuotes(line: string): string {
+export function normalizeSmartQuotes(
+	line: string,
+	/** 図の種類の宣言 */
+	header = '',
+): string {
+	// 引用符が文字の一部にならない図では、「顧客“1”」のように文字に付いていても囲み
+	const quotes = /^(?:classDiagram|gitGraph)/i.test(header)
+		? /"[^"]*"|[“”]/g
+		: DOUBLE_QUOTED;
 	return line
-		.replace(DOUBLE_QUOTED, (quoted) => `"${quoted.slice(1, -1)}"`)
+		.replace(quotes, (quoted) =>
+			quoted.length === 1 ? '"' : `"${quoted.slice(1, -1)}"`,
+		)
 		.replace(/[‘’]/g, "'");
 }
+
+/** 箱の文字の始めにあって、同じ行で閉じていない引用符（A[“1行目） */
+const UNCLOSED_QUOTE = /[“”](?<=[[({|]\s*[“”])(?=[^"“”\])}|]*$)/;
 
 /**
  * `A -- text --> B` 形式のエッジラベル本文を protect で置換する。
@@ -348,6 +361,9 @@ export function protectDashedEdgeLabels(
 	}
 	return out + s.slice(last);
 }
+
+/** withProtectedStrings が、引用符で囲まれた文字の代わりに置くマーカーの始まり */
+const STRING_MARKER = '__MERMAID_STR_';
 
 /**
  * 文字列リテラル（"..." / '...'）を一時保護し、構文位置のみを処理するヘルパー
@@ -775,6 +791,27 @@ export function matchHeaderlessSequence(
 	return [line, line.slice(0, colon + 1), line.slice(colon + 1)];
 }
 
+/** 半角のかっこの対の中にある位置を 1 にする */
+function markEnclosed(text: string): Uint8Array {
+	const enclosed = new Uint8Array(text.length);
+	const opened: Record<string, number[]> = { ']': [], ')': [], '}': [] };
+	const pairs: Record<string, string> = { '[': ']', '(': ')', '{': '}' };
+	const depth = new Int32Array(text.length + 1);
+	for (let index = 0; index < text.length; index++) {
+		const char = text[index];
+		if (char in pairs) opened[pairs[char]].push(index);
+		const start = opened[char]?.pop();
+		if (start === undefined) continue;
+		depth[start]++;
+		depth[index]--;
+	}
+	for (let index = 0, sum = 0; index < text.length; index++) {
+		sum += depth[index];
+		enclosed[index] = sum > 0 ? 1 : 0;
+	}
+	return enclosed;
+}
+
 /**
  * 構文位置にある全角記号を半角に置換する。
  * 【重要制約】クォートされた文字列およびノードラベル本文内の「：」「（）」などの日本語本文は一切変更しない。
@@ -791,12 +828,18 @@ function replaceFullWidthBrackets(
 	const nextClose = new Int32Array(text.length + 1).fill(-1);
 	for (let index = text.length - 1; index >= 0; index--)
 		nextClose[index] = text[index] === close ? index : nextClose[index + 1];
+	const enclosed = markEnclosed(text);
 	const parts: string[] = [];
 	let start = 0;
 	for (let index = 0; index < text.length; index++) {
+		const before = text[index - 1] ?? '';
 		if (
 			text[index] !== open ||
-			(requireId && !/[A-Za-z0-9_]/.test(text[index - 1] ?? ''))
+			(requireId && !/[A-Za-z0-9_]/.test(before)) ||
+			// 「A[案1（仮）]」の（）は文字。「A{｛甲｝}」と、中が引用符で囲まれたものは、囲み
+			(enclosed[index] &&
+				before !== opening &&
+				!text.startsWith(STRING_MARKER, index + 1))
 		)
 			continue;
 		const end = nextClose[index + 1];
@@ -816,6 +859,7 @@ function replaceFullWidthBrackets(
 
 type DiagramKind =
 	| 'sequence'
+	| 'er'
 	| 'gantt'
 	| 'timeline'
 	| 'journey'
@@ -832,15 +876,24 @@ const LEADING_TEXT: Partial<Record<DiagramKind, RegExp>> = {
 	// 題名と区切りの行と、作業の名前（「10：30 朝礼 :a1, 2026-03-01, 1d」など）。
 	// 半角のコロンが時刻（10:00）にしかなければ、名前との区切りは全角のほう
 	gantt:
-		/^\s*(?:title|section)\s.*$|^(?!\s*click\s)[^:]*(?=:)(?!(?<=\d):\d\d(?!\d))/,
+		/^\s*(?:title|section)\s.*$|^(?!\s*click\s)[^:]*(?=:)(?!(?<=\d):\d\d(?![\da-z]))/i,
 	// 時期と出来事
-	timeline: /^\s*(?:title|section)\s.*$|^.*:.*$/,
+	timeline: /^\s*(?:title|section)\s.*$|^.*:.*$/i,
 	// 作業の名前。後ろに点数が続く。名前の最後の文字は、区切りの全角コロンを直す手がかりに残す
-	journey: /^\s*(?:title|section)\s.*$|^.*(?=\S\s*[:：]\s*\d+\s*(?:[:：]|$))/,
+	journey: /^\s*(?:title|section)\s.*$|^.*(?=\S\s*[:：]\s*\d+\s*(?:[:：]|$))/i,
 };
+
+/** 線のない図。→ は、いつも文字 */
+const LINELESS_KINDS: ReadonlySet<DiagramKind | undefined> = new Set([
+	'gantt',
+	'timeline',
+	'journey',
+	'outline',
+]);
 
 function getDiagramKind(header: string): DiagramKind {
 	if (/^sequenceDiagram\b/i.test(header)) return 'sequence';
+	if (/^erDiagram\b/i.test(header)) return 'er';
 	if (/^gantt\b/i.test(header)) return 'gantt';
 	if (/^timeline\b/i.test(header)) return 'timeline';
 	if (/^journey\b/i.test(header)) return 'journey';
@@ -866,8 +919,11 @@ export function replaceSyntaxZenkaku(
 	line: string,
 	diagramKind?: DiagramKind,
 ): string {
-	// 囲みのない行は、「SNS（広告）」も文字で、丸い箱ではない
-	if (diagramKind === 'outline' && !/[［｛]/.test(line)) {
+	// 囲みのない行は、「SNS（広告）」も文字で、丸い箱ではない。root は、中心の箱に付ける名前
+	if (
+		diagramKind === 'outline' &&
+		!/[［｛]|^\s*root（[^（）]+）\s*$/.test(line)
+	) {
 		return normalizeIndent(line);
 	}
 	const text = readLeadingText(line, diagramKind);
@@ -878,15 +934,19 @@ export function replaceSyntaxZenkaku(
 	// Sequenceのメッセージ/Noteはコロン以降が本文。構文修復はその手前だけに適用する。
 	// 図種がsequenceと確定していれば、actor IDや矢印の許容リストは不要。
 	// Lexerと同様、コロンから本文を切り出す。図種不明の単一行だけは推測する。
-	// 図種が 'other' と確定している場合、結果は下の分岐で必ず捨てられるため推測regexは実行しない
 	let sequence: [string, string, string] | null = null;
-	if (diagramKind === 'sequence') {
-		const m = line.match(/^([^:：\n]*[:：])([\s\S]+)$/);
+	if (diagramKind === 'sequence' || diagramKind === 'er') {
+		// ER図は、コロンの後ろが線の名前。引用符の中と、箱の飾りのコロンは区切りではない
+		const m = line.match(
+			diagramKind === 'er'
+				? /^(?!\s*(?:style|class|classDef)\s)([^":：\n]*[:：])([\s\S]+)$/
+				: /^([^:：\n]*[:：])([\s\S]+)$/,
+		);
 		sequence = m ? [m[0], m[1], m[2]] : null;
-	} else if (diagramKind !== 'other') {
+	} else if (diagramKind === undefined) {
 		sequence = matchHeaderlessSequence(line);
 	}
-	if (diagramKind !== 'other' && sequence) {
+	if (sequence) {
 		return withProtectedStrings(sequence[2], (body) => {
 			// セミコロンは次の文の開始。Mermaidの文字参照（#59;など）の
 			// 終端とクォート内のセミコロンはメッセージ本文に残す。
@@ -950,7 +1010,7 @@ export function replaceSyntaxZenkaku(
 				source[offset + marks.length] === '>' ? '--' : marks,
 			);
 			s = s.replace(/--＞/g, '-->');
-			s = s.replace(/→/g, '-->');
+			if (!LINELESS_KINDS.has(diagramKind)) s = s.replace(/→/g, '-->');
 			s = s.replace(/==＞/g, '==>');
 			s = restoreMarkers(s, edgePrefix, edgeLabels);
 
@@ -1114,9 +1174,16 @@ function quoteShapeInner(inner: string): string {
 	return `"${isMarkdownString ? safe : safe.replace(/`/g, '#96;')}"`;
 }
 
+/** 英数字と記号のほかの文字（日本語など） */
+const NON_ASCII = /[^\s!-~]/;
+
 /** ID[...] と ID(...) のラベルを、必要なときだけ引用符で囲む */
 function quoteBracketedLabels(line: string, spaced: boolean): string {
 	let res = line;
+	// ブロック図は、引用符のない日本語の文字を描けない（a[\"文字"\] は、引用符のある台形）
+	const needsQuotes = (label: string, special: RegExp) =>
+		special.test(label) ||
+		(spaced && NON_ASCII.test(label) && !label.startsWith('\\"'));
 
 	// 1. 角括弧ノード: ID[...] を安全にクォート
 	res = replaceBracketedNodes(res, '[', ']', spaced, (id, content) => {
@@ -1129,7 +1196,7 @@ function quoteBracketedLabels(line: string, spaced: boolean): string {
 		if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
 			return `${id}[${content}]`;
 		}
-		if (/[();/:,\s[\]]/.test(trimmed)) {
+		if (needsQuotes(trimmed, /[();/:,\s[\]]/)) {
 			return `${id}["${trimmed.replace(/"/g, "'")}"]`;
 		}
 		return `${id}[${content}]`;
@@ -1146,7 +1213,7 @@ function quoteBracketedLabels(line: string, spaced: boolean): string {
 		if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
 			return `${id}(${content})`;
 		}
-		if (/[();/:,\s]/.test(trimmed)) {
+		if (needsQuotes(trimmed, /[();/:,\s]/)) {
 			return `${id}("${trimmed.replace(/"/g, "'")}")`;
 		}
 		return `${id}(${content})`;
@@ -1155,23 +1222,50 @@ function quoteBracketedLabels(line: string, spaced: boolean): string {
 	return res;
 }
 
-// 箱をつなぐ線と、並べる記号
-const NODE_SEPARATOR =
-	/(?:-{2,}|={2,}|-\.+-)[>＞xo]?|~~~|→|(?<!ー)ー+[>＞]|[&;,]/;
+// 「東京(本社)」のような、名前と、かっこの中の文字。
+// 行の端・線・「&」「;」の間にあるもの（線の文字 |はい| は、線の一部とみなす）
+const NAMED_TEXT =
+	/(?:^|(?<=(?:-->|---|==>|-\.->|--|==)(?:\|[^|\n]*\|)?|[&;]))(\s*)([^\s\->[({;|&]+)\(([^()]+)\)(?=\s*(?:-->|---|==>|-\.->|--|==|[;&]|$))/g;
 
-/** 形を書かずに、名前だけで書いた箱のID。フローチャートでは、同じIDの箱を指す */
-function findBareIds(lines: string[]): Set<string> {
-	const ids = new Set<string>();
+// 箱をつなぐ線と、並べる記号
+const NODE_SEPARATOR = /[-=~.<>]{2,}|[\s&;,]/;
+
+/**
+ * フローチャートの「東京(本社)」は、名前（東京）と文字（本社）を分ける正しい書き方でも、
+ * 1つの文字の囲み忘れでもある。分けて書いた図なら true。どちらかは、図のほかの所から決める。
+ */
+function separatesNamesFromText(rawLines: string[]): boolean {
+	const lines = rawLines.map((line) =>
+		line.replace(/→|(?<![ー-])[ー-]+[>＞]/g, '-->'),
+	);
+	const names = new Set<string>();
 	for (const line of lines) {
-		for (const part of line.split(NODE_SEPARATOR)) {
-			// 線の文字（|はい|）と、箱の飾りの命令（style など）の後ろから読む
-			const id = /^(?:\|[^|]*\|\s*|(?:style|class|click)\s+)?([^\s:|]+)/.exec(
-				part.trim(),
-			)?.[1];
-			if (id) ids.add(id);
+		for (const [, , name, text] of line.matchAll(NAMED_TEXT)) {
+			if (!NON_ASCII.test(name)) continue;
+			// 「受付(受付を開始)」は、文字のほうに名前も書いてある
+			if (text.includes(name)) return true;
+			names.add(name);
 		}
 	}
-	return ids;
+	if (names.size === 0) return false;
+	for (const line of lines) {
+		if (/^\s*(?:%%|subgraph\b|acc(?:Title|Descr)\b)/.test(line)) continue;
+		// 文字を取り除いて、名前と形だけにする
+		const outline = protectNodeLabelBodies(
+			protectDashedEdgeLabels(
+				protectQuotedStrings(line, () => '""').replace(/\|[^|\n]*\|/g, ' '),
+				() => '',
+			),
+			(text) => (/^\s*["[(]/.test(text) ? '[' : ''),
+		);
+		for (const part of outline.split(NODE_SEPARATOR)) {
+			const [, name, shape] = /^([^[({@:]*)(.*)$/.exec(part) ?? [];
+			if (shape === '()' || !NON_ASCII.test(name)) continue;
+			// 名前だけで箱を指すか、「判定{OK?}」のような、囲み忘れではない形がある
+			if (names.has(name) || /^[[({]/.test(shape)) return true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -1182,12 +1276,13 @@ export function safeQuoteNodeLabels(
 	line: string,
 	/** 図の種類の宣言。その種類にない書き方は直さない */
 	header = '',
-	/** false なら、引用符で囲む修復をしない */
+	/** false なら、そのままでは描けない図だけに要る、引用符で囲む修復をしない */
 	quoteLabels = true,
-	/** 名前だけで書かれている箱のID */
-	bareIds: ReadonlySet<string> = new Set(),
+	/** false なら、「東京(本社)」を1つの文字とみなさない */
+	quoteNames = true,
 ): string {
 	let res = line;
+	const kind = getDiagramKind(header);
 
 	if (
 		quoteLabels &&
@@ -1200,24 +1295,33 @@ export function safeQuoteNodeLabels(
 	) {
 		res = quoteBracketedLabels(res, /^block/i.test(header));
 	}
-
-	// 3. ER図の未クォート日本語リレーション名
-	if (quoteLabels) {
+	// クラス図の表示名は、引用符がないと構文エラーになる
+	if (quoteLabels && /^classDiagram/i.test(header)) {
 		res = res.replace(
-			/(\|\|--o\{|\|\|--\|\||\}\|--o\{|\}\|--\|\|)\s*([A-Za-z0-9_]+)\s*:\s*([^"\n\r]+)$/,
-			(match, rel, entity, label) => {
-				const trimmedLabel = label.trim();
-				if (!trimmedLabel.startsWith('"') || !trimmedLabel.endsWith('"')) {
-					return `${rel} ${entity} : "${trimmedLabel.replace(/"/g, "'")}"`;
-				}
-				return match;
-			},
+			/^(\s*class\s[^["]+)\[(?!\s*")(.+)\](?=\s*(?::::[\w-]+\s*)?(?:\{\s*)?$)/,
+			(_, name, label) => `${name}["${label.trim().replace(/"/g, "'")}"]`,
 		);
 	}
 
+	// 3. ER図の未クォート日本語リレーション名
+	const unquoted = res.lastIndexOf('"') + 1;
+	res =
+		res.slice(0, unquoted) +
+		res
+			.slice(unquoted)
+			.replace(
+				/(\|\|--o\{|\|\|--\|\||\}\|--o\{|\}\|--\|\|)\s*([A-Za-z0-9_]+)\s*:([^\n\r]+)$/,
+				(match, rel, entity, rest) => {
+					const label = rest.trim();
+					// 空白のある名前は、そのまま描けても、2語目からが別の箱になる
+					return label !== '' && (quoteLabels || /[\s()]/.test(label))
+						? `${rel} ${entity} : "${label}"`
+						: match;
+				},
+			);
+
 	// 4. 日付に付いた曜日 (月) (火) などを除去
 	// ガントチャートは、描けても期間を読み違える。ほかの図は、引用符で囲めなかったものが構文エラーになる
-	const kind = getDiagramKind(header);
 	if (quoteLabels || kind === 'gantt') {
 		const text = readLeadingText(res, kind);
 		res =
@@ -1227,19 +1331,25 @@ export function safeQuoteNodeLabels(
 			);
 	}
 
-	// 5. ノードID自体に日本語括弧が直接使われている場合の補正
-	// 行頭・矢印の直後（始点）かつ行末・矢印の直前（終点）のいずれの位置でも検出する
-	// （例: A(x) --> B(y) --> C(z) のような3ノード以上の連鎖でも中間ノードを取りこぼさない）
-	if (isKind(header, /^(?:flowchart|graph)/i)) {
-		res = res.replace(
-			/(?:^|(?<=-->|---|==>|-\.->|--|==))(\s*)([^\s\->[({;]+)\(([^)]+)\)(?=\s*(?:-->|---|==>|-\.->|--|==|;|$))/g,
-			(match, ws, name, note) => {
-				// ASCII/underscoreのみのIDはルール2で既にクォート済みのため対象外（多重ラップ防止）
-				if (/^[A-Za-z0-9_]+$/.test(name)) return match;
-				// 「開始([開始])」や「開始("開始")」と、ほかの所が名前だけで指す箱は、IDに形が続く正しい書き方
-				if (/^\s*["[(]/.test(note) || bareIds.has(name)) return match;
-				return `${ws}node_${name}["${name}(${note})"]`;
-			},
+	// 5. 囲み忘れた「東京(本社)」を、1つの文字として囲む
+	let namedText: RegExp | undefined;
+	if (kind === 'outline') {
+		// 名前は図に出ず、ほかの行からも指さないので、名前のつもりでは書かない
+		namedText = /^(\s*)([^\s[({]+)\(([^()]+)\)(?=\s*$)/;
+	} else if (
+		quoteNames &&
+		(isKind(header, /^(?:flowchart|graph)/i) ||
+			// ブロック図は、引用符のない日本語の文字を描けない
+			(quoteLabels && /^block/i.test(header)))
+	) {
+		namedText = NAMED_TEXT;
+	}
+	if (namedText) {
+		res = res.replace(namedText, (match, space, name, text) =>
+			// 「開始([開始])」や「開始("開始")」は、名前に形が続く正しい書き方
+			!NON_ASCII.test(name) || /^\s*["[]/.test(text) || text.trim() === name
+				? match
+				: `${space}node_${name}["${name}(${text})"]`,
 		);
 	}
 
@@ -1389,7 +1499,6 @@ export function repairMermaidCode(
 	const rawLines = extractedCode.split(/\r?\n/);
 	const headerIndex = findDiagramHeader(rawLines);
 	const diagramHeader = rawLines[headerIndex]?.trim();
-	const bareIds = findBareIds(rawLines);
 	// 同じ「actor arrow actor:」形でも、flowchartではclass指定等の構文。
 	// 実際の図種が分かる場合はsequenceの本文保護を他の文法へ適用しない。
 	const diagramKind =
@@ -1397,7 +1506,12 @@ export function repairMermaidCode(
 	const processedLines: string[] = [];
 	// 宣言より前のfrontmatter・設定・コメントは、文言や設定の値を改変しない
 	const preambleEnd = Math.max(headerIndex, 0);
+	const quoteNames =
+		!isKind(diagramHeader ?? '', /^(?:flowchart|graph)/i) ||
+		!separatesNamesFromText(rawLines.slice(preambleEnd));
 	let inDescription = false;
+	/** 引用符の中で改行した文字（A[“1行目 ⏎ 2行目”]）の途中か */
+	let inQuotes = false;
 
 	for (let i = 0; i < rawLines.length; i++) {
 		const origLine = rawLines[i];
@@ -1430,9 +1544,20 @@ export function repairMermaidCode(
 		}
 
 		// Step 2: スマートクォート正規化（構文位置のみ）
-		const text = readLeadingText(curLine, diagramKind);
-		const normalizedQuote =
-			text + normalizeSmartQuotes(curLine.slice(text.length));
+		let head = readLeadingText(curLine, diagramKind);
+		let rest = curLine.slice(head.length);
+		const end = inQuotes ? rest.search(/["“”]/) : -1;
+		if (end >= 0) {
+			head += `${rest.slice(0, end)}"`;
+			rest = rest.slice(end + 1);
+			inQuotes = false;
+		}
+		if (!inQuotes) rest = normalizeSmartQuotes(rest, diagramHeader);
+		if (UNCLOSED_QUOTE.test(rest)) {
+			rest = rest.replace(UNCLOSED_QUOTE, '"');
+			inQuotes = true;
+		}
+		const normalizedQuote = head + rest;
 		if (normalizedQuote !== curLine) {
 			changes.push({
 				lineNumber: i + 1,
@@ -1464,7 +1589,7 @@ export function repairMermaidCode(
 			curLine,
 			diagramHeader,
 			scope === 'all',
-			bareIds,
+			quoteNames,
 		);
 		if (quotedLine !== curLine) {
 			changes.push({

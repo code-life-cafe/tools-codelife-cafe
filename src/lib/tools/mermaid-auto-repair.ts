@@ -26,10 +26,18 @@ function unifySymbols(text: string): string {
 	);
 }
 
-/** 図の文字の中の、記号の書き方だけが変わったか */
+/** 図の絵。id は描くたびに変わるので除く */
+function readPicture(svg: string): string {
+	const id = /\sid="([^"]+)"/.exec(svg)?.[1] ?? '';
+	return (id ? svg.replaceAll(id, '') : svg).replace(/\sid="[^"]*"/g, '');
+}
+
+/** 絵が同じか、図の文字の中の、記号の書き方だけが変わったか */
 function isOnlySymbolStyleChanged(before: string, after: string): boolean {
 	const [a, b] = [before, after].map(readDrawnText);
-	return a !== b && unifySymbols(a) === unifySymbols(b);
+	// 文字が同じでも、字下げが変わると、枝のつながり方が変わる図がある
+	const [x, y] = a === b ? [before, after].map(readPicture) : [a, b];
+	return unifySymbols(x) === unifySymbols(y);
 }
 
 export interface RepairedDrawing<T> {
