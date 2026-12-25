@@ -271,7 +271,42 @@ const chooseImage = (page: Page) =>
 		mimeType: 'image/png',
 		buffer: fs.readFileSync('tests/e2e/fixtures/sample-400x300.png'),
 	});
-for (const { path, enter, shown = '[role="alert"]', text = LONG_WORD } of [
+const openTab = (page: Page, name: string) =>
+	page.getByRole('tab', { name }).click();
+// 長い名前のレシピを作り、抽出のタブで選ぶ
+const chooseLongRecipe = async (page: Page) => {
+	await openTab(page, 'レシピ');
+	await page.getByRole('button', { name: '新しいレシピを作る' }).click();
+	const editor = page.getByRole('dialog');
+	await editor.getByLabel('レシピ名').fill(LONG_WORD);
+	await editor.getByLabel('挽き目').fill(LONG_WORD);
+	for (const label of await editor.getByLabel('ラベル').all()) {
+		await label.fill(LONG_WORD);
+	}
+	await editor.getByRole('button', { name: '保存する' }).click();
+	await openTab(page, '抽出');
+	await page.getByRole('button', { name: LONG_WORD }).click();
+};
+const startLongGuide = async (page: Page) => {
+	await chooseLongRecipe(page);
+	await page.getByRole('button', { name: 'ガイド開始' }).click();
+	await page.getByRole('button', { name: '今すぐ開始' }).first().click();
+};
+const openLongChart = async (page: Page) => {
+	await page
+		.locator('textarea')
+		.fill(`${LONG_WORD}1,${LONG_WORD}2\nりんご,120\nみかん,80`);
+	await page.getByRole('button', { name: 'パースして編集へ' }).click();
+	await openTab(page, 'グラフ');
+};
+for (const {
+	path,
+	place = '',
+	enter,
+	shown = '[role="alert"]',
+	text = LONG_WORD,
+	frame = '[role="dialog"]',
+} of [
 	{
 		// 共通の Alert（grid の中）
 		path: '/cron-checker/',
@@ -390,9 +425,95 @@ for (const { path, enter, shown = '[role="alert"]', text = LONG_WORD } of [
 		shown: 'code',
 		text: 'a'.repeat(64),
 	},
+	// レシピ・豆の名前とメモ、列の名前（#1034）
+	{
+		path: '/drip-coffee-guide/',
+		place: 'レシピの選択',
+		enter: chooseLongRecipe,
+		shown: 'h3',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '抽出中',
+		enter: async (page: Page) => {
+			await startLongGuide(page);
+			// 名前の隣のボタンが、画面の外へ押し出されない
+			await expect(page.getByRole('button', { name: '中断' })).toBeInViewport({
+				ratio: 1,
+			});
+		},
+		shown: 'h2',
+		frame: 'main, main section',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: 'ステップの移動の確認',
+		enter: async (page: Page) => {
+			await startLongGuide(page);
+			await page
+				.getByRole('region', { name: 'ステップ一覧' })
+				.getByRole('button')
+				.last()
+				.click();
+		},
+		shown: '[role="dialog"] h2',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '再開の確認',
+		enter: async (page: Page) => {
+			await startLongGuide(page);
+			await expect(
+				page.getByRole('button', { name: '一時停止' }),
+			).toBeVisible();
+			await page.reload();
+		},
+		shown: '[role="dialog"] p',
+	},
+	{
+		path: '/drip-coffee-guide/',
+		place: '履歴の詳しい表示',
+		enter: async (page: Page) => {
+			await chooseLongRecipe(page);
+			await page.getByRole('button', { name: 'ガイドなしで記録' }).click();
+			const form = page.getByRole('dialog');
+			for (const [label, value] of [
+				['豆名', LONG_WORD],
+				['豆量', '20'],
+				['抽出量', '280'],
+				['抽出時間', '180'],
+				['挽き目', LONG_WORD],
+				['メモ', LONG_WORD],
+			]) {
+				await form.getByLabel(label, { exact: true }).fill(value);
+			}
+			await form.getByRole('button', { name: '保存する' }).click();
+			await openTab(page, '履歴');
+			await page.getByRole('button', { name: LONG_WORD }).click();
+		},
+		shown: '[role="dialog"] h2',
+	},
+	{
+		path: '/csv-editor/',
+		place: 'グラフの設定',
+		enter: openLongChart,
+		shown: 'label',
+		text: `${LONG_WORD}2`,
+	},
+	{
+		path: '/csv-editor/',
+		place: '散布図の設定',
+		enter: async (page: Page) => {
+			await openLongChart(page);
+			await page.getByRole('combobox').filter({ hasText: '棒グラフ' }).click();
+			await page.getByRole('option', { name: '散布図' }).click();
+		},
+		shown: '[role="combobox"]',
+		text: `${LONG_WORD}2`,
+	},
 ]) {
 	for (const width of [390, 1280]) {
-		test(`空白のない長い文字をそのまま載せても、ページが横にはみ出さない（${path} ${width}px、#1030）`, async ({
+		test(`空白のない長い文字をそのまま載せても、ページが横にはみ出さない（${path}${place && ` ${place}`} ${width}px、#1030）`, async ({
 			page,
 		}) => {
 			await page.setViewportSize({ width, height: 900 });
@@ -402,11 +523,17 @@ for (const { path, enter, shown = '[role="alert"]', text = LONG_WORD } of [
 			).toHaveCount(0);
 			await enter(page);
 			await expect(page.locator(shown).filter({ hasText: text })).toBeVisible();
+			// ページの上に重ねて出す画面（frame）は、中がはみ出してもページが広がらずに横へ動くので、別に測る
 			expect(
 				await page.evaluate(
-					() =>
-						document.documentElement.scrollWidth -
-						document.documentElement.clientWidth,
+					(selector) =>
+						Math.max(
+							...[
+								document.documentElement,
+								...document.querySelectorAll(selector),
+							].map((el) => el.scrollWidth - el.clientWidth),
+						),
+					frame,
 				),
 			).toBe(0);
 		});
