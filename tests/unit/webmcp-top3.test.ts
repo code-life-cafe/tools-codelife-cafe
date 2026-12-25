@@ -548,6 +548,24 @@ test('Mermaid: 50文を超えるインライン図と予算回避の設定・並
 	}
 });
 
+test('Mermaid: 宣言の前のコメントは受け付け、設定は理由を示して拒否する（#990）', () => {
+	for (const comment of ['%% 説明\n', '%% 説明\n\n  %% A → B\r\n']) {
+		for (const body of ['flowchart TD\nA-->B', 'sequenceDiagram\nA->>B: x']) {
+			assert.doesNotThrow(() => assertMermaidRenderBudget(comment + body));
+		}
+	}
+	for (const config of [
+		'%%{init: {"theme":"dark"}}%%\n',
+		'%%{\n  init: {"theme":"dark"}\n}%%\n',
+		'---\ntitle: 図\n---\n',
+	]) {
+		assert.throws(
+			() => assertMermaidRenderBudget(`${config}flowchart TD\nA-->B`),
+			/設定ディレクティブ・frontmatter/,
+		);
+	}
+});
+
 test('Mermaid: 1文内のエッジ過多も描画器に入る前に拒否', async () => {
 	assert.throws(
 		() =>

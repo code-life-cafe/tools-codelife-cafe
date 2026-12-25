@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import sharp from 'sharp';
 import { expect, test } from './fixtures/base.ts';
 
@@ -51,6 +51,47 @@ function contrast(a: Iterable<number>, b: Iterable<number>) {
 	};
 	const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
 	return (light + 0.05) / (dark + 0.05);
+}
+
+type Png = Awaited<ReturnType<typeof savePng>>;
+
+/** 図の中の文字と、その後ろの色とのコントラスト比（画面の文字色と、保存した PNG の画素） */
+async function measureText(text: Locator, png: Png) {
+	const { color, area } = await text.evaluate((el) => {
+		const box = el.getBoundingClientRect();
+		const whole = el.closest('svg')?.getBoundingClientRect();
+		if (!whole) throw new Error('図がありません');
+		const style = getComputedStyle(el);
+		const color = el instanceof SVGElement ? style.fill : style.color;
+		return {
+			color: color.match(/\d+/g)?.map(Number) ?? [],
+			// 図全体に対する割合
+			area: {
+				left: (box.left - whole.left) / whole.width,
+				right: (box.right - whole.left) / whole.width,
+				top: (box.top - whole.top) / whole.height,
+				bottom: (box.bottom - whole.top) / whole.height,
+			},
+		};
+	});
+	const pixel = (x: number, y: number) => {
+		const start = (y * png.width + x) * 4;
+		return png.rgba.subarray(start, start + 3);
+	};
+	const [left, right] = [area.left, area.right].map((r) =>
+		Math.round(r * png.width),
+	);
+	const [top, bottom] = [area.top, area.bottom].map((r) =>
+		Math.round(r * png.height),
+	);
+	const background = pixel(left, top);
+	let strongest = 1;
+	for (let y = top; y < bottom; y++) {
+		for (let x = left; x < right; x++) {
+			strongest = Math.max(strongest, contrast(pixel(x, y), background));
+		}
+	}
+	return { screen: contrast(color, background), png: strongest };
 }
 
 async function drawMermaid(page: Page, code: string, label: string) {
@@ -224,48 +265,155 @@ for (const [theme, colorScheme] of [
 		const previewTab = page.getByRole('tab', { name: 'プレビュー' });
 		if (await previewTab.isVisible()) await previewTab.click();
 		const png = await savePng(page, 'PNG保存');
-		const pixel = (x: number, y: number) => {
-			const start = (y * png.width + x) * 4;
-			return png.rgba.subarray(start, start + 3);
-		};
-
 		for (const name of ['ON THE RIGHT', 'ON THE LEFT']) {
 			const text = svg.getByText(name, { exact: true });
 			await expect(text).toHaveClass(/\btaskTextOutside(Left|Right)\b/);
-			const { color, area } = await text.evaluate((el) => {
-				const box = el.getBoundingClientRect();
-				const whole = el.closest('svg')?.getBoundingClientRect();
-				if (!whole) throw new Error('図がありません');
-				return {
-					color: getComputedStyle(el).fill.match(/\d+/g)?.map(Number) ?? [],
-					// 図全体に対する割合
-					area: {
-						left: (box.left - whole.left) / whole.width,
-						right: (box.right - whole.left) / whole.width,
-						top: (box.top - whole.top) / whole.height,
-						bottom: (box.bottom - whole.top) / whole.height,
-					},
-				};
-			});
-			const [left, right] = [area.left, area.right].map((r) =>
-				Math.round(r * png.width),
-			);
-			const [top, bottom] = [area.top, area.bottom].map((r) =>
-				Math.round(r * png.height),
-			);
-			const background = pixel(left, top);
-			expect(contrast(color, background)).toBeGreaterThanOrEqual(4.5);
-
-			let strongest = 1;
-			for (let y = top; y < bottom; y++) {
-				for (let x = left; x < right; x++) {
-					strongest = Math.max(strongest, contrast(pixel(x, y), background));
-				}
-			}
-			expect(strongest).toBeGreaterThanOrEqual(4.5);
+			const ratio = await measureText(text, png);
+			expect(ratio.screen).toBeGreaterThanOrEqual(4.5);
+			expect(ratio.png).toBeGreaterThanOrEqual(4.5);
 		}
 	});
 }
+
+const WHITE = [255, 255, 255];
+const NEAR_BLACK = [23, 23, 23];
+
+/** 図を描き、保存した PNG の背景の色と、文字のコントラスト比を確かめる */
+async function expectReadableOn(
+	background: number[],
+	page: Page,
+	code: string,
+	labels: string[],
+) {
+	const editorTab = page.getByRole('tab', { name: 'コード入力' });
+	if (await editorTab.isVisible()) await editorTab.click();
+	const svg = await drawMermaid(page, code, labels[0]);
+	const previewTab = page.getByRole('tab', { name: 'プレビュー' });
+	if (await previewTab.isVisible()) await previewTab.click();
+	const png = await savePng(page, 'PNG保存');
+	expect([...png.rgba.subarray(0, 3)]).toEqual(background);
+	for (const label of labels) {
+		const text = svg.getByText(label, { exact: true });
+		const ratio = await measureText(text, png);
+		expect(ratio.screen, label).toBeGreaterThanOrEqual(4.5);
+		expect(ratio.png, label).toBeGreaterThanOrEqual(4.5);
+	}
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+	test(`Mermaid: 図の先頭でテーマを指定した図は、その配色に合う背景に描かれ、文字を読める（サイトの表示 ${colorScheme}、#990）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.emulateMedia({ colorScheme });
+		await createToolPage('mermaid').goto();
+		for (const [theme, background] of [
+			['dark', NEAR_BLACK],
+			['forest', WHITE],
+			// 知らない名前は、既定の明るい配色で描かれる
+			['dark-mode', WHITE],
+		] as const) {
+			const init = `%%{init: {'theme': '${theme}'}}%%`;
+			await test.step(theme, async () => {
+				await expectReadableOn(
+					background,
+					page,
+					`${init}\nflowchart LR\n subgraph G[${theme} GROUP]\n A[${theme} NODE]\n end`,
+					[`${theme} GROUP`, `${theme} NODE`],
+				);
+				await expectReadableOn(
+					background,
+					page,
+					`${init}\nsequenceDiagram\n A->>B: ${theme} MESSAGE\n loop CONDITION\n B->>A: REPLY\n end`,
+					[`${theme} MESSAGE`, '[CONDITION]'],
+				);
+			});
+		}
+	});
+}
+
+test('Mermaid: 図の先頭で色を指定した図は、背景に直接載る文字と線が見える背景に描かれる（#990）', async ({
+	page,
+	createToolPage,
+}) => {
+	await createToolPage('mermaid').goto();
+	const blue = { primaryColor: '#1d4ed8', primaryTextColor: '#fff' };
+	for (const [name, colors, body, background] of [
+		// 箱の中の文字は白く、背景に載る文字や線は暗い
+		[
+			'DARK LINE',
+			{ ...blue, lineColor: '#334155' },
+			'flowchart LR\n A[DARK LINE] --> B',
+			WHITE,
+		],
+		[
+			'DARK MESSAGE',
+			{ ...blue, signalColor: '#334155', signalTextColor: '#1f2937' },
+			'sequenceDiagram\n A->>B: DARK MESSAGE',
+			WHITE,
+		],
+		[
+			'DARK LEGEND',
+			{ ...blue, pieTitleTextColor: '#111', pieLegendTextColor: '#111' },
+			'pie title TITLE\n "DARK LEGEND" : 1',
+			WHITE,
+		],
+		// 矢印の番号は、背景ではなく、矢印の端の丸に載る
+		[
+			'NUMBERED',
+			{},
+			'sequenceDiagram\n autonumber\n A->>B: NUMBERED\n participant C',
+			WHITE,
+		],
+		// どちらの背景でも見えるが、明るいほうが読みやすい
+		[
+			'GRAY TEXT',
+			{
+				primaryColor: '#f9f9f9',
+				primaryTextColor: '#666',
+				primaryBorderColor: '#ccc',
+				lineColor: '#999',
+			},
+			'sequenceDiagram\n A->>B: GRAY TEXT',
+			WHITE,
+		],
+		// 背景に載る文字も線もない
+		[
+			'TRANSPARENT',
+			{ ...blue, background: 'transparent' },
+			'flowchart LR\n A[TRANSPARENT]',
+			WHITE,
+		],
+		// 背景に載る文字や線も明るい
+		[
+			'LIGHT LINE',
+			{ ...blue, lineColor: '#cbd5e1' },
+			'flowchart LR\n A[LIGHT LINE] --> B',
+			NEAR_BLACK,
+		],
+		[
+			'LIGHT MESSAGE',
+			{ background: '#1e1e1e', signalColor: '#fff', signalTextColor: '#fff' },
+			'sequenceDiagram\n A->>B: LIGHT MESSAGE',
+			NEAR_BLACK,
+		],
+		[
+			'MANY',
+			{ ...blue, lineColor: '#64748b' },
+			'classDiagram\n A "MANY" --> B',
+			NEAR_BLACK,
+		],
+	] as const) {
+		await test.step(name, () =>
+			expectReadableOn(
+				background,
+				page,
+				`%%{init: ${JSON.stringify({ theme: 'base', themeVariables: colors })}}%%\n${body}`,
+				[name],
+			),
+		);
+	}
+});
 
 test('Mermaid: 保存したSVGを開いても、外部のファイルを読み込まない。リンク・矢印・埋め込みの画像は残る（#979）', async ({
 	page,

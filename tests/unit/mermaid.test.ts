@@ -179,6 +179,29 @@ test('画像なしの実解析・描画前検査はinit、frontmatter、edge、s
 	assert.equal(draw.mock.callCount(), 6);
 });
 
+test('図の中でテーマを指定したときだけ、画面側の色を混ぜない、その背景色を返す（#990）', async (t) => {
+	const { default: mermaid } = await import('mermaid');
+	t.mock.method(mermaid, 'render', async () => ({ svg: '<svg/>' }));
+	for (const [config, expected] of [
+		['fontSize: 16', { svg: '<svg/>' }],
+		['theme: dark', { svg: '<svg/>', ownBackground: '#333' }],
+		[
+			`theme: base\n  themeVariables:\n    background: '#111827'`,
+			{ svg: '<svg/>', ownBackground: '#111827' },
+		],
+		// 文字列でないテーマ名でも、エラーにしない
+		['theme: 123', { svg: '<svg/>', ownBackground: 'white' }],
+	] as const) {
+		const drawing = await renderMermaidSvg(
+			`---\nconfig:\n  ${config}\n---\nflowchart TD\n A --> B`,
+			'own-background',
+			'base',
+			{ background: '#fafafa' },
+		);
+		assert.deepEqual(drawing, expected, config);
+	}
+});
+
 test('同時描画でも初期化・解析・DB検査・描画の設定が混ざらない', async (t) => {
 	const { default: mermaid } = await import('mermaid');
 	const initialize = mermaid.initialize;
