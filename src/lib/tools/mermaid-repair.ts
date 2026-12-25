@@ -481,7 +481,20 @@ function restoreMarkers(
 	return out + text.slice(pos);
 }
 
-/** 従来の引用文字列regexと同じマッチ範囲を、未閉じ入力も線形で求める。 */
+/** 中のかっこの対が、合っていないか */
+function breaksBrackets(text: string): boolean {
+	let depth = 0;
+	for (const char of text) {
+		if ('[({［（｛'.includes(char)) depth++;
+		else if ('])}］）｝'.includes(char) && --depth < 0) return true;
+	}
+	return depth > 0;
+}
+
+/**
+ * 従来の引用文字列regexと同じマッチ範囲を、未閉じ入力も線形で求める。
+ * ただし「予算('24年度) → 決算('25年度)」のように、かっこをまたぐ ' は、年の省略とみなす。
+ */
 export function protectQuotedStrings(
 	line: string,
 	protect: (literal: string) => string,
@@ -516,6 +529,7 @@ export function protectQuotedStrings(
 		const end = (line[i] === '"' ? doubleEnds : singleEnds)[i + 1];
 		const barrier = barriers[i + 1];
 		if (end < 0 || (barrier >= 0 && barrier < end)) continue;
+		if (line[i] === "'" && breaksBrackets(line.slice(i + 1, end))) continue;
 		parts.push(line.slice(start, i), protect(line.slice(i, end + 1)));
 		start = end + 1;
 		i = end;
@@ -856,19 +870,40 @@ export function matchHeaderlessSequence(
 	return [line, line.slice(0, colon + 1), line.slice(colon + 1)];
 }
 
+const BRACKETS: Record<string, string> = { '[': ']', '(': ')', '{': '}' };
+
+/** ["…"] と、平行四辺形などの [/"…"/]。引用符の中のかっこは数えない */
+const QUOTED_GROUP =
+	/\[\s*(?:[/\\]\s*)?"[^"]*"\s*(?:[/\\]\s*)?\]|\(\s*"[^"]*"\s*\)|\{\s*"[^"]*"\s*\}/y;
+
+/** 始めのかっこの位置から、対になる終わりのかっこの位置を引く表。閉じ忘れたかっこは入れない */
+function matchBrackets(text: string, brackets = BRACKETS): Map<number, number> {
+	const pairs = new Map<number, number>();
+	const opened: Record<string, number[]> = {};
+	for (const close of Object.values(brackets)) opened[close] = [];
+	for (let index = 0; index < text.length; index++) {
+		const close = brackets[text[index]];
+		if (close) {
+			QUOTED_GROUP.lastIndex = index;
+			if (QUOTED_GROUP.test(text)) {
+				pairs.set(index, QUOTED_GROUP.lastIndex - 1);
+				index = QUOTED_GROUP.lastIndex - 1;
+			} else opened[close].push(index);
+			continue;
+		}
+		const start = opened[text[index]]?.pop();
+		if (start !== undefined) pairs.set(start, index);
+	}
+	return pairs;
+}
+
 /** 半角のかっこの対の中にある位置を 1 にする */
 function markEnclosed(text: string): Uint8Array {
 	const enclosed = new Uint8Array(text.length);
-	const opened: Record<string, number[]> = { ']': [], ')': [], '}': [] };
-	const pairs: Record<string, string> = { '[': ']', '(': ')', '{': '}' };
 	const depth = new Int32Array(text.length + 1);
-	for (let index = 0; index < text.length; index++) {
-		const char = text[index];
-		if (char in pairs) opened[pairs[char]].push(index);
-		const start = opened[char]?.pop();
-		if (start === undefined) continue;
+	for (const [start, end] of matchBrackets(text)) {
 		depth[start]++;
-		depth[index]--;
+		depth[end]--;
 	}
 	for (let index = 0, sum = 0; index < text.length; index++) {
 		sum += depth[index];
@@ -888,8 +923,11 @@ function replaceFullWidthBrackets(
 	opening: string,
 	closing: string,
 	requireId: boolean,
+	/** true なら、中のかっこの対を数え、A（（中心））も二重のかっこの形にする */
+	nested: boolean,
 ): string {
 	if (!text.includes(open) || !text.includes(close)) return text;
+	const pairs = nested ? matchBrackets(text, { [open]: close }) : undefined;
 	const nextClose = new Int32Array(text.length + 1).fill(-1);
 	for (let index = text.length - 1; index >= 0; index--)
 		nextClose[index] = text[index] === close ? index : nextClose[index + 1];
@@ -907,13 +945,15 @@ function replaceFullWidthBrackets(
 				!text.startsWith(STRING_MARKER, index + 1))
 		)
 			continue;
-		const end = nextClose[index + 1];
+		const end = pairs?.get(index) ?? nextClose[index + 1];
 		if (end < 0) break;
+		let depth = 1;
+		while (pairs?.get(index + depth) === end - depth) depth++;
 		parts.push(
 			text.slice(start, index),
-			opening,
-			text.slice(index + 1, end),
-			closing,
+			opening.repeat(depth),
+			text.slice(index + depth, end - depth + 1),
+			closing.repeat(depth),
 		);
 		start = end + 1;
 		index = end;
@@ -928,6 +968,8 @@ type DiagramKind =
 	| 'gantt'
 	| 'timeline'
 	| 'journey'
+	/** 箱と線の図 */
+	| 'flow'
 	/** 行がそのまま文字になる図 */
 	| 'outline'
 	| 'other';
@@ -956,6 +998,8 @@ const LINELESS_KINDS: ReadonlySet<DiagramKind | undefined> = new Set([
 	'outline',
 ]);
 
+const FLOW_HEADER = /^(?:flowchart|graph|swimlane|agentflow)/i;
+
 function getDiagramKind(header: string): DiagramKind {
 	if (/^sequenceDiagram\b/i.test(header)) return 'sequence';
 	if (/^erDiagram\b/i.test(header)) return 'er';
@@ -963,6 +1007,7 @@ function getDiagramKind(header: string): DiagramKind {
 	if (/^timeline\b/i.test(header)) return 'timeline';
 	if (/^journey\b/i.test(header)) return 'journey';
 	if (/^(?:mindmap|kanban)\b/i.test(header)) return 'outline';
+	if (FLOW_HEADER.test(header)) return 'flow';
 	return 'other';
 }
 
@@ -989,6 +1034,10 @@ export function replaceSyntaxZenkaku(
 		diagramKind === 'outline' &&
 		!/[［｛]|^\s*root（[^（）]+）\s*$/.test(line)
 	) {
+		return normalizeIndent(line);
+	}
+	// 枠の見出しは、図にそのまま出る文字。subgraph ID［見出し］は、かっこを直す
+	if (diagramKind === 'flow' && /^\s*subgraph\s[^;］]*$/.test(line)) {
 		return normalizeIndent(line);
 	}
 	const text = readLeadingText(line, diagramKind);
@@ -1018,7 +1067,16 @@ export function replaceSyntaxZenkaku(
 			const separators = [...body.matchAll(/#[\w]+;|;/g)].filter(
 				(match) => match[0] === ';',
 			);
-			let result = replaceSyntaxZenkaku(sequence[1], 'other');
+			// 「ー＞＞」は「->>」、「ーー＞＞」は「-->>」。名前の終わりの「ー」とは区別できないので、カタカナの後ろは直さない
+			const head =
+				diagramKind === 'sequence'
+					? sequence[1].replace(
+							/((?<![ァ-ヺー])ー{1,2}|-{1,2})(＞{1,2})/g,
+							(_, dashes, heads) =>
+								'-'.repeat(dashes.length) + '>'.repeat(heads.length),
+						)
+					: sequence[1];
+			let result = replaceSyntaxZenkaku(head, 'other');
 			let start = 0;
 			for (let i = 0; i <= separators.length; i++) {
 				const end = separators[i]?.index ?? body.length;
@@ -1048,16 +1106,34 @@ export function replaceSyntaxZenkaku(
 
 		// 2. 全角矢印・長音混入矢印はラベル本文を保護してから置換する（下記の4.）
 
+		// 線の文字 -->|OK（良い）| は、かっこも矢印も本文なので、最後まで保護する
+		const linkTexts: string[] = [];
+		const linkPrefix = markerPrefix(res, 'LINK');
+		res = res.replace(/(?<=[-=>.ox~→＞])\|[^|\n]*\|/g, (text) => {
+			linkTexts.push(text);
+			return `${linkPrefix}${linkTexts.length - 1}__`;
+		});
+
 		// 3. ノード定義括弧の全角ブラケット・全角丸括弧・全角波括弧を半角化
-		res = replaceFullWidthBrackets(res, '［', '］', '[', ']', true);
-		res = replaceFullWidthBrackets(res, '（', '）', '(', ')', true);
-		res = replaceFullWidthBrackets(res, '｛', '｝', '{', '}', true);
-		res = replaceFullWidthBrackets(res, '｛', '｝', '{', '}', false);
+		const nested = diagramKind === 'flow';
+		res = replaceFullWidthBrackets(res, '［', '］', '[', ']', true, nested);
+		res = replaceFullWidthBrackets(res, '（', '）', '(', ')', true, nested);
+		res = replaceFullWidthBrackets(res, '｛', '｝', '{', '}', true, nested);
+		res = replaceFullWidthBrackets(res, '｛', '｝', '{', '}', false, nested);
 
 		// 箱の後ろの、色などを指定する :::。箱の中の「(仮) ：：：」は文字
 		const enclosed = markEnclosed(res);
-		res = res.replace(/(?<=[\])}])(?:\s*[:：]){3}\s*/g, (colons, offset) =>
-			enclosed[offset] ? colons : ':::',
+		// 日本語の名前は、箱の終わりを見分ける下の4.のために、英数字の印に置き換えておく
+		const classNames: string[] = [];
+		const classPrefix = markerPrefix(res, 'CLASS');
+		res = res.replace(
+			/(?<=[\])}])(?:\s*[:：]){3}\s*([\p{L}\p{N}_]*)/gu,
+			(match, name, offset) => {
+				if (enclosed[offset]) return match;
+				if (!NON_ASCII.test(name)) return `:::${name}`;
+				classNames.push(name);
+				return `:::${classPrefix}${classNames.length - 1}__`;
+			},
 		);
 
 		// 4. ノードラベル本文を保護した上で、構文位置の矢印・コロン・カンマを置換
@@ -1065,15 +1141,13 @@ export function replaceSyntaxZenkaku(
 			let s = nodeProtected;
 
 			// 構文位置の全角矢印・長音混入矢印（ノードラベル本文は上記で保護済み。
-			// エッジラベルの本文も保護して、構文部分だけを置換する。
-			// 対象: 接続子直後の |...| と、A -- text --> B 形式の text）
+			// A -- text --> B 形式の text も保護して、構文部分だけを置換する）
 			const edgeLabels: string[] = [];
 			const edgePrefix = markerPrefix(s, 'EDGE');
 			const protectEdgeLabel = (label: string) => {
 				edgeLabels.push(label);
 				return `${edgePrefix}${edgeLabels.length - 1}__`;
 			};
-			s = s.replace(/(?<=[-=>.ox~→＞])\|[^|\n]*\|/g, protectEdgeLabel);
 			s = protectDashedEdgeLabels(s, protectEdgeLabel);
 			s = s.replace(/ーー＞/g, '-->');
 			s = s.replace(/ーー>>/g, '-->>');
@@ -1095,12 +1169,13 @@ export function replaceSyntaxZenkaku(
 			return s;
 		});
 
-		return res;
+		res = restoreMarkers(res, classPrefix, classNames);
+		return restoreMarkers(res, linkPrefix, linkTexts);
 	});
 }
 
 /**
- * 箱1つの `ID<open>本文<close>` を fn(id, 本文) の戻り値へ置換する。正規表現
+ * 箱1つの `ID<open>本文<close>` の本文を fn(本文, open) の戻り値へ置換する。正規表現
  *   (\b[A-Za-z0-9_]+)<open>([\s\S]*?)<close>(?=\s*(?::::|(?::\d+\s*)?$))
  * と同じ結果を線形時間で返す。
  *   - IDは語連続の先頭(\b)から連続の終端までで、直後が open のときだけ成立する
@@ -1112,21 +1187,14 @@ export function replaceSyntaxZenkaku(
  */
 function replaceBracketedNodes(
 	s: string,
-	open: string,
-	close: string,
-	fn: (id: string, content: string) => string,
+	/** 箱の始めの記号と、終わりの記号 */
+	shapes: Record<string, string>,
+	/** IDの最後の文字。英数字のほかに、日本語も使える図がある */
+	idChar: RegExp,
+	fn: (content: string, open: string) => string,
 ): string {
-	if (!s.includes(open) || !s.includes(close)) return s;
 	const n = s.length;
-	const isWord = (i: number): boolean => {
-		const c = s.charCodeAt(i);
-		return (
-			(c >= 48 && c <= 57) ||
-			(c >= 65 && c <= 90) ||
-			(c >= 97 && c <= 122) ||
-			c === 95
-		);
-	};
+	const isWord = (i: number): boolean => idChar.test(s[i]);
 	const wsTest = /\s/;
 	const wsEnd = new Int32Array(n + 2);
 	wsEnd[n] = wsEnd[n + 1] = n;
@@ -1145,9 +1213,13 @@ function replaceBracketedNodes(
 		follow.lastIndex = z;
 		return follow.test(s);
 	};
-	const nextClose = new Int32Array(n + 2).fill(-1);
-	for (let e = n - 1; e >= 0; e--) {
-		nextClose[e] = s[e] === close && followOk(e + 1) ? e : nextClose[e + 1];
+	const closes: Record<string, Int32Array> = {};
+	for (const close of new Set(Object.values(shapes))) {
+		const nextClose = new Int32Array(n + 2).fill(-1);
+		for (let e = n - 1; e >= 0; e--) {
+			nextClose[e] = s[e] === close && followOk(e + 1) ? e : nextClose[e + 1];
+		}
+		closes[close] = nextClose;
 	}
 
 	let out = '';
@@ -1160,8 +1232,9 @@ function replaceBracketedNodes(
 			continue;
 		}
 		const re = idEnd[p];
-		if (s[re] === open && re + 1 <= n && nextClose[re + 1] !== -1) {
-			let e = nextClose[re + 1];
+		const close = shapes[s[re]];
+		if (close && closes[close][re + 1] !== -1) {
+			let e = closes[close][re + 1];
 			let bodyStart = wsEnd[re + 1];
 			const innerClose =
 				s[bodyStart] === '[' ? ']' : s[bodyStart] === '(' ? ')' : '';
@@ -1179,7 +1252,7 @@ function replaceBracketedNodes(
 					e = end;
 				}
 			}
-			out += s.slice(last, p) + fn(s.slice(p, re), s.slice(re + 1, e));
+			out += s.slice(last, re + 1) + fn(s.slice(re + 1, e), s[re]) + close;
 			last = e + 1;
 			p = last;
 		} else {
@@ -1189,23 +1262,31 @@ function replaceBracketedNodes(
 	return out + s.slice(last);
 }
 
+/** 箱の始めの記号ごとの、複合括弧の形状の、内側の括弧 */
+const INNER_BRACKETS: Record<string, string[]> = {
+	'[': ['[', '('],
+	'(': ['((', '(', '['],
+	'{': ['{'],
+};
+
 /**
- * 複合括弧の形状（円 ((x)) / サブルーチン [[x]] / スタジアム ([x]) / 円柱 [(x)]）の
- * 内側括弧を取り除いた本文を返す。形状でなければ null。
- * 本文側に同種の括弧が残る場合はネストの判別ができないため形状とみなさない。
+ * 複合括弧の形状（円 ((x)) / 二重の円 (((x))) / サブルーチン [[x]] / スタジアム ([x]) /
+ * 円柱 [(x)] / 六角形 {{x}}）の内側括弧を取り除いた本文を返す。形状でなければ null。
  */
 function splitCompoundShape(
 	content: string,
+	outer: string,
 ): { inner: string; open: string; close: string } | null {
-	const pairs: Record<string, string> = { '(': ')', '[': ']' };
-	const open = content[0];
-	const close = pairs[open];
-	if (!close || !content.endsWith(close) || content.length < 2) return null;
-	const inner = content.slice(1, -1);
-	// 引用符で囲まれた本文は括弧を含んでいても曖昧さがない
-	const quoted = /^\s*"[^"]*"\s*$/.test(inner);
-	if (!quoted && (inner.includes(open) || inner.includes(close))) return null;
-	return { inner, open, close };
+	const pairs = matchBrackets(content);
+	const end = content.length - 1;
+	for (const open of INNER_BRACKETS[outer] ?? []) {
+		// 「(甲)と(乙)」のように、始めと終わりが別の組なら、括弧は文字
+		if (![...open].every((char, i) => content[i] === char)) continue;
+		if (![...open].every((_, i) => pairs.get(i) === end - i)) continue;
+		const inner = content.slice(open.length, -open.length);
+		return { inner, open, close: content.slice(-open.length) };
+	}
+	return null;
 }
 
 const SAFE_SHAPE_INNER = /^[\p{L}\p{N}_]+$/u;
@@ -1242,63 +1323,66 @@ function quoteShapeInner(inner: string, isBlock: boolean): string {
 /** 英数字と記号のほかの文字（日本語など） */
 const NON_ASCII = /[^\s!-~]/;
 
-/** ID[...] と ID(...) のラベルを、必要なときだけ引用符で囲む */
-function quoteBracketedLabels(node: string, isBlock: boolean): string {
-	let res = node;
-	// ブロック図は、引用符のない文字を描けない
-	const needsQuotes = (label: string) =>
-		isBlock || /[()[\]{}|;/:,\s]/.test(label);
+const DATE_WITH_WEEKDAY = /(\d{4}-\d{2}-\d{2})\s*\([日月火水木金土]\)/g;
 
-	// 1. 角括弧ノード: ID[...] を安全にクォート
-	res = replaceBracketedNodes(res, '[', ']', (id, content) => {
-		const shape = splitCompoundShape(content);
-		if (shape) {
-			const body = quoteShapeInner(shape.inner, isBlock);
-			return `${id}[${shape.open}${body}${shape.close}]`;
-		}
-		const trimmed = content.trim();
-		// [/"文字"/] と [\"文字"\] は、引用符で囲んだ文字のある平行四辺形と台形
-		if (/^[/\\]?\s*".*"\s*[/\\]?$/s.test(trimmed)) {
-			return `${id}[${content}]`;
-		}
-		if (needsQuotes(trimmed)) {
-			return `${id}["${trimmed.replace(/"/g, "'")}"]`;
-		}
-		return `${id}[${content}]`;
-	});
-
-	// 2. 丸括弧ノード（角丸ノード）: ID(...)
-	res = replaceBracketedNodes(res, '(', ')', (id, content) => {
-		const shape = splitCompoundShape(content);
-		if (shape) {
-			const body = quoteShapeInner(shape.inner, isBlock);
-			return `${id}(${shape.open}${body}${shape.close})`;
-		}
-		const trimmed = content.trim();
-		if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-			return `${id}(${content})`;
-		}
-		if (needsQuotes(trimmed)) {
-			return `${id}("${trimmed.replace(/"/g, "'")}")`;
-		}
-		return `${id}(${content})`;
-	});
-
-	return res;
+/** ID[...] などの箱のラベルを、必要なときだけ引用符で囲む */
+function quoteBracketedLabels(node: string, header: string): string {
+	const isBlock = /^block/i.test(header);
+	const isFlow = FLOW_HEADER.test(header);
+	return replaceBracketedNodes(
+		node,
+		// A>文字] は、旗の形
+		isFlow ? { ...BRACKETS, '>': ']' } : { '[': ']', '(': ')' },
+		isFlow ? /[^\s!-/:-@[-^`{-~]/ : /\w/,
+		(content, open) => {
+			const shape = splitCompoundShape(content, open);
+			if (shape) {
+				const body = quoteShapeInner(shape.inner, isBlock);
+				return `${shape.open}${body}${shape.close}`;
+			}
+			const trimmed = content.trim();
+			// [/"文字"/] と [\"文字"\] は、引用符で囲んだ文字のある平行四辺形と台形
+			const quoted = open === '[' ? /^[/\\]?\s*".*"\s*[/\\]?$/s : /^".*"$/s;
+			if (quoted.test(trimmed)) return content;
+			const needsQuotes =
+				open === '[' || open === '('
+					? // ブロック図は、引用符のない文字を描けない
+						isBlock || /[()[\]{}|;/:,\s]/.test(trimmed)
+					: // 日付の曜日は、あとで取り除く
+						UNREADABLE_TEXT.test(trimmed.replace(DATE_WITH_WEEKDAY, '$1'));
+			return needsQuotes ? `"${trimmed.replace(/"/g, "'")}"` : content;
+		},
+	);
 }
 
-/** 引用符とかっこの組。中の「書類 & 面接」や「A --> B」は、文字の一部 */
-const ENCLOSED = [
-	'"[^"]*"',
-	...[String.raw`\[\]`, String.raw`\(\)`, String.raw`\{\}`].map((pair) => {
-		const [open, close] = [pair.slice(0, 2), pair.slice(2)];
-		// ["…"] と、引用符の外にもう1つ記号がある [("…")] や [/"…"/]
-		const quoted = String.raw`${open}\s*(?:[[({/\\]\s*)?"[^"]*"\s*(?:[\])}/\\]\s*)?${close}`;
-		// 「売上[万円] & 利益」のように、同じ形のかっこが中に1段あるものまで。
-		// 1つの箱を2とおりに読ませると、閉じ忘れの後ろの箱の数だけ、時間が倍になる
-		return `${quoted}|${open}(?:${quoted}|(?!${quoted})${open}[^${pair}]*${close}|[^${pair}])*${close}`;
-	}),
-].join('|');
+/** 引用符がないと、Mermaid が文字として読めない記号 */
+const UNREADABLE_TEXT = /[()[\]{}|"]/;
+
+/** 文字を、引用符で囲む。中の " は、図では " のまま出る書き方にする */
+function quoteText(text: string): string {
+	return `"${text.trim().replace(/"/g, '#quot;')}"`;
+}
+
+/** 線の文字 -->|確認(目視)| を、必要なときだけ引用符で囲む */
+function quoteLinkText(link: string): string {
+	// 「A[甲]&B[乙]」は、& の前後に空白がないと、箱を並べる記号として読めない
+	if (link === '&') return ' & ';
+	const text = /\|([^|]*)\|$/.exec(link)?.[1];
+	if (text === undefined || !UNREADABLE_TEXT.test(text)) return link;
+	if (/\|\s*"[^"]*"\s*\|$/.test(link)) return link;
+	return `${link.slice(0, -text.length - 1)}${quoteText(text)}|`;
+}
+
+/** 枠の見出しを、必要なときだけ引用符で囲む。subgraph ID [見出し] の ID は、線がつながる名前なので残す */
+function quoteSubgraphTitle(line: string): string {
+	const [, start, title] = /^(\s*subgraph\s+)([^\s";][^;]*)$/.exec(line) ?? [];
+	if (!title) return line;
+	const [, id, label] = /^([^\s[("]+)\s*(\[[\s\S]*\])\s*$/.exec(title) ?? [];
+	if (id) return `${start}${id}${label}`;
+	return isReadableName(title.replace(/\s/g, ''))
+		? line
+		: `${start}${quoteText(title)}`;
+}
 
 // 箱をつなぐ線。文字付きの線（-- はい -->）は、文字の後ろの記号までを1つの線とみなす（Mermaid と同じ）
 const LINKS = [
@@ -1308,39 +1392,103 @@ const LINKS = [
 	'~{3,}',
 ].join('|');
 /** 箱の間にあるもの（線と、箱を並べる記号） */
-const JOINT = String.raw`(?:(?<!\w)[xo]|<)?(?:${LINKS})(?:\s*\|(?:\s*"[^"]*"\s*|[^|\n]*)\|)?|;|\s&(?=\s)|--|==|-\.`;
-const FLOW_JOINT = new RegExp(`${ENCLOSED}|(${JOINT})`, 'g');
+const JOINT = String.raw`(?:(?<!\w)[xo]|<)?(?:${LINKS})(?:\s*\|(?:\s*"[^"]*"\s*|[^|\n]*)\|)?|;|\s&(?=\s)|&(?<=[\])}]\s*&)|--|==|-\.`;
+/** 行の終わりのコメント */
+const COMMENT = String.raw`(?<=[\s\])};])%%(?!\{)[^\n]*`;
+const FLOW_JOINT = new RegExp(`${COMMENT}|${JOINT}`, 'y');
 /** ブロック図は、箱を空白で区切って並べる */
-const BLOCK_JOINT = new RegExp(String.raw`${ENCLOSED}|(${JOINT}|\s+)`, 'g');
+const BLOCK_JOINT = new RegExp(String.raw`${JOINT}|\s+`, 'y');
+/** 旗の形。A>文字] */
+const FLAG = />[^>[\]]*\]/y;
+
+/**
+ * 行を先頭から読んで、引用符とかっこの組（enclosed）と、joint に当たる所を探す。
+ * 組の中の「書類 & 面接」や「A --> B」は、文字の一部なので、読み飛ばす。
+ */
+function* readParts(
+	line: string,
+	joint: RegExp,
+): Generator<{ start: number; end: number; enclosed: boolean }> {
+	const pairs = matchBrackets(line);
+	const matchAt = (pattern: RegExp, at: number) => {
+		pattern.lastIndex = at;
+		return pattern.test(line) ? pattern.lastIndex : -1;
+	};
+	for (let start = 0; start < line.length; start++) {
+		let close = pairs.get(start) ?? -1;
+		if (line[start] === '"') close = line.indexOf('"', start + 1);
+		if (line[start] === '>') close = matchAt(FLAG, start) - 1;
+		const enclosed = close > start;
+		const end = enclosed ? close + 1 : matchAt(joint, start);
+		if (end <= start) continue;
+		yield { start, end, enclosed };
+		start = end - 1;
+	}
+}
 
 /** 行を、箱と、箱の間にあるものに分ける。箱は偶数番目 */
 function splitNodes(line: string, joint = FLOW_JOINT): string[] {
 	const parts: string[] = [];
-	let start = 0;
-	for (const { 1: between, index } of line.matchAll(joint)) {
-		if (between === undefined) continue;
-		parts.push(line.slice(start, index), between);
-		start = index + between.length;
+	let last = 0;
+	for (const { start, end, enclosed } of readParts(line, joint)) {
+		if (enclosed) continue;
+		parts.push(line.slice(last, start), line.slice(start, end));
+		last = end;
 	}
-	parts.push(line.slice(start));
+	parts.push(line.slice(last));
 	return parts;
 }
 
-/** 箱だけを fn の戻り値に置き換える */
+/** 箱を fn の、箱の間にあるものを fnJoint の戻り値に置き換える */
 function replaceNodes(
 	line: string,
 	joint: RegExp,
 	fn: (node: string) => string,
+	fnJoint = (between: string) => between,
 ): string {
 	return splitNodes(line, joint)
-		.map((part, i) => (i % 2 ? part : fn(part)))
+		.map((part, i) => (i % 2 ? fnJoint(part) : fn(part)))
 		.join('');
 }
 
-// 「東京(本社)」のような、名前と、かっこの中の文字。後ろに、色や線の名前などの指定が続くことがある。
-// 英数字だけの名前（node1、api-server）は、箱を指すための名前で、図に出す文字ではない
-const NAMED_TEXT =
-	/^(\s*)(?![\w-]+\()([^\s[({|>]+)\(([^()"]+)\)(?=(?::::[^\s:;@]+|:\d+)?\s*(?:@\{[\s\S]*|[^\s"@]+@)?$)/;
+/** 行の終わりのコメントを分ける。Mermaid が読み飛ばすのは、行の始めからのコメントだけ */
+function splitTrailingComment(line: string): string[] {
+	const parts = splitNodes(line);
+	const at = parts.findIndex((part, i) => i % 2 === 1 && /^%%/.test(part));
+	if (at < 0) return [line];
+	const indent = /^\s*/.exec(line)?.[0] ?? '';
+	return [
+		parts.slice(0, at).join('').trimEnd(),
+		`${indent}${parts.slice(at).join('')}`,
+	];
+}
+
+/** 箱の後ろに続く、色（:::）・幅（:2）・形（@{）・線の名前（e1@）の指定 */
+const NODE_SUFFIX = /^(?::::[^\s:;@]+|:\d+)?\s*(?:@\{[\s\S]*|[^\s"@]+@)?$/;
+
+/**
+ * 「東京(本社)」のような、名前と、かっこの中の文字に分ける。後ろに、色や線の名前などの指定が続くことがある。
+ * かっこの閉じ忘れは、最後のかっこまでを文字とみなす。
+ */
+function readNamedText(
+	node: string,
+): { name: string; text: string; suffix: string } | null {
+	const open = node.search(/[[({|>"]/);
+	const name = node.slice(0, open).trimStart();
+	// 英数字だけの名前（node1、api-server）は、箱を指すための名前で、図に出す文字ではない
+	if (node[open] !== '(' || /^[\w-]*$/.test(name)) return null;
+	const close = matchBrackets(node).get(open) ?? node.lastIndexOf(')');
+	const text = node.slice(open + 1, close);
+	const suffix = node.slice(close + 1);
+	if (close <= open + 1 || /^\s*"[^"]*"\s*$/.test(text)) return null;
+	return NODE_SUFFIX.test(suffix) ? { name, text, suffix } : null;
+}
+
+/** そのまま描ける書き方の「東京(本社)」か。名前や文字に、空白やかっこがあると、構文エラーになる */
+function isReadableNamedText({ name, text }: { name: string; text: string }) {
+	return !/\s/.test(name) && !/[()"]/.test(text);
+}
+
 /** 行がそのまま文字になる図の「東京(本社)」。::icon(…) は、絵の指定 */
 const OUTLINE_TEXT = /^(\s*)(?![\w-]+\(|::)([^\s[({]+)\(([^()"]+)\)(?=\s*$)/;
 /** 箱を名前で指す図で、名前に使う番号（1.1） */
@@ -1348,18 +1496,57 @@ const NUMBERING = /^\d+(?:\.\d+)+$/;
 
 /** フローチャートの「1.1(要件定義)」や「開始([開始])」のような、名前と文字を分けた書き方か */
 function isNamedNode(name: string, text: string): boolean {
-	return NUMBERING.test(name) || text.trimStart().startsWith('[');
+	return (
+		NUMBERING.test(name) || splitCompoundShape(text.trim(), '(')?.open === '['
+	);
 }
 
-const FLOW_HEADER = /^(?:flowchart|graph|swimlane|agentflow)/i;
-/** 箱の文字。A>文字] は、旗の形 */
-const ENCLOSED_TEXT = new RegExp(String.raw`${ENCLOSED}|>[^>[\]]*\]`, 'g');
+/** 箱の名前に使えない文字 */
+const NOT_IN_NAME = /[^\p{L}\w.,:+'/&%#?!*$-]|[\u{10000}-\u{10ffff}]/gu;
 
-/** 前に囲んだ node_東京["東京(本社)"] がある行か */
-function hasQuotedName(line: string): boolean {
-	return [...line.matchAll(/\["([^"()]+)\([^"()]+\)"\]/g)].some(
-		({ 1: name, index }) => line.slice(0, index).endsWith(`node_${name}`),
-	);
+function isReadableName(name: string): boolean {
+	return name.search(NOT_IN_NAME) < 0;
+}
+
+/** 囲んだ箱に付ける名前 */
+export interface BoxNames {
+	/** 図に出す文字（空白を除く）から、名前を引く表 */
+	byText: Map<string, string>;
+	/** 名前ごとの、使った数 */
+	counts: Map<string, number>;
+}
+
+/** 前に囲んだ node_東京["東京(本社)"] を読む。直したコードをエディタに反映して、続きを書いた図で使う */
+function readBoxNames(lines: string[]): BoxNames {
+	const boxes: BoxNames = { byText: new Map(), counts: new Map() };
+	for (const line of lines) {
+		for (const { 1: id, 2: text } of line.matchAll(
+			/(?<![^\s;&>|])(node_[^\s"[\](){}|;>]+)\["([^"]+)"\]/g,
+		)) {
+			const label = text.replaceAll('#quot;', '"').replace(/\s/g, '');
+			const name = label.slice(0, label.indexOf('('));
+			const base = `node_${name.replace(NOT_IN_NAME, '_')}`;
+			if (name === '' || !id.startsWith(base)) continue;
+			boxes.byText.set(label, id);
+			boxes.counts.set(id, 1);
+		}
+	}
+	return boxes;
+}
+
+/** 図に出す文字が同じ箱には同じ名前を、違う箱には違う名前を付ける */
+function nameBox(boxes: BoxNames, name: string, label: string): string {
+	const key = label.replace(/\s/g, '');
+	const known = boxes.byText.get(key);
+	if (known) return known;
+	const base = `node_${name.trim().replace(NOT_IN_NAME, '_')}`;
+	let count = boxes.counts.get(base) ?? 0;
+	let id = base;
+	while (boxes.counts.has(id)) id = `${base}_${++count}`;
+	boxes.counts.set(base, Math.max(count, 1));
+	boxes.counts.set(id, boxes.counts.get(id) ?? 1);
+	boxes.byText.set(key, id);
+	return id;
 }
 
 /**
@@ -1367,28 +1554,35 @@ function hasQuotedName(line: string): boolean {
  * 1つの文字の囲み忘れでもある。分けて書いた図なら true。どちらかは、図のほかの所から決める。
  */
 function separatesNamesFromText(lines: string[]): boolean {
-	// 直したコードをエディタに反映して、続きを書いた図
-	if (lines.some(hasQuotedName)) return false;
 	const notes = markNotes(lines);
 	const names = new Set<string>();
 	const references: string[] = [];
 	for (const [index, line] of lines.entries()) {
 		if (notes[index] || /^\s*subgraph\b/.test(line)) continue;
 		const nodes = splitNodes(
-			replaceSyntaxZenkaku(normalizeSmartQuotes(line), 'other'),
+			replaceSyntaxZenkaku(normalizeSmartQuotes(line), 'flow'),
 		).filter((_, i) => i % 2 === 0);
 		for (const node of nodes) {
-			const [, , name, text] = NAMED_TEXT.exec(node) ?? [];
-			if (name && !isNamedNode(name, text)) {
+			const named = readNamedText(node);
+			if (named && !isNamedNode(named.name, named.text)) {
 				// 「受付(受付を開始)」は、文字のほうに名前も書いてある
-				if (text.includes(name)) return true;
-				names.add(name);
+				if (isReadableNamedText(named) && named.text.includes(named.name)) {
+					return true;
+				}
+				names.add(named.name.trim());
 				continue;
 			}
 			// 文字を取り除いて、名前と形だけにする。() は、囲み忘れかもしれない形
-			const outline = node.replace(ENCLOSED_TEXT, (group) =>
-				/^\([^"[(]*$/.test(group) ? '()' : '[]',
-			);
+			let outline = '';
+			let last = 0;
+			for (const { start, end, enclosed } of readParts(node, FLOW_JOINT)) {
+				if (!enclosed) continue;
+				const group = node.slice(start, end);
+				outline += node.slice(last, start);
+				outline += /^\([^"[(]*$/.test(group) ? '()' : '[]';
+				last = end;
+			}
+			outline += node.slice(last);
 			const words = outline.trim().split(/[\s,]+/);
 			// classDef の行と、class の最後は、箱ではなく色の組の名前
 			if (words[0] === 'classDef') continue;
@@ -1419,46 +1613,59 @@ export function safeQuoteNodeLabels(
 	quoteLabels = true,
 	/** false なら、「東京(本社)」を1つの文字とみなさない */
 	quoteNames = true,
+	/** ほかの行で囲んだ箱の名前 */
+	boxes = readBoxNames([]),
 ): string {
 	let res = line;
 	const kind = getDiagramKind(header);
 	const isBlock = /^block/i.test(header);
+	const isFlow = kind === 'flow';
 	const joint = isBlock ? BLOCK_JOINT : FLOW_JOINT;
 	// 色の指定の rgb(...) と、マインドマップの ::icon(...) は、箱ではない
 	const hasNodes = !/^\s*(?:::|(?:style|classDef|linkStyle)\s)/.test(line);
 
+	if (isFlow && quoteLabels) res = quoteSubgraphTitle(res);
+
 	// 1. 囲み忘れた「東京(本社)」を、1つの文字として囲む
-	const quoteText = (
-		match: string,
-		space: string,
-		name: string,
-		text: string,
-	) =>
-		text.trim() === name && !isBlock
-			? match
-			: `${space}node_${name}["${name}(${text})"]`;
+	const quoteName = (space: string, name: string, text: string) => {
+		const label = `${name}(${text})`;
+		return `${space}${nameBox(boxes, name, label)}[${quoteText(label)}]`;
+	};
 	if (kind === 'outline') {
 		// 名前は図に出ず、ほかの行からも指さないので、名前のつもりでは書かない
-		res = res.replace(OUTLINE_TEXT, quoteText);
-	} else if (isKind(header, FLOW_HEADER)) {
-		res = replaceNodes(res, joint, (node) =>
-			node.replace(NAMED_TEXT, (match, space, name, text) => {
-				if (quoteNames && !isNamedNode(name, text)) {
-					return quoteText(match, space, name, text);
-				}
-				// 名前と文字を分けた「受付(書類[原本]を預かる)」は、文字だけを囲む。([開始]) は、形
-				return quoteLabels && /^\s*[^\s[].*?[[\]{}|]/s.test(text)
-					? `${space}${name}("${text}")`
-					: match;
-			}),
+		res = res.replace(OUTLINE_TEXT, (match, space, name, text) =>
+			text.trim() === name ? match : quoteName(space, name, text),
 		);
-	} else if (quoteLabels && isBlock && hasNodes) {
-		res = replaceNodes(res, joint, (node) =>
-			node.replace(NAMED_TEXT, quoteText),
-		);
+	} else if (
+		isKind(header, FLOW_HEADER) ||
+		(quoteLabels && isBlock && hasNodes)
+	) {
+		// 空白のある名前などは、そのままでは描けない図にしかない
+		const readsAnyName =
+			isFlow &&
+			quoteLabels &&
+			hasNodes &&
+			!/^\s*(?:subgraph|direction|class|click)\s/.test(res);
+		res = replaceNodes(res, joint, (node) => {
+			const named = readNamedText(node);
+			if (!named || !(readsAnyName || isReadableNamedText(named))) return node;
+			const { name, text, suffix } = named;
+			const space = /^\s*/.exec(node)?.[0] ?? '';
+			const id = name.trim();
+			// 名前と文字を分けた書き方。空白のある名前は、名前としては読めないので、文字とみなす
+			if (
+				!isBlock &&
+				(isNamedNode(name, text) || (!quoteNames && !/\s/.test(id)))
+			) {
+				return `${space}${id}(${text})${suffix}`;
+			}
+			return !isBlock && text.trim() === name
+				? node
+				: `${quoteName(space, name, text)}${suffix}`;
+		});
 	}
 
-	// 2. ID[...] と ID(...) のラベルを囲む
+	// 2. ID[...] や ID(...) などのラベルを囲む
 	if (
 		quoteLabels &&
 		hasNodes &&
@@ -1467,8 +1674,11 @@ export function safeQuoteNodeLabels(
 			/^(?:flowchart|graph|swimlane|agentflow|mindmap|kanban|block|usecase)/i,
 		)
 	) {
-		res = replaceNodes(res, joint, (node) =>
-			quoteBracketedLabels(node, isBlock),
+		res = replaceNodes(
+			res,
+			joint,
+			(node) => quoteBracketedLabels(node, header),
+			isFlow ? quoteLinkText : undefined,
 		);
 	}
 	// クラス図の表示名と、空白などのあるER図の別名は、引用符がないと構文エラーになる
@@ -1508,7 +1718,7 @@ export function safeQuoteNodeLabels(
 		res =
 			text +
 			withProtectedStrings(res.slice(text.length), (syntaxLine) =>
-				syntaxLine.replace(/(\d{4}-\d{2}-\d{2})\s*\([日月火水木金土]\)/g, '$1'),
+				syntaxLine.replace(DATE_WITH_WEEKDAY, '$1'),
 			);
 	}
 
@@ -1675,8 +1885,10 @@ export function repairMermaidCode(
 				...codeLines.slice(0, preambleEnd),
 				...joinQuotedLines(codeLines.slice(preambleEnd)),
 			];
+	const boxes = readBoxNames(rawLines.slice(preambleEnd));
 	const quoteNames =
 		!isKind(diagramHeader ?? '', FLOW_HEADER) ||
+		boxes.byText.size > 0 ||
 		!separatesNamesFromText(rawLines.slice(preambleEnd));
 	const notes = markNotes(rawLines.slice(preambleEnd));
 	let nextLineNumber = 1;
@@ -1722,6 +1934,22 @@ export function repairMermaidCode(
 			continue;
 		}
 
+		// 行の終わりのコメントを、次の行に分ける
+		const [statement, comment] =
+			diagramKind === 'flow' && scope === 'all'
+				? splitTrailingComment(curLine)
+				: [curLine];
+		if (comment !== undefined) {
+			changes.push({
+				lineNumber: lineNumber + findChangedLine(curLine, statement),
+				rule: 'trailing-comment',
+				description: '行の終わりのコメント（%%）を次の行に分けました',
+				original: curLine.trim(),
+				fixed: `${statement.trim()}\n${comment.trim()}`,
+			});
+			curLine = statement;
+		}
+
 		// Step 2: スマートクォート正規化（構文位置のみ）
 		const head = readLeadingText(curLine, diagramKind);
 		const normalizedQuote =
@@ -1760,6 +1988,7 @@ export function repairMermaidCode(
 			diagramHeader,
 			scope === 'all',
 			quoteNames,
+			boxes,
 		);
 		if (quotedLine !== curLine) {
 			changes.push({
@@ -1774,6 +2003,7 @@ export function repairMermaidCode(
 		}
 
 		processedLines.push(curLine);
+		if (comment !== undefined) processedLines.push(comment);
 	}
 
 	// Step 5: ブロックの閉じ忘れ補完（宣言より前は対象外、図本文のみに適用）
