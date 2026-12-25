@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
+import { textContrast } from './helpers/contrast';
 
 // 「設定を共有」ボタンと共有URL経由の計測の動作を固定する
 
@@ -150,6 +151,35 @@ for (const { slug, settings, prepare } of shareTools) {
 			await expect(failed).toBeVisible();
 			await expect(failed).toHaveClass(/text-destructive/);
 		});
+	});
+}
+
+// 乗せたときの配色が勝つと、失敗の赤が消える（#1045）
+for (const theme of ['light', 'dark'] as const) {
+	test(`${theme}: 共有のコピーに失敗したら、マウスを乗せたままでも赤い文字で読める`, async ({
+		page,
+		isMobile,
+	}) => {
+		test.skip(isMobile, 'マウスを乗せる操作はPCだけ');
+		await page.addInitScript(
+			(value) => localStorage.setItem('theme', value),
+			theme,
+		);
+		await page.goto('/json-formatter/');
+		await stubClipboard(page, false);
+		await page.getByRole('button', { name: '設定を共有' }).click();
+		const failed = page.getByRole('button', { name: 'コピーに失敗しました' });
+		await expect(failed).toBeVisible();
+		expect(await failed.evaluate((el) => el.matches(':hover'))).toBe(true);
+		const red = theme === 'dark' ? 'rgb(239, 68, 68)' : 'rgb(220, 38, 38)';
+		await expect(failed).toHaveCSS('color', red);
+		expect(await textContrast(failed)).toBeGreaterThanOrEqual(4.5);
+
+		// 失敗の表示は2秒で戻るので、もう一度失敗させてからマウスを外す
+		await failed.click();
+		await page.mouse.move(0, 0);
+		await expect(failed).toHaveCSS('color', red);
+		expect(await textContrast(failed)).toBeGreaterThanOrEqual(4.5);
 	});
 }
 
