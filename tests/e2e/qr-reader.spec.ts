@@ -467,7 +467,17 @@ test.describe('QRコード読み取りツール: 画像の貼り付け（#1005�
 			page.getByText('カメラへのアクセスが許可されませんでした'),
 		).toBeVisible();
 		await imageTab(page).click();
-		// 別の画像を1枚だけ貼り付け、増えたのがその1件だけであることを確かめる
+		// 読み直していれば、処理中の表示が出ているか、もう1件増えている
+		expect(
+			await page.evaluate(() => ({
+				count: document.querySelectorAll(
+					'[aria-label="QRコード読み取り結果一覧"] > li',
+				).length,
+				processing: document
+					.querySelector('main')
+					?.textContent?.includes('処理中:'),
+			})),
+		).toEqual({ count: 1, processing: false });
 		await dispatchPaste(page, { files: [pasteFixture('vcard-qr.png')] });
 		await expect(results(page).first()).toContainText('vcard-qr.png', {
 			timeout: 15000,
