@@ -439,6 +439,9 @@ export type { DecodedSymbol as DecodeSymbolResult };
 
 let worker: Worker | null = null;
 
+/** Worker の応答を待っている画像の id */
+const readingImageIds = new Set<string>();
+
 function getWorker(): Worker {
 	if (!worker) {
 		const created = new Worker(
@@ -456,10 +459,19 @@ function getWorker(): Worker {
 }
 
 export function terminateWorker(): void {
+	readingImageIds.clear();
 	if (worker) {
 		worker.terminate();
 		worker = null;
 	}
+}
+
+/**
+ * 画像の読み取り中でなければ Worker を終了する（カメラを止めるときに使う）。
+ * 読み取り中に終了すると応答が返らなくなり、残りの画像がすべて読み取れないまま止まる。
+ */
+export function terminateWorkerUnlessReadingImage(): void {
+	if (readingImageIds.size === 0) terminateWorker();
 }
 
 /**
@@ -515,10 +527,12 @@ export function decodeImageFile(
 	return new Promise((resolve, reject) => {
 		const w = getWorker();
 		const id = crypto.randomUUID();
+		readingImageIds.add(id);
 
 		// 読み込み失敗等で結果が返らない場合も Promise を終わらせる
 		const stopFailureWatch = onWorkerFailure(w, () => {
 			w.removeEventListener('message', handler);
+			readingImageIds.delete(id);
 			reject(new Error(WORKER_FAILURE_MESSAGE));
 		});
 
@@ -528,6 +542,7 @@ export function decodeImageFile(
 			const msg = e.data;
 			if (msg.id !== id) return;
 			w.removeEventListener('message', handler);
+			readingImageIds.delete(id);
 			stopFailureWatch();
 			if (msg.type === 'result') {
 				resolve(msg.symbols);
