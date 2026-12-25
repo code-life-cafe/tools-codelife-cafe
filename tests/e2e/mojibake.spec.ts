@@ -449,11 +449,11 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect(garbleStatus(page)).toHaveText(
 			'7通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。',
 		);
-		// 表せる文字がない組み合わせを出さないときは、件数もそれに合わせる。
+		// 表せる文字がない組み合わせを出さないときは、件数もそれに合わせ、残りが作れない理由を続ける（#980）。
 		await input.fill('😀');
 		await expect(cards).toHaveCount(2);
 		await expect(garbleStatus(page)).toHaveText(
-			'2通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。',
+			'2通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。残りの5通り（Shift_JIS・EUC-JP で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。',
 		);
 	});
 
@@ -573,8 +573,8 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		page,
 	}) => {
 		const input = await openGarble(page);
-		// 😀 と 〜（U+301C）は、Shift_JIS にも EUC-JP にもない。
-		await input.fill('😀メモ〜');
+		// 😀 と —（U+2014）は、Shift_JIS にも EUC-JP にもない。
+		await input.fill('😀メモ—');
 		for (const [id, label] of [
 			['shift_jis@windows-1252', 'Shift_JIS'],
 			['euc-jp@windows-1252', 'EUC-JP'],
@@ -726,9 +726,10 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 		await expect(notice).toHaveText(UPDATED);
 
 		// 件数が変わったときは、件数の文で知らせて、短い知らせは消す。
+		// （一部しか作れないときは、件数の文のあとに、残りが作れない理由が続く。#980）
 		await input.fill('😀');
 		await expect(cards).toHaveCount(2);
-		await expect(status).toHaveText(summary(2));
+		await expect(status).toContainText(summary(2));
 		await page.clock.runFor(3000);
 		await expect(notice).toHaveText('');
 
@@ -978,6 +979,138 @@ test.describe('文字化け変換: 文字化けを作る（#965）', () => {
 				),
 			).toBe(true);
 		}
+	});
+});
+
+// 一部の組み合わせしか作れないときに、件数の文のあとへ続ける説明（#980）。
+function garbleSummaryText(count: number): string {
+	return `${count}通りの文字化けを作りました。文字コードの取り違え方ごとに表示しています。`;
+}
+const GARBLE_SKIPPED_REASON =
+	'保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。';
+const GARBLE_SKIPPED_BOTH = `残りの5通り（Shift_JIS・EUC-JP で保存する場合）は作れません。${GARBLE_SKIPPED_REASON}`;
+const GARBLE_SKIPPED_SJIS = `残りの2通り（Shift_JIS で保存する場合）は作れません。${GARBLE_SKIPPED_REASON}`;
+
+test.describe('文字化け変換: 保存のしかたが特別な文字と、作れない組み合わせ（#980）', () => {
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('mojibake').goto();
+	});
+
+	test('「¥」「〜」は「?」にならず、元に戻すと別の文字になることを知らせる', async ({
+		page,
+	}) => {
+		// 「料金は¥100〜¥200です」。見た目が似た文字があるので、コードポイントで書く（¥ は U+00A5、〜 は U+301C）。
+		const source = '料金は\u00a5100\u301c\u00a5200です';
+		// 元に戻すと、「¥」は「\」（U+005C）、「〜」は「～」（U+FF5E）になる。
+		const readBack = '料金は\\100\uff5e\\200です';
+		// Shift_JIS で保存したバイト列（¥ は 5C、〜 は 81 60。ほかは文字コード表から書き起こした固定値）を、
+		// ブラウザ自身の TextDecoder で読んだ結果を期待値にする。
+		const expected = await page.evaluate(() => {
+			const sjis = Uint8Array.from([
+				0x97, 0xbf, 0x8b, 0xe0, 0x82, 0xcd, 0x5c, 0x31, 0x30, 0x30, 0x81, 0x60,
+				0x5c, 0x32, 0x30, 0x30, 0x82, 0xc5, 0x82, 0xb7,
+			]);
+			return {
+				asShiftJis: new TextDecoder('shift_jis').decode(sjis),
+				asWindows1252: new TextDecoder('windows-1252').decode(sjis),
+			};
+		});
+		expect(expected.asShiftJis).toBe(readBack);
+
+		const input = await openGarble(page);
+		await input.fill(source);
+		await expect(page.locator('li[data-pattern]')).toHaveCount(7);
+		// 7通りすべて作れたときの件数の文は、いままでと同じ。
+		await expect(garbleStatus(page)).toHaveText(garbleSummaryText(7));
+
+		const card = garbleCard(page, 'shift_jis@windows-1252');
+		const output = card.getByRole('textbox');
+		await expect(output).toHaveValue(expected.asWindows1252);
+		// 「?」に置き換えず、「保存する文字コードにない文字」にも数えない。
+		expect(await output.inputValue()).not.toContain('?');
+		await expect(card).not.toContainText('にない文字');
+		// 「元に戻せます」とは表示せず、どの文字がどの文字になるかを知らせる。
+		await expect(card.getByRole('heading')).toContainText(
+			'一部が別の文字になります',
+		);
+		await expect(card.getByRole('heading')).not.toContainText('元に戻せます');
+		await expect(card).not.toHaveAttribute('data-restore', 'full');
+		await expect(card).toContainText(
+			'Shift_JIS で保存すると、「\u00a5」（U+00A5）は「\\」（U+005C）、「\u301c」（U+301C）は「\uff5e」（U+FF5E）と同じデータになります。元に戻しても、元の文字にはなりません。',
+		);
+		// EUC-JP で保存した結果にも、同じ注意書きが出る。
+		await expect(garbleCard(page, 'euc-jp@windows-1252')).toContainText(
+			'EUC-JP で保存すると、「\u00a5」（U+00A5）は「\\」（U+005C）、「\u301c」（U+301C）は「\uff5e」（U+FF5E）と同じデータになります。元に戻しても、元の文字にはなりません。',
+		);
+		// UTF-8 はどの文字もそのまま保存できるので、この注意書きは出ない。
+		for (const id of ['utf-8@shift_jis', 'utf-8@windows-1252']) {
+			await expect(garbleCard(page, id)).not.toContainText(
+				'と同じデータになります',
+			);
+		}
+
+		// 「元に戻してみる」は出す。戻した結果は、対象の文字だけが別の文字になった文章。
+		await card.getByRole('button', { name: /元に戻してみる/ }).click();
+		const restorePanel = page.getByRole('tabpanel', {
+			name: '文字化けを元に戻す',
+		});
+		await expect(page.getByLabel('文字化けしたテキスト')).toHaveValue(
+			expected.asWindows1252,
+		);
+		const candidates = () =>
+			restorePanel
+				.getByLabel(/^候補\d$/)
+				.evaluateAll((outputs) =>
+					outputs.map((item) => (item as HTMLTextAreaElement).value),
+				);
+		await expect.poll(candidates).toContain(readBack);
+		expect(await candidates()).not.toContain(source);
+	});
+
+	test('一部の組み合わせしか作れないときは、件数の文のあとに、残りが作れない理由を出す', async ({
+		page,
+	}) => {
+		const input = await openGarble(page);
+		const cards = page.locator('li[data-pattern]');
+		const status = garbleStatus(page);
+		await expect(status).toHaveCount(1);
+
+		// ハングルは Shift_JIS にも EUC-JP にもない。保存すると「?」だけになるので、UTF-8 の2通りだけを出す。
+		await input.fill('한국어');
+		await expect(cards).toHaveCount(2);
+		await expect(status).toHaveText(
+			`${garbleSummaryText(2)}${GARBLE_SKIPPED_BOTH}`,
+		);
+
+		// 「é」は EUC-JP では保存できるが、Shift_JIS にはない。
+		await input.fill('café');
+		await expect(cards).toHaveCount(5);
+		expect(
+			await cards.evaluateAll((items) =>
+				items.map((item) => item.getAttribute('data-pattern')),
+			),
+		).toEqual([
+			'utf-8@shift_jis',
+			'utf-8@windows-1252',
+			'euc-jp@windows-1252',
+			'euc-jp@shift_jis',
+			'euc-jp@utf-8',
+		]);
+		await expect(status).toHaveText(
+			`${garbleSummaryText(5)}${GARBLE_SKIPPED_SJIS}`,
+		);
+
+		// 「¥」（U+00A5）は「\」と同じ 5C で保存するので、「¥100」は英数字と記号だけのデータになる。
+		await input.fill('\u00a5100');
+		await expect(cards).toHaveCount(2);
+		await expect(status).toHaveText(
+			`${garbleSummaryText(2)}${GARBLE_SKIPPED_BOTH}`,
+		);
+
+		// 7通りすべて作れたときは、件数の文だけ（いままでと同じ）。
+		await input.fill('こんにちは');
+		await expect(cards).toHaveCount(7);
+		await expect(status).toHaveText(garbleSummaryText(7));
 	});
 });
 
