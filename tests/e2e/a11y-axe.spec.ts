@@ -32,9 +32,8 @@ const EXCLUSIONS: {
 	issue: string;
 }[] = [];
 
-async function expectNoViolations(page: Page, path: string) {
-	await page.goto(path);
-	await READY[path]?.(page);
+/** 表示が落ち着くのを待って axe を実行し、違反を返す */
+async function findViolations(page: Page) {
 	// 表示直後のフェードイン・色の遷移の途中だと、コントラストを中間色で誤判定する。
 	// 終わりのあるアニメーション（無限ループの点滅・回転は除く）が終わるまで待つ。
 	await page.evaluate(() =>
@@ -48,20 +47,26 @@ async function expectNoViolations(page: Page, path: string) {
 	const { violations } = await new AxeBuilder({ page })
 		.withTags(TAGS)
 		.analyze();
-	const summary = violations
-		.filter((v) => !EXCLUSIONS.some((e) => e.page === path && e.rule === v.id))
-		.map((v) => ({
-			rule: v.id,
-			impact: v.impact,
-			help: v.help,
-			helpUrl: v.helpUrl,
-			count: v.nodes.length,
-			targets: v.nodes.slice(0, 5).map((n) => ({
-				target: n.target.join(' '),
-				html: n.html.slice(0, 200),
-				fix: n.failureSummary,
-			})),
-		}));
+	return violations.map((v) => ({
+		rule: v.id,
+		impact: v.impact,
+		help: v.help,
+		helpUrl: v.helpUrl,
+		count: v.nodes.length,
+		targets: v.nodes.slice(0, 5).map((n) => ({
+			target: n.target.join(' '),
+			html: n.html.slice(0, 200),
+			fix: n.failureSummary,
+		})),
+	}));
+}
+
+async function expectNoViolations(page: Page, path: string) {
+	await page.goto(path);
+	await READY[path]?.(page);
+	const summary = (await findViolations(page)).filter(
+		(v) => !EXCLUSIONS.some((e) => e.page === path && e.rule === v.rule),
+	);
 	expect(
 		summary,
 		`${path} の axe 違反:\n${JSON.stringify(summary, null, 2)}`,
@@ -98,6 +103,37 @@ test.describe('axe アクセシビリティ点検', () => {
 			'#axe-self-check',
 		]);
 		expect(label?.helpUrl).toMatch(/^https:\/\/dequeuniversity\.com\//);
+	});
+
+	test('点検の途中で有効になったボタンを、薄いままのボタンと区別する（点検の動作確認、#981）', async ({
+		page,
+	}) => {
+		await page.goto('/about/');
+		await page.evaluate(() => {
+			const add = (id: string, className: string) => {
+				const button = document.createElement('button');
+				button.id = id;
+				button.textContent = 'コピー';
+				button.className = className;
+				document.querySelector('main')?.append(button);
+				return button;
+			};
+			add('always-dim', 'opacity-50');
+			// 共通のボタンと同じく、無効の間は薄く、有効になると遷移しながら濃くなる
+			const button = add('enabled-later', 'transition-all disabled:opacity-50');
+			button.disabled = true;
+			// axe がこのボタンのスタイルを読む時点で有効にする
+			const { getComputedStyle } = window;
+			window.getComputedStyle = (element, pseudo) => {
+				if (element === button) button.disabled = false;
+				return getComputedStyle.call(window, element, pseudo);
+			};
+		});
+		const violations = await findViolations(page);
+		await expect(page.locator('#enabled-later')).toBeEnabled();
+		expect(
+			violations.map((v) => [v.rule, v.targets.map((t) => t.target)]),
+		).toEqual([['color-contrast', ['#always-dim']]]);
 	});
 
 	for (const path of pages) {
