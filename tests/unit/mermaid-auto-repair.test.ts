@@ -634,6 +634,27 @@ describe('囲み忘れや全角の記号を、文字を欠かさずに描く（#
 		]);
 	});
 
+	test('太い線のあとの → と、一方だけが全角の二重のかっこも直す', async () => {
+		await assertSamePicture([
+			[
+				'flowchart LR\n  受付(窓口) ==＞ 完了 →|はい| 報告(月次)',
+				'flowchart LR\n  node_受付["受付(窓口)"] ==> 完了 -->|はい| node_報告["報告(月次)"]',
+			],
+			[
+				'flowchart LR\n  A［[受付]] --＞ B[[確認]］ --> C[完了]',
+				'flowchart LR\n  A[[受付]] --> B[[確認]] --> C[完了]',
+			],
+			[
+				'flowchart LR\n  A{｛受付}} --＞ B{{確認}｝ --> C（[完了]）',
+				'flowchart LR\n  A{{受付}} --> B{{確認}} --> C([完了])',
+			],
+			[
+				'flowchart LR\n  A［受付］ --はい→B｛確認｝:::重要 --> C\n  classDef 重要 fill:#fdd',
+				'flowchart LR\n  A[受付] --はい--> B{確認}:::重要 --> C\n  classDef 重要 fill:#fdd',
+			],
+		]);
+	});
+
 	test('読み上げ用の題名と説明は、コロンが全角でも、箱にしない', async () => {
 		for (const name of ['accTitle', 'accDescr']) {
 			for (const text of [
