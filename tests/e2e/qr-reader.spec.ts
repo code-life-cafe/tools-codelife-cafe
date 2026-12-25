@@ -523,6 +523,51 @@ test.describe('QRコード読み取りツール: 画像の貼り付け（#1005�
 		await expect(results(page)).toContainText('vcard-qr.png');
 	});
 
+	test('サイト内検索を開いている間の貼り付けは受けず、画面を覆わない説明を開いている間は受ける', async ({
+		page,
+	}) => {
+		await page.keyboard.press('Control+k');
+		const search = page.getByRole('dialog', { name: /検索/ });
+		await expect(search).toBeVisible();
+		expect(
+			await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] }),
+		).toBe(false);
+		await expect(imageTab(page)).toHaveAttribute('aria-selected', 'false');
+		await page.keyboard.press('Escape');
+		await expect(search).toHaveCount(0);
+
+		await page
+			.getByRole('button', { name: /^入力データ非送信/ })
+			.first()
+			.click();
+		await expect(page.getByText(/^入力データ非送信: /)).toBeVisible();
+		expect(
+			await dispatchPaste(page, { files: [pasteFixture('vcard-qr.png')] }),
+		).toBe(true);
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(results(page)).toContainText('vcard-qr.png');
+	});
+
+	test('高さの低い画面でも、貼り付けたあとに結果と案内が見える位置まで動く', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1366, height: 650 });
+		await imageTab(page).click();
+		await page.evaluate(() => window.scrollTo(0, 0));
+
+		await dispatchPaste(page, { files: [pasteFixture('single-qr.png')] });
+		await expect(results(page)).toHaveCount(1, { timeout: 15000 });
+		await expect(
+			results(page).getByText('https://tools.codelife.cafe/qr-reader'),
+		).toBeInViewport({ ratio: 1 });
+
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await dispatchPaste(page, { files: [pasteFixture('not-a-qr.png')] });
+		await expect(
+			page.getByText('QRコードが見つかりませんでした'),
+		).toBeInViewport({ ratio: 1, timeout: 15000 });
+	});
+
 	test('対応外の形式はエラーを、QRコードのない画像は案内を出す', async ({
 		page,
 	}) => {
