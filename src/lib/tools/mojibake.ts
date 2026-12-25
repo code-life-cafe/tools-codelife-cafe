@@ -450,6 +450,9 @@ const GARBLED_REPLACEMENT_PATTERN =
  * 1回だけなら、Shift_JIS の「漆」（8E BD）の前の文字が読めなかった表示（EUC-JP として開いたもの）でもある。
  * そのため GARBLED_REPLACEMENT_PATTERN には入れず、2回以上続き、しかも入力のほかの部分に
  * 読み直せる文字がないときだけ、跡として扱う（analyzeMojibake の traceOnly）。
+ * 「続く」は、GARBLED_REPLACEMENT_PATTERN の跡を取り除いたあとの並びで数える。「�ｽ鐃緒申�ｽ」は、
+ * あいだの「鐃緒申」を除くと「�ｽ�ｽ」になるので、続いているものとして扱う
+ * （あいだにあるのは跡だけなので、どちらにしても元に戻せない）。
  */
 const SJIS_READ_REPLACEMENT_PATTERN = /(?:[\ufffd・]ｽ){2,}/g;
 
@@ -750,10 +753,14 @@ export const GARBLE_PATTERNS: readonly {
 /**
  * 作った文字化けを analyzeMojibake に渡したときに、元の文章へ戻せるか。
  * - full: 候補のなかに、元の文章と完全に一致するものがある
- * - partial: 同じ組み合わせの候補が、欠けた箇所（�）と「?」になった文字を除いて元の文章と一致する
+ * - partial: 同じ組み合わせの候補が、欠けた箇所（�）と、保存したときに変わった文字
+ *   （「?」になった文字、別の文字と同じデータになった文字）を除いて元の文章と一致する
  * - none: それ以外（候補が出ない、別の文字の並びになる、など）
  */
 export type GarbleRestore = 'full' | 'partial' | 'none';
+
+/** 保存すると別の文字と同じデータになる文字（from）と、そのデータを読み直したときの文字（to）。 */
+export type GarbleAlteredChar = { from: string; to: string };
 
 export type GarbledText = {
 	/** 組み合わせを表す安定したID。復元の候補と同じ形式（例: `utf-8@shift_jis`）。 */
@@ -768,6 +775,11 @@ export type GarbledText = {
 	description: string;
 	restore: GarbleRestore;
 	/**
+	 * 保存すると別の文字と同じデータになり、元に戻しても元の文字にならない文字（「¥」→「\」、「〜」→「～」など）。
+	 * 文章に出てきた順で、同じ文字は1回だけ入る。UTF-8 で保存する組み合わせと、対象の文字がない文章では空。
+	 */
+	altered: GarbleAlteredChar[];
+	/**
 	 * 元に戻らない箇所の数（連続する欠けは1か所と数える）。
 	 * partial のときは復元の候補で欠ける箇所、none のときは表示に現れる「�」の箇所。full のときは 0。
 	 */
@@ -776,8 +788,9 @@ export type GarbledText = {
 	unsupportedCount: number;
 	/**
 	 * 表示に含まれる、目に見えない文字や画面に表示できない文字の数
-	 * （改行・タブ以外の制御文字、ゼロ幅の文字、文字の方向を変える文字、U+00A0、U+00AD、私用領域など）。
-	 * 手で打ち直すと抜けて、元に戻せなくなる。
+	 * （改行・タブ以外の制御文字、ゼロ幅の文字、文字の方向を変える文字、U+00AD、私用領域、
+	 * ふつうの空白と見分けがつかない空白（U+00A0 や幅のある空白）など）。
+	 * 手で打ち直すと、抜けたり別の文字になったりして、元に戻せなくなる。
 	 */
 	hiddenCount: number;
 };
@@ -818,25 +831,63 @@ function getShiftJisSaveTable(): ByteTable {
 	return table;
 }
 
-/** 文章を指定の文字コードで保存したときのバイト列。表せない文字は「?」にして数える。 */
+/**
+ * 保存用の表（TextDecoder から作った逆引き表）にはないが、Shift_JIS・EUC-JP で保存するとバイト列に書かれる文字。
+ * 右の文字と同じバイト列で保存する。ブラウザはそのバイト列を右の文字として読むので、元に戻しても元の文字にはならない。
+ * - 「¥」「‾」「−」: ブラウザのエンコーダー（WHATWG Encoding）が、このバイト列で書く
+ * - 「〜」「‖」「¢」「£」「¬」: JIS X 0208 にある文字で、JIS の規格の対応（Python の shift_jis・euc_jp など）では
+ *   このバイト列で書く。ブラウザと Windows は、同じバイト列を全角の「～」「∥」「￠」「￡」「￢」として読む
+ * 「—」（U+2014）は、どちらの対応でも書けないので入れない（「?」になる）。
+ */
+const SAVED_AS_OTHER_CHAR: ReadonlyMap<number, number> = new Map([
+	[0x00a5, 0x005c], // ¥ → \
+	[0x203e, 0x007e], // ‾ → ~
+	[0x2212, 0xff0d], // − → －
+	[0x301c, 0xff5e], // 〜 → ～
+	[0x2016, 0x2225], // ‖ → ∥
+	[0x00a2, 0xffe0], // ¢ → ￠
+	[0x00a3, 0xffe1], // £ → ￡
+	[0x00ac, 0xffe2], // ¬ → ￢
+]);
+
+/**
+ * 文章を指定の文字コードで保存したときのバイト列。
+ * 表せない文字は「?」にして数える。別の文字と同じバイト列で保存した文字は、その対応を altered に入れる。
+ */
 function encodeForSave(
 	text: string,
 	encoding: GarbleSourceEncoding,
-): { bytes: Uint8Array; unsupportedCount: number } {
+): {
+	bytes: Uint8Array;
+	unsupportedCount: number;
+	altered: GarbleAlteredChar[];
+} {
 	if (encoding === 'utf-8') {
-		return { bytes: new TextEncoder().encode(text), unsupportedCount: 0 };
+		return {
+			bytes: new TextEncoder().encode(text),
+			unsupportedCount: 0,
+			altered: [],
+		};
 	}
 	const table =
 		encoding === 'shift_jis' ? getShiftJisSaveTable() : getTable(encoding);
 	const bytes: number[] = [];
 	let unsupportedCount = 0;
+	const altered = new Map<string, string>();
 	for (const char of text) {
 		const cp = char.codePointAt(0) as number;
 		if (cp < 0x80) {
 			bytes.push(cp);
 			continue;
 		}
-		const mapped = table.get(cp);
+		let mapped = table.get(cp);
+		if (!mapped) {
+			const savedAs = SAVED_AS_OTHER_CHAR.get(cp);
+			if (savedAs !== undefined) {
+				mapped = savedAs < 0x80 ? [savedAs] : table.get(savedAs);
+				if (mapped) altered.set(char, String.fromCodePoint(savedAs));
+			}
+		}
 		if (mapped) {
 			for (const b of mapped) bytes.push(b);
 		} else {
@@ -844,7 +895,11 @@ function encodeForSave(
 			unsupportedCount++;
 		}
 	}
-	return { bytes: Uint8Array.from(bytes), unsupportedCount };
+	return {
+		bytes: Uint8Array.from(bytes),
+		unsupportedCount,
+		altered: [...altered].map(([from, to]) => ({ from, to })),
+	};
 }
 
 /**
@@ -872,11 +927,13 @@ function matchesExceptLost(candidate: string, expected: string): boolean {
  * - 制御文字（U+0000〜U+001F、U+007F〜U+009F）。改行・復帰・タブは、見える形で表示されるので除く
  * - 既定では表示されない文字（ゼロ幅の文字、文字の方向を変える文字、U+00AD、異体字セレクタなど）
  * - 行・段落の区切り（U+2028・U+2029）と、注釈の区切り（U+FFF9〜U+FFFB）
- * - 改行しない空白（U+00A0）
+ * - ふつうの空白と見分けがつかない空白（改行しない空白 U+00A0、幅のある空白 U+2000〜U+200A・U+202F・U+205F、
+ *   オガム文字の空白 U+1680）。手で打ち直すと、別の空白になる。
+ *   キーボードで打てる、ふつうの空白（U+0020）と全角の空白（U+3000）は除く
  * - 私用領域（U+E000〜U+F8FF と、第15・16面）
  */
 const HIDDEN_CHAR_PATTERN =
-	/(?![\t\n\r])[\p{Cc}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u00a0\ufff9-\ufffb]/gu;
+	/(?![\t\n\r \u3000])[\p{Cc}\p{Co}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
 
 function countHidden(text: string): number {
 	return text.match(HIDDEN_CHAR_PATTERN)?.length ?? 0;
@@ -899,14 +956,18 @@ export function garbleText(input: string): GarbleResult {
 
 	const results: GarbledText[] = [];
 	for (const { actual, shownAs } of GARBLE_PATTERNS) {
-		const { bytes, unsupportedCount } = encodeForSave(source, actual);
+		const { bytes, unsupportedCount, altered } = encodeForSave(source, actual);
 		const text = decodeBytes(shownAs, bytes);
-		// 表せる文字がひとつもなく、すべて「?」になった組み合わせは文字化けにならない。
+		// 保存したデータが英数字と記号だけになった組み合わせ（表せる文字がひとつもなく、すべて「?」になった、など）は
+		// 文字化けにならない。出さなかった組み合わせの説明は garbleSkippedNote が返す。
 		if (text === source || !hasNonAscii(text)) continue;
 
 		const id = `${actual}@${shownAs}`;
-		// 欠けなく読み直せた場合の文章。保存できなかった文字は「?」のままになる。
-		const saved = unsupportedCount === 0 ? source : decodeBytes(actual, bytes);
+		// 欠けなく読み直せた場合の文章。保存できなかった文字は「?」、別の文字と同じデータで保存した文字はその文字になる。
+		const saved =
+			unsupportedCount === 0 && altered.length === 0
+				? source
+				: decodeBytes(actual, bytes);
 		const { candidates } = analyzeMojibake(text);
 		let restore: GarbleRestore = 'none';
 		let lostCount = countReplacement(collapseReplacement(text));
@@ -928,12 +989,34 @@ export function garbleText(input: string): GarbleResult {
 			text,
 			description: describe({ actual, shownAs, times: 1, text }),
 			restore,
+			altered,
 			lostCount,
 			unsupportedCount,
 			hiddenCount: countHidden(text),
 		});
 	}
 	return { results, reason: null };
+}
+
+/**
+ * 一部の組み合わせしか作れなかったときに、件数の文のあとへ続ける説明。
+ * すべて作れたときと、ひとつも作っていないとき（理由は GARBLE_REASON_MESSAGES で出す）は空文字。
+ * 保存したデータが英数字と記号だけになる文字コード（表せる文字がひとつもない、「¥」が「\」と同じデータになる、など）は、
+ * どう読み違えても表示が変わらないので、garbleText は結果に出さない。
+ * データが英数字と記号だけになるかどうかは、保存する文字コードだけで決まる。
+ * だから、結果にない保存側の文字コードが、作れなかった文字コードになる。
+ */
+export function garbleSkippedNote(result: GarbleResult): string {
+	const missing = GARBLE_PATTERNS.length - result.results.length;
+	if (result.results.length === 0 || missing === 0) return '';
+	const made = new Set(result.results.map((item) => item.actual));
+	const skipped = [
+		...new Set(GARBLE_PATTERNS.map(({ actual }) => actual)),
+	].filter((actual) => !made.has(actual));
+	const names = skipped
+		.map((actual) => MOJIBAKE_ENCODING_LABELS[actual])
+		.join('・');
+	return `残りの${missing}通り（${names} で保存する場合）は作れません。保存すると、どの文字も英数字か記号（表せない文字は「?」）になり、読み違えても文字化けしないためです。`;
 }
 
 export const GARBLE_REASON_MESSAGES: Record<GarbleReason, string> = {
@@ -947,11 +1030,20 @@ export const GARBLE_REASON_MESSAGES: Record<GarbleReason, string> = {
 export function garbleRestoreLabel(item: GarbledText): string {
 	if (item.restore === 'full') return '元に戻せます';
 	if (item.restore === 'partial') {
-		return item.lostCount > 0
-			? `一部が欠けます（${item.lostCount}か所）`
-			: '一部が欠けます';
+		if (item.lostCount > 0) return `一部が欠けます（${item.lostCount}か所）`;
+		// 欠けも「?」もなく、別の文字と同じデータで保存した文字だけが違う。
+		if (item.unsupportedCount === 0 && item.altered.length > 0) {
+			return '一部が別の文字になります';
+		}
+		return '一部が欠けます';
 	}
 	return '元に戻せません';
+}
+
+/** 文字のコードポイントの表記（例: U+00A5）。 */
+function codePointLabel(char: string): string {
+	const cp = char.codePointAt(0) as number;
+	return `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
 /**
@@ -967,8 +1059,21 @@ export function garbleNotes(item: GarbledText): string[] {
 			`${MOJIBAKE_ENCODING_LABELS[item.actual]} にない文字が${item.unsupportedCount}文字あり、「?」に置き換えました。この文字は元に戻せません。`,
 		);
 	}
+	if (item.altered.length > 0) {
+		// 見た目が似た文字が多いので（「〜」と「～」など）、コードポイントを添える。
+		const pairs = item.altered
+			.map(
+				({ from, to }) =>
+					`「${from}」（${codePointLabel(from)}）は「${to}」（${codePointLabel(to)}）`,
+			)
+			.join('、');
+		notes.push(
+			`${MOJIBAKE_ENCODING_LABELS[item.actual]} で保存すると、${pairs}と同じデータになります。元に戻しても、元の文字にはなりません。`,
+		);
+	}
 	if (item.restore === 'partial') {
-		// partial で欠けの数が 0 になるのは「?」に置き換えた文字だけが違うときで、その理由は上で入れている。
+		// partial で欠けの数が 0 になるのは、「?」に置き換えた文字や、別の文字と同じデータで保存した文字だけが
+		// 違うときで、その理由は上で入れている。
 		if (item.lostCount > 0) {
 			notes.push(
 				'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
