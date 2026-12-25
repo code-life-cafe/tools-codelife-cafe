@@ -9,10 +9,31 @@ type MyFixtures = {
 // React Island のハイドレーション完了前に fill/click すると controlled component が
 // 空文字でリセットされ flaky になるため、client:load の astro-island の ssr 属性削除
 // （= ハイドレーション完了）を待つ。client:visible 等の遅延 island は対象外。
-async function waitForClientLoadIslands(page: Page) {
+export async function waitForClientLoadIslands(page: Page) {
 	// 並列実行の負荷ピーク時はハイドレーションが15秒を超えて停滞することがある（実測）
 	await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
 		0,
+		{ timeout: 25_000 },
+	);
+	// Astro は、React の準備が終わるのを待たずに ssr 属性を消す（#1044。ふつうの速さで数十ミリ秒、負荷が高いと数秒早い）。
+	// その間の入力は、初めの値に戻されて消える。React の内部の印で、準備の終わりを待つ
+	await page.waitForFunction(
+		() =>
+			[...document.querySelectorAll('astro-island[client="load"]')].every(
+				(island) => {
+					const key = Object.keys(island).find((name) =>
+						name.startsWith('__reactContainer$'),
+					);
+					const root = key && Reflect.get(island, key)?.stateNode?.current;
+					if (!root?.memoizedState) {
+						throw new Error(
+							'React の準備の終わりを見分けられません。React の更新で内部の印が変わっていないか確かめてください（#1044）',
+						);
+					}
+					return !root.memoizedState.isDehydrated;
+				},
+			),
+		undefined,
 		{ timeout: 25_000 },
 	);
 }

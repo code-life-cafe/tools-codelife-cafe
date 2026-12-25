@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 
 /**
  * 保存した設定でリロードしてもハイドレーションが食い違わないこと（Issue #940）。
@@ -15,10 +15,7 @@ function collectPageErrors(page: Page) {
 
 async function reloadAndHydrate(page: Page) {
 	await page.reload();
-	await expect(page.locator('astro-island[ssr][client="load"]')).toHaveCount(
-		0,
-		{ timeout: 25_000 },
-	);
+	await waitForClientLoadIslands(page);
 }
 
 test.describe('保存した設定でのリロード（ハイドレーション）', () => {
