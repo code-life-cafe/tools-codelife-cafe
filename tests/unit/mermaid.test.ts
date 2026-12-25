@@ -152,7 +152,7 @@ test('画像なしの描画はinit、frontmatter、edge、shape、sequenceを許
 		const { diagramType, config } = prepared;
 		assert.equal(diagramType, type);
 		assert.equal(config.securityLevel, 'strict');
-		assert.equal(config.maxEdges, 500);
+		assert.equal(config.maxEdges, type === 'sequence' ? 5000 : 500);
 	}
 	assert.equal(prepare.mock.callCount(), cases.length);
 });
@@ -160,6 +160,8 @@ test('画像なしの描画はinit、frontmatter、edge、shape、sequenceを許
 test('上限を超えた図のエラーは、上限の数を入れた日本語にする（#1001）', async () => {
 	const arrows = (count: number) =>
 		`flowchart TD\n${' A --> B\n'.repeat(count)}`;
+	const messages = (count: number) =>
+		`sequenceDiagram\n${'A->>B:依頼\n'.repeat(count)}`;
 	const comments = (count: number) =>
 		`flowchart TD\n A\n%%${'あ'.repeat(count)}`;
 	const { svg } = await renderMermaidSvg(arrows(500), 'limit');
@@ -170,12 +172,10 @@ test('上限を超えた図のエラーは、上限の数を入れた日本語�
 		[arrows(501), '線や矢印の数が、上限（500本）'],
 		// Mermaid が先に自分の既定の上限（5,000本）と比べる数でも、このツールの上限を伝える
 		[arrows(5001), '線や矢印の数が、上限（500本）'],
-		[
-			`sequenceDiagram\n${' A->>B: 依頼\n'.repeat(501)}`,
-			'線や矢印の数が、上限（500本）',
-		],
+		[messages(5001), '線や矢印の数が、上限（5,000本）'],
 		[comments(50_000), 'コードの長さが、上限（50,000文字）'],
 		[arrows(51), '線や矢印の数が、上限（50本）', webMcp],
+		[messages(51), '線や矢印の数が、上限（50本）', webMcp],
 		[comments(10_000), 'コードの長さが、上限（10,000文字）', webMcp],
 	] as const) {
 		await assert.rejects(
@@ -193,6 +193,40 @@ test('上限を超えた図のエラーは、上限の数を入れた日本語�
 		renderMermaidSvg('flowchart TD\n A[開始 --> B', 'limit'),
 		/^MermaidError: Error at line 2\b/,
 	);
+});
+
+test('矢印500本の上限は、v12 と同じく、フローチャートの仲間だけに効かせる（#1001）', async () => {
+	const draw = (start: string, line: string) =>
+		renderMermaidSvg(`${start}\n${`${line}\n`.repeat(501)}`, 'limit');
+	for (const [start, line] of [
+		['classDiagram', 'A --> B'],
+		['sequenceDiagram', 'A->>B: 依頼'],
+		['stateDiagram-v2', 'A --> B'],
+		['erDiagram', 'A ||--o{ B : 持つ'],
+		['block-beta\nA B', 'A --> B'],
+		['requirementDiagram\nelement A {\n}\nelement B {\n}', 'A - copies -> B'],
+		['C4Context\nPerson(A, "甲")\nPerson(B, "乙")', 'Rel(A, B, "依頼")'],
+		['usecase-beta\nactor A', 'A --> B'],
+		['sankey-beta', 'A,B,1'],
+	]) {
+		const { svg } = await draw(start, line);
+		assert.match(svg, /^<svg /, start);
+	}
+	for (const start of [
+		'graph TD',
+		'flowchart-elk TD',
+		'swimlane-beta TB',
+		'agentflow',
+		// 図の中から、上限は変えられない
+		'---\nconfig:\n  maxEdges: 9999\n---\nflowchart TD',
+		'%%{init: {"maxEdges": 9999}}%%\nflowchart TD',
+	]) {
+		await assert.rejects(
+			draw(start, 'A --> B'),
+			/線や矢印の数が、上限（500本）を超えています/,
+			start,
+		);
+	}
 });
 
 test('図の中でテーマを指定したときだけ、画面側の色を混ぜない、その背景色を返す（#990）', async () => {
