@@ -207,6 +207,13 @@ for (const { path, input, result, shown = result, widths } of [
 		result: '#promptOutput',
 		widths: [390],
 	},
+	{
+		path: '/business-days/',
+		input: 'textarea',
+		// 日付として読めない行を、そのまま載せるエラーの文
+		result: '[role="alert"]',
+		widths: [390, 1280],
+	},
 ]) {
 	for (const width of widths) {
 		test(`空白のない長い1行を入れても、入力欄・結果・ページの幅が変わらない（${path} ${width}px、#1030）`, async ({
@@ -244,6 +251,56 @@ for (const { path, input, result, shown = result, widths } of [
 			// 長い1行は、入力欄の中で折り返して読める
 			expect(
 				await editor.evaluate((el) => el.scrollWidth - el.clientWidth),
+			).toBe(0);
+		});
+	}
+}
+
+// 入力した文字やファイル名を、そのまま載せるエラーの文。置き場所の形が違うページを1つずつ確かめる
+const LONG_WORD = 'a'.repeat(200);
+for (const { path, enter } of [
+	{
+		// 共通の Alert（grid の中）
+		path: '/cron-checker/',
+		enter: (page: Page) =>
+			page.getByLabel('cron式', { exact: true }).fill(`${LONG_WORD} * * * *`),
+	},
+	{
+		// 入力欄の下の段落
+		path: '/xml-formatter/',
+		enter: (page: Page) =>
+			page.locator('textarea').first().fill(`<a><${LONG_WORD}></b></a>`),
+	},
+	{
+		// ファイル名
+		path: '/pdf-merge/',
+		enter: (page: Page) =>
+			page.locator('input[type="file"]').setInputFiles({
+				name: `${LONG_WORD}.txt`,
+				mimeType: 'text/plain',
+				buffer: Buffer.from('x'),
+			}),
+	},
+]) {
+	for (const width of [390, 1280]) {
+		test(`空白のない長い文字を載せたエラーの文で、ページが横にはみ出さない（${path} ${width}px、#1030）`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.goto(path);
+			await expect(
+				page.locator('astro-island[ssr][client="load"]'),
+			).toHaveCount(0);
+			await enter(page);
+			await expect(
+				page.getByRole('alert').filter({ hasText: LONG_WORD }),
+			).toBeVisible();
+			expect(
+				await page.evaluate(
+					() =>
+						document.documentElement.scrollWidth -
+						document.documentElement.clientWidth,
+				),
 			).toBe(0);
 		});
 	}
