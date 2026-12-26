@@ -91,6 +91,12 @@ functions/                  # Cloudflare Pages Functions（ユーザーデータ
 └── _middleware.ts          # page_view計測、X-Robots-Tag付与等
 ```
 
+Functions を呼び出す対象は `public/_routes.json` で決めます。このファイルがないと、JS・CSS・画像などの静的ファイルの配信でも毎回 `_middleware.ts` が動き、Cloudflare の無料枠（アカウント全体で1日10万件）を消費します（Issue #1052）。
+
+- `exclude`（Functions を通さない）: HTML 以外の静的ファイル。新しい静的ファイルやディレクトリを `public/` などに加えたら、ここにも加えます。
+- 対象に残すもの: すべてのページ（page_view の計測と共有URLの noindex）、旧URL `/tools/*`、`/api/event`、`/models/transcribe/*`、`/vendor/onnx-wasm/*`。
+- 入れ忘れ、ページの誤った除外、Cloudflare の規則の上限は `tests/unit/pages-routes.test.ts` がビルド後の `dist/` と照合して検出します。
+
 ---
 
 ## 4. PWA & Service Worker 構成
