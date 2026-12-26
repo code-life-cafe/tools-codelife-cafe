@@ -883,11 +883,18 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		analyzeMojibake(dense);
 		const elapsed = performance.now() - started;
 		assert.ok(elapsed < 500, `${elapsed}ms`);
-		// 上限に届かない長さの文章（ASCII の区切りのない 1,800 文字に、該当する箇所が 200）は、これまでどおり読み直す。
-		const paragraph = 'これは文字Aです。'.repeat(200);
+		// 上限ぎりぎりの範囲が、ASCII で区切られて並ぶ入力（「字A」220 回 + 半角空白、を 45 回）。
+		const ranges = eucJpShownAsShiftJis(`${'字A'.repeat(220)} `.repeat(45));
+		const rangesStarted = performance.now();
+		analyzeMojibake(ranges);
+		const rangesElapsed = performance.now() - rangesStarted;
+		assert.ok(rangesElapsed < 500, `${rangesElapsed}ms`);
+		// 上限に届かない長さの文章（ASCII の区切りのない表示に、該当する箇所が 60）は、これまでどおり読み直す。
+		const paragraph = 'これは文字Aです。'.repeat(60);
 		const result = analyzeMojibake(eucJpShownAsShiftJis(paragraph));
 		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
-		assert.equal(result.candidates[0].text, paragraph);
+		// 「れ」の2バイト目は「�」になるので、「れは」は欠ける。「文字A」は、どの回も読み直される。
+		assert.equal(result.candidates[0].text, 'こ\ufffd文字Aです。'.repeat(60));
 	});
 
 	test('限界: 「�」と、辣と同じ形のあいだにかながないと、あいだの文字は欠ける', () => {

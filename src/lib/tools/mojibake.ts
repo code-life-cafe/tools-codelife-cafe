@@ -762,6 +762,13 @@ function rereadShiftJisAsEucJp(text: string): string | null {
 	return out;
 }
 
+/**
+ * 1つの範囲で持つ読み方の数（単位の数 ×（隠れた ASCII の数の上限 + 1））の上限。
+ * 「字A」を 1,000 回並べた表示（2,000 単位 × 1,001）で約 0.1 秒・約 40MB かかる。入力の上限の長さ（2万文字）に、
+ * 上限ぎりぎりの範囲が ASCII で区切られて並んでも 0.1 秒ほどで終わるように、その20分の1にしている。
+ */
+const REREAD_RANGE_BUDGET = 100_000;
+
 /** rereadShiftJisAsEucJp の、ASCII で区切られた1つの範囲（ASCII の単位を含まない）を読む。 */
 function rereadRange(cells: readonly RereadCell[]): string | null {
 	// 隠れた ASCII の数は、多くても、ASCII のバイトを含む読み方を持つ単位の数まで。
@@ -774,6 +781,9 @@ function rereadRange(cells: readonly RereadCell[]): string | null {
 			hiddenLimit++;
 		}
 	}
+	// 読み方は「単位 × 隠れた ASCII の数」ごとに持つので、その積が大きすぎる範囲は読まない（呼び出し側が、
+	// これまでの読み方で読む）。ASCII の区切りのない数千文字に、該当する文字が数百あるような範囲だけが当たる。
+	if (cells.length * (hiddenLimit + 1) > REREAD_RANGE_BUDGET) return null;
 	const noReading = (): number[] => new Array(hiddenLimit + 1).fill(-1);
 
 	// 前から: それぞれの単位の前でありうる状態と、そこからの読み方。
