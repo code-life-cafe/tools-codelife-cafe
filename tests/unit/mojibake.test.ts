@@ -871,6 +871,25 @@ describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文�
 		);
 	});
 
+	test('英字が隠れている読み方のできる文字が、区切りなしに大量に並んでも短時間で終わる', () => {
+		// 独立レビューの指摘。「字A」（BB FA 41）は表示では2文字になり、ASCII の区切りがないまま続く。
+		// 隠れた英字の数ごとに読み方を持つので、処理の量が「文字数 × その数」に比例して増えていた
+		// （入力の上限の長さで、約3.4秒・約2.9GB）。
+		const dense = eucJpShownAsShiftJis(
+			'字A'.repeat(MAX_MOJIBAKE_INPUT_LENGTH / 2),
+		);
+		assert.equal(dense.length, MAX_MOJIBAKE_INPUT_LENGTH);
+		const started = performance.now();
+		analyzeMojibake(dense);
+		const elapsed = performance.now() - started;
+		assert.ok(elapsed < 500, `${elapsed}ms`);
+		// 上限に届かない長さの文章（ASCII の区切りのない 1,800 文字に、該当する箇所が 200）は、これまでどおり読み直す。
+		const paragraph = 'これは文字Aです。'.repeat(200);
+		const result = analyzeMojibake(eucJpShownAsShiftJis(paragraph));
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].text, paragraph);
+	});
+
 	test('限界: 「�」と、辣と同じ形のあいだにかながないと、あいだの文字は欠ける', () => {
 		const top = (source: string) =>
 			analyzeMojibake(eucJpShownAsShiftJis(source)).candidates[0]?.text;
