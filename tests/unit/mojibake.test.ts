@@ -389,6 +389,583 @@ test('理由のメッセージは空でない（empty を除く）', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Issue #973: EUC-JP の文章を Shift_JIS として読んだ文字化け（半角カタカナが並ぶ表示）の復元
+// ---------------------------------------------------------------------------
+
+let eucJpBytesByChar: Map<string, number[]> | undefined;
+
+/** 文章を EUC-JP のバイト列にする（TextDecoder の逆引き。ASCII はそのまま）。 */
+function eucJp(text: string): number[] {
+	if (!eucJpBytesByChar) {
+		eucJpBytesByChar = new Map();
+		for (let lead = 0xa1; lead <= 0xfe; lead++) {
+			for (let trail = 0xa1; trail <= 0xfe; trail++) {
+				const char = readAs('euc-jp', [lead, trail]);
+				if (char !== '\ufffd' && [...char].length === 1) {
+					if (!eucJpBytesByChar.has(char)) {
+						eucJpBytesByChar.set(char, [lead, trail]);
+					}
+				}
+			}
+		}
+	}
+	const bytes: number[] = [];
+	for (const char of text) {
+		const mapped =
+			char < '\u0080' ? [char.charCodeAt(0)] : eucJpBytesByChar.get(char);
+		assert.ok(mapped, `EUC-JP にない文字: ${char}`);
+		bytes.push(...mapped);
+	}
+	return bytes;
+}
+
+/**
+ * バイト列を、ブラウザ（WHATWG Encoding）と同じ手順で Shift_JIS として読む。
+ * Node.js の TextDecoder は、読めない組の扱いがブラウザと違う（先頭バイトのあとの FD・FE を
+ * 別の「�」にする、など）。画面に出るのと同じ表示を作るために、読めない組の扱いだけを仕様のとおりに書く:
+ * 先頭バイトと次のバイトの組が文字にならないとき、次のバイトが ASCII なら「�」は先頭の1バイト分、
+ * ASCII でなければ2バイト分。
+ */
+function readAsShiftJisInBrowser(bytes: number[]): string {
+	let text = '';
+	for (let i = 0; i < bytes.length; ) {
+		const lead = bytes[i];
+		const isLead =
+			(lead >= 0x81 && lead <= 0x9f) || (lead >= 0xe0 && lead <= 0xfc);
+		if (!isLead) {
+			text += lead === 0x80 ? '\u0080' : readAs('shift_jis', [lead]);
+			i++;
+			continue;
+		}
+		const trail = bytes[i + 1];
+		const char =
+			trail === undefined ? '\ufffd' : readAs('shift_jis', [lead, trail]);
+		if (char !== '\ufffd' && [...char].length === 1) {
+			text += char;
+			i += 2;
+			continue;
+		}
+		text += '\ufffd';
+		i += trail !== undefined && trail >= 0x80 ? 2 : 1;
+	}
+	return text;
+}
+
+/** EUC-JP で保存した文章を、ブラウザが Shift_JIS として読んだときの表示。 */
+function eucJpShownAsShiftJis(source: string): string {
+	return readAsShiftJisInBrowser(eucJp(source));
+}
+
+describe('analyzeMojibake: EUC-JP の文章を Shift_JIS として読んだ文字化け（#973）', () => {
+	test('2バイト目が FA〜FC の漢字が IBM拡張漢字として表示されていても、欠けなく戻して最上位に出す', () => {
+		// 「字」= BB FA、「化」= B2 BD。Shift_JIS として読むと FA B2 が「嵂」になる。
+		// 「嵂」は Shift_JIS に ED 96 と FA B2 の2つのバイト列があり、FA B2 に戻さないと読み直せない。
+		const display = eucJpShownAsShiftJis('文字化けのテストです。');
+		assert.equal(display, 'ﾊｸｻ嵂ｽ､ｱ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].text, '文字化けのテストです。');
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].lostCount, 0);
+		assert.deepEqual(result.reasons, []);
+	});
+
+	test('「�」のとなりに、元の文章にない文字を出さない（1バイトの欠けと2バイトの欠けを区別する）', () => {
+		const source = 'やセル内改行を自動で判定';
+		const display = eucJpShownAsShiftJis(source);
+		// 「ル」の2バイト目と「内」の1バイト目（EB C6）、「改」の2バイト目（FE）、「定」の2バイト目（EA）が「�」になる。
+		// 「を」の2バイト目と「自」の1バイト目（F2 BC）は、私用領域の文字（U+E1F3）になる。
+		assert.equal(display, '､茹ｻ･\ufffd箚\ufffdｹﾔ､\ue1f3ｫﾆｰ､ﾇﾈｽﾄ\ufffd');
+		const candidate = analyzeMojibake(display).candidates.find(
+			(item) => item.id === 'euc-jp@shift_jis',
+		);
+		assert.ok(candidate, '同じ取り違えの候補がない');
+		assert.ok(
+			isSourceWithGaps(candidate.text, source),
+			`元の文章にない文字がある: ${candidate.text}`,
+		);
+		// 片方のバイトしか残っていない「ル」「内」「改」「定」だけが「�」になり、ほかは読める。
+		assert.equal(candidate.text, 'やセ\ufffd行を自動で判\ufffd');
+		assert.equal(candidate.lostCount, 2);
+	});
+
+	test('2つの文章が同じ表示になる箇所は、どちらの文字も出さずに「�」にする', () => {
+		// 「誤り」（B8 ED・A4 EA）と「効占」（B8 FA・C0 EA）は、どちらも「ｸ惕熙」と表示される
+		// （Shift_JIS では ED A4 と FA C0 が同じ「惕」になるため）。表示からは区別できない。
+		const display = eucJpShownAsShiftJis('誤りが');
+		assert.equal(display, 'ｸ惕熙ｬ');
+		assert.equal(eucJpShownAsShiftJis('効占が'), display);
+		assert.deepEqual(
+			analyzeMojibake(display).candidates.map((item) => [
+				item.id,
+				item.text,
+				item.lostCount,
+			]),
+			[['euc-jp@shift_jis', '\ufffdが', 1]],
+		);
+	});
+
+	test('2通りに読める箇所で、片方の読み方だけがまれな文字（第2水準の漢字・ギリシャ文字・キリル文字）になるときは、もう片方で読む', () => {
+		// [元の文章, 同じ表示になるもう1つの文章]。もう1つのほうは、2通りに読める箇所の2文字目が、
+		// 第2水準の漢字（「罟」「椪」「圦」「萓」）か、ギリシャ文字・キリル文字になる。
+		const pairs = [
+			['博物館', '縛罟館'],
+			['作成', '笹椪'],
+			['神奈川県', '神奈旋圦'],
+			['小川明', '小旋萓'],
+			['既存', '喜Ω'],
+			['建築', '訣й'],
+			['寺谷', '試Й'],
+		];
+		for (const [source, other] of pairs) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				display,
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', source, 0]],
+				source,
+			);
+			assert.deepEqual(result.reasons, [], source);
+		}
+	});
+
+	test('2通りに読める箇所で、どちらの読み方もまれな文字にならないときは選ばずに「�」にし、理由を知らせる', () => {
+		const read = (source: string) => {
+			const result = analyzeMojibake(eucJpShownAsShiftJis(source));
+			return {
+				candidates: result.candidates.map((item) => [
+					item.id,
+					item.text,
+					item.lostCount,
+				]),
+				reasons: result.reasons,
+			};
+		};
+		// 「作り」と「笹占」: かなと第1水準の漢字で、どちらもありふれた文字。
+		assert.equal(
+			eucJpShownAsShiftJis('笹占ます'),
+			eucJpShownAsShiftJis('作ります'),
+		);
+		assert.deepEqual(read('作ります'), {
+			candidates: [['euc-jp@shift_jis', '\ufffdます', 1]],
+			reasons: ['ambiguous-reading'],
+		});
+		// 「月─」と「憲帖」: 罫線は表や区切りにふつうに使われるので、まれな文字として扱わない。
+		assert.equal(eucJpShownAsShiftJis('憲帖火'), eucJpShownAsShiftJis('月─火'));
+		assert.deepEqual(read('月─火'), {
+			candidates: [['euc-jp@shift_jis', '\ufffd火', 1]],
+			reasons: ['ambiguous-reading'],
+		});
+		// 決められない箇所しかない表示は、候補を出さない（「注①」と「丁鼻」、「建設」と「訣み」、「引用」と「壱英」）。
+		// 丸数字などの機種依存の記号も、まれな文字として扱わない。
+		for (const [source, other] of [
+			['注①', '丁鼻'],
+			['建設', '訣み'],
+			['引用', '壱英'],
+		]) {
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				eucJpShownAsShiftJis(source),
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			assert.deepEqual(
+				read(source),
+				{ candidates: [], reasons: ['ambiguous-reading'] },
+				source,
+			);
+		}
+		assert.ok(MOJIBAKE_REASON_MESSAGES['ambiguous-reading'].includes('2通り'));
+	});
+
+	test('2通りに読める箇所で、片方の読み方だけが規格の外の文字（IBM拡張漢字）になるときは、第2水準の漢字のほうで読む', () => {
+		// [元の文章, 同じ表示になるもう1つの文章]。もう1つのほうの2文字目（「皞」「晗」）は、JIS X 0208 にない文字。
+		for (const [source, other] of [
+			['野澤', '愉皞'],
+			['川渕', '旋晗'],
+		]) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				display,
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', source, 0]],
+				source,
+			);
+			assert.deepEqual(result.reasons, [], source);
+		}
+		// どちらの読み方も第2水準の漢字になるとき（「川嵜」と「旋鮨」）は、選ばない。
+		assert.equal(eucJpShownAsShiftJis('旋鮨'), eucJpShownAsShiftJis('川嵜'));
+		const tie = analyzeMojibake(eucJpShownAsShiftJis('川嵜'));
+		assert.deepEqual(tie.candidates, []);
+		assert.deepEqual(tie.reasons, ['ambiguous-reading']);
+	});
+
+	test('2通りに読める箇所がちょうど1文字に当たるときは、第2水準の漢字で読む（もう片方は規格の外の文字）', () => {
+		// [元の文章, 同じ表示になるもう1つの文章]。1バイト目が ED・EE の漢字（「邊」「邉」「遽」「輌」「邁」）は、
+		// 2バイトがそのまま IBM拡張漢字として表示される。違うのはその1文字だけで、もう1つのほうは
+		// JIS X 0208 にない文字（「綷」「綠」「精」の異体字 U+FA1D、「澈」「絈」）になる。
+		for (const [source, other] of [
+			['渡邊', '渡綷'],
+			['渡邉', '渡綠'],
+			['急遽', '急\ufa1d'],
+			['車輌', '車澈'],
+			['邁進', '絈進'],
+			['急遽、予定を変更しました。', '急\ufa1d、予定を変更しました。'],
+			['業務に邁進してまいります。', '業務に絈進してまいります。'],
+		]) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(
+				eucJpShownAsShiftJis(other),
+				display,
+				`「${source}」と「${other}」が同じ表示にならない`,
+			);
+			assert.ok(!display.includes('\ufffd'), display);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', source, 0]],
+				source,
+			);
+			assert.deepEqual(result.reasons, [], source);
+		}
+	});
+
+	test('「�」が複数あって文字の区切りが決まらない範囲は「�」にし、ASCII で区切られた別の範囲は読む', () => {
+		// 「日本語」の範囲は、「�」が1バイトか2バイトかで2通りに読めて、どちらも EUC-JP の文章として成り立つ。
+		// 半角スペースのあとは、新しい文字から始まるので、前の範囲に関係なく読める。
+		const display = eucJpShownAsShiftJis('日本語 (EUC-JP) のテストです。');
+		assert.equal(display, 'ﾆ\ufffdﾜｸ\ufffd (EUC-JP) ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].text, '\ufffd (EUC-JP) のテストです。');
+		assert.equal(result.candidates[0].lostCount, 1);
+	});
+
+	test('欠けのあとの区切りが2通りに読めても、かなの数がはっきり違えば、かなの多い読み方で読む', () => {
+		// 「応」の2バイト目（FE）が「�」になると、後ろは「していませ」とも、1バイトずれた漢字の並びとも読める
+		// （どちらも EUC-JP の文章として成り立つ）。ずれた読み方では、かなは「い」の位置の1文字しか現れない。
+		// かなが4文字以上少ない読み方は、元の文章ではないとみなして捨てる。
+		const display = eucJpShownAsShiftJis('対応していません');
+		assert.equal(display, 'ﾂﾐｱ\ufffd､ｷ､ﾆ､､､ﾞ､ｻ､\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(display).candidates.map((item) => [
+				item.id,
+				item.text,
+				item.lostCount,
+			]),
+			[['euc-jp@shift_jis', '対\ufffdしていませ\ufffd', 2]],
+		);
+
+		// 欠けのあとに長い部分が続く文章で、その部分がまるごと「�」にならない。
+		const long = eucJpShownAsShiftJis('入力内容はブラウザ内だけで処理し');
+		assert.equal(
+			analyzeMojibake(long).candidates[0].text,
+			'\ufffd力内容はブラウザ内だけで処\ufffdし',
+		);
+	});
+
+	test('かなの数の差が小さいときは読み方を選ばずに、区切りの決まらない部分を「�」にする', () => {
+		// 「りませ」の3文字ぶんの差では決めない。
+		const short = analyzeMojibake(
+			eucJpShownAsShiftJis('は入りません'),
+		).candidates.find((item) => item.id === 'euc-jp@shift_jis');
+		assert.equal(short?.text, 'は\ufffd');
+
+		// 漢字だけが続く部分では、ずれた読み方のほうにかなが現れることがある（2バイト目が A4・A5 の
+		// 「海」「造」「船」の直後）。かなの数の差が3のこの例で、ずれた読み方（「こ安ちソ」）を選ばない。
+		const source = '理海外造船所';
+		const display = eucJpShownAsShiftJis(source);
+		assert.equal(display, 'ﾍ\ufffdｳ､ｳｰﾂ､ﾁ･ｽ\ufffd');
+		for (const item of analyzeMojibake(display).candidates) {
+			if (item.id !== 'euc-jp@shift_jis') continue;
+			assert.ok(
+				isSourceWithGaps(item.text, source),
+				`元の文章にない文字がある: ${item.text}`,
+			);
+		}
+	});
+
+	test('EUC-JP の3バイトの文字（「é」など）があっても、後ろの文字の区切りを合わせて読む', () => {
+		// 「é」は EUC-JP で 8F AB B1。Shift_JIS として読むと、8F AB が「将」、B1 が「ｱ」になる。
+		const bytes = [...eucJp('caf'), 0x8f, 0xab, 0xb1, ...eucJp(' の文字化け')];
+		assert.equal(readAs('euc-jp', bytes), 'café の文字化け');
+		const display = readAsShiftJisInBrowser(bytes);
+		assert.equal(display, 'caf将ｱ ､ﾎﾊｸｻ嵂ｽ､ｱ');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.equal(result.candidates[0].text, 'café の文字化け');
+		assert.equal(result.candidates[0].lostCount, 0);
+	});
+
+	test('サイトの紹介文の語句で、候補の「�」以外の部分が元の文章と一致する', () => {
+		// どれも、直す前は「�」のとなりや IBM拡張漢字のあとに、元の文章にない漢字が出ていた語句。
+		const sources = [
+			'文字数',
+			'既存の',
+			'の日付を',
+			'セル修正',
+			'種類判定',
+			'処理命令',
+			'非対応文字',
+			'英字A-Z',
+			'になるため',
+			'安全に伏字',
+			'画像への文字入れ',
+			'ファイル名や文字の内容を通信',
+			'一部の漢字や絵文字は4バイト',
+			'変更をJSONパス付きで一覧表示する無料ツール',
+			'写真などでは文字のない部分から誤った文字が出ることもあるため',
+		];
+		for (const source of sources) {
+			const candidate = analyzeMojibake(
+				eucJpShownAsShiftJis(source),
+			).candidates.find((item) => item.id === 'euc-jp@shift_jis');
+			// 欠けが多くて候補にならない語句があってもよい。候補を出すなら、元の文章にない文字を入れない。
+			if (!candidate) continue;
+			assert.ok(
+				isSourceWithGaps(candidate.text, source),
+				`${source}: 元の文章にない文字がある: ${candidate.text}`,
+			);
+		}
+	});
+
+	test('半角カタカナと記号だけの表示で、逆向きの読み方の漢字だけの候補を、正しい候補より上に出さない', () => {
+		const source = 'GitHub Flavored Markdown（GFM）。';
+		const display = eucJpShownAsShiftJis(source);
+		assert.equal(display, 'GitHub Flavored Markdown｡ﾊGFM｡ﾋ｡｣');
+		const result = analyzeMojibake(display);
+		assert.equal(result.candidates[0].text, source);
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		assert.deepEqual(
+			result.candidates.filter((item) => item.id === 'shift_jis@euc-jp'),
+			[],
+			'半角カタカナから作った漢字だけの候補は出さない',
+		);
+
+		// 正しい候補が点数の下限に届かない文章でも、半角カタカナから作った漢字だけの候補は出さない。
+		const range = analyzeMojibake(eucJpShownAsShiftJis('±3／±5／±10年'));
+		assert.deepEqual(
+			range.candidates.filter((item) => item.id === 'shift_jis@euc-jp'),
+			[],
+		);
+	});
+
+	test('半角カタカナに漢字や外字がまじる表示でも、半角カタカナから作った漢字の候補を、正しい候補より上に出さない', () => {
+		// 「約」の2バイト目と「書」の1バイト目（F3 BD）は、私用領域の文字（U+E2B0）になる。
+		const contract = eucJpShownAsShiftJis('契約書');
+		assert.equal(contract, 'ｷﾀﾌ\ue2b0\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(contract).candidates.map((item) => [item.id, item.text]),
+			[['euc-jp@shift_jis', '契約\ufffd']],
+		);
+
+		// 欠けがなく、漢字が2文字以内の短い表示では、逆向きの読み方の候補も出すが、正しい候補より下に置く。
+		const hours = eucJpShownAsShiftJis('9:00\uff5e18:00');
+		assert.equal(hours, '9:00｡ﾁ18:00');
+		assert.deepEqual(
+			analyzeMojibake(hours).candidates.map((item) => [item.id, item.text]),
+			[
+				['euc-jp@shift_jis', '9:00\uff5e18:00'],
+				['shift_jis@euc-jp', '9:00治蔀18:00'],
+			],
+		);
+		// 既存の動き（「席」が上、「実写」が下）は変えない。
+		assert.deepEqual(
+			analyzeMojibake('ﾀﾊ').candidates.map((item) => [item.id, item.text]),
+			[
+				['euc-jp@shift_jis', '席'],
+				['shift_jis@euc-jp', '実写'],
+			],
+		);
+	});
+
+	test('半角カタカナと「�」だけの入力から、漢字だけの候補を作らない', () => {
+		const japanese = eucJpShownAsShiftJis('日本語');
+		assert.equal(japanese, 'ﾆ\ufffdﾜｸ\ufffd');
+		for (const input of [japanese, '\ufffdｽ', '\ufffdｽ abc \ufffdｽ']) {
+			const result = analyzeMojibake(input);
+			assert.deepEqual(
+				result.candidates.map((item) => `${item.id}: ${item.text}`),
+				[],
+				input,
+			);
+			assert.ok(result.reasons.includes('has-replacement'), input);
+		}
+	});
+
+	test('「�」が1つだけの範囲では、あとに「2バイト目を英字として読める漢字」があっても、「�」のとなりの文字だけが欠ける', () => {
+		// 「辣」（EE EC）「逞」（EE F0）「邂」（EE F2）「逅」（EE EF）は、Shift_JIS として読むと、前後の文字のバイトと
+		// 組になって IBM拡張漢字として表示される。その表示の文字には Shift_JIS のバイト列が2つあり、片方は2バイト目が
+		// ASCII の範囲なので、「2バイト目が FA〜FC の文字のあとに英字が続く」という読み方もできる。この読み方を
+		// 成り立つものとして数えると、「�」が1バイトか2バイトかが決まらなくなり、そこまでの文字がまとめて欠けていた。
+		const cases = [
+			['時には辛辣な意見も必要です。', '\ufffdには辛辣な意見も必要です。'],
+			['京都の逞しい職人', '\ufffd都の逞しい職人'],
+			['京都で邂逅した。', '\ufffd都で邂逅した。'],
+			['満点でも辛辣な評価でした。', '\ufffd点でも辛辣な評価でした。'],
+		];
+		for (const [source, expected] of cases) {
+			const display = eucJpShownAsShiftJis(source);
+			assert.equal(display.split('\ufffd').length - 1, 1, source);
+			const result = analyzeMojibake(display);
+			assert.deepEqual(
+				result.candidates.map((item) => [item.id, item.text, item.lostCount]),
+				[['euc-jp@shift_jis', expected, 1]],
+				source,
+			);
+		}
+	});
+
+	test('「�」のある範囲で、英字が隠れている読み方のほうがかなが多いときは、どちらとも決めずに「�」にする', () => {
+		// 「字」（BB FA）のあとの「A」は、Shift_JIS として読むと FA 41 で1文字（「ⅱ」）になり、英字が表示から消える。
+		// 範囲の終わりの「�」（「件」の2バイト目）のせいで、「ⅱ」を ED・EE の側のバイト列で読む読み方（英字なし）も
+		// 成り立つが、そちらは「の」が別の漢字になる。かなの多い「文字Aの件」の読み方を捨てない。
+		const display = eucJpShownAsShiftJis('文字Aの件');
+		assert.equal(display, 'ﾊｸｻⅱ､ﾎｷ\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(display).candidates.map((item) => [item.id, item.text]),
+			[['euc-jp@shift_jis', '文\ufffd']],
+		);
+		// 「�」が別の範囲（ASCII で区切られた前の部分）にあるときは、英字が隠れている読み方しか成り立たない。
+		const sentence = eucJpShownAsShiftJis('これは文字Aです。');
+		assert.equal(
+			analyzeMojibake(sentence).candidates[0].text,
+			'こ\ufffd文字Aです。',
+		);
+	});
+
+	test('英字が隠れている箇所が3つ以上あっても、読み直しをやめずに、ASCII で区切られた範囲ごとに読む', () => {
+		// 検証（4回目）の指摘。隠れた英字を 2 までしか数えていなかったので、3つ目で成り立つ読み方がなくなり、
+		// 文章全体が、これまでの読み方（「数試」「南」などの誤った文字が入る）に戻っていた。
+		const top = (source: string) =>
+			analyzeMojibake(eucJpShownAsShiftJis(source)).candidates[0];
+		for (const source of [
+			'数字A 数字A 数字A',
+			'1日AM 2日AM 3日AM',
+			'数字Aを数字Bに、数字Cを数字Dに置き換えます。',
+		]) {
+			assert.equal(top(source).id, 'euc-jp@shift_jis', source);
+			assert.equal(top(source).text, source, source);
+		}
+		// 決められない箇所は「�」になり、ほかの範囲の読み方には響かない。元の文章にない文字は出さない。
+		assert.equal(
+			top(
+				'月曜日AM、火曜日AM、水曜日AMは不在です。今月の予定は文字列で送ります。',
+			).text,
+			'月曜日AM、火曜日AM、水曜日AMは不在です。今\ufffd予定は文\ufffdで送ります。',
+		);
+		assert.equal(top('文字a 文字b 文字c').text, '文\ufffd 文\ufffd 文\ufffd');
+		// 1つでも3つでも、同じ読み方になる（本番は「自作PC」と読む。決められない形として「�」にする）。
+		assert.equal(top('自作PC').text, '自\ufffdC');
+		assert.equal(
+			top('自作PC 自作PC 自作PC').text,
+			'自\ufffdC 自\ufffdC 自\ufffdC',
+		);
+	});
+
+	test('英字が隠れている読み方のできる文字が、区切りなしに大量に並んでも短時間で終わる', () => {
+		// 独立レビューの指摘。「字A」（BB FA 41）は表示では2文字になり、ASCII の区切りがないまま続く。
+		// 隠れた英字の数ごとに読み方を持つので、処理の量が「文字数 × その数」に比例して増えていた
+		// （入力の上限の長さで、約3.4秒・約2.9GB）。
+		const dense = eucJpShownAsShiftJis(
+			'字A'.repeat(MAX_MOJIBAKE_INPUT_LENGTH / 2),
+		);
+		assert.equal(dense.length, MAX_MOJIBAKE_INPUT_LENGTH);
+		const started = performance.now();
+		analyzeMojibake(dense);
+		const elapsed = performance.now() - started;
+		assert.ok(elapsed < 500, `${elapsed}ms`);
+		// 上限ぎりぎりの範囲が、ASCII で区切られて並ぶ入力（「字A」220 回 + 半角空白、を 45 回）。
+		const ranges = eucJpShownAsShiftJis(`${'字A'.repeat(220)} `.repeat(45));
+		const rangesStarted = performance.now();
+		analyzeMojibake(ranges);
+		const rangesElapsed = performance.now() - rangesStarted;
+		assert.ok(rangesElapsed < 500, `${rangesElapsed}ms`);
+		// 上限に届かない長さの文章（ASCII の区切りのない表示に、該当する箇所が 60）は、これまでどおり読み直す。
+		const paragraph = 'これは文字Aです。'.repeat(60);
+		const result = analyzeMojibake(eucJpShownAsShiftJis(paragraph));
+		assert.equal(result.candidates[0].id, 'euc-jp@shift_jis');
+		// 「れ」の2バイト目は「�」になるので、「れは」は欠ける。「文字A」は、どの回も読み直される。
+		assert.equal(result.candidates[0].text, 'こ\ufffd文字Aです。'.repeat(60));
+	});
+
+	test('限界: 「�」と、辣と同じ形のあいだにかながないと、あいだの文字は欠ける', () => {
+		const top = (source: string) =>
+			analyzeMojibake(eucJpShownAsShiftJis(source)).candidates[0]?.text;
+		// 「牛蒡」（B5 ED・E8 BD）は、2字にまたがって辣と同じ形になる。すぐあとの「を」の2バイト目が「�」になる
+		// （本番は「この牛蒡�3本」と読む）。
+		assert.equal(top('この牛蒡を3本'), 'この\ufffd3本');
+		// あいだにかながあれば、欠けない。
+		assert.equal(top('この牛蒡は3本'), 'この牛蒡は3本');
+		// 辣と同じ形が1つの範囲に2つあると、2つ目までが欠ける（本番は「�点辛辣で逞しい評価」と読む）。
+		assert.equal(top('満点辛辣で逞しい評価'), '\ufffdしい評価');
+	});
+
+	test('「�」のある範囲で、英字が隠れている読み方と隠れていない読み方のかなの数が同じときは、どちらとも決めずに「�」にする', () => {
+		// 「数字A件」の表示は、「数試襍」＋欠けた1文字、とも読める（本番は、こちらの文字を出す）。かなが1つもなく、
+		// 手がかりがないので、元の文章にない文字を出さない。
+		const display = eucJpShownAsShiftJis('数字A件');
+		// 「数」の2バイト目と「字」の1バイト目（F4 BB）は、私用領域の文字（U+E36A）になる。
+		assert.equal(display, 'ｿ\ue36aⅱｷ\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(display).candidates.map((item) => [item.id, item.text]),
+			[['euc-jp@shift_jis', '数\ufffd']],
+		);
+		// 限界: 「�」と「辣」のあいだにかながないときも、同じ理由で決められず、そこまでの文字が欠ける
+		// （本番は「�点辛辣評価」と読む）。
+		const kanjiOnly = eucJpShownAsShiftJis('満点辛辣評価');
+		assert.equal(kanjiOnly.split('\ufffd').length - 1, 1);
+		assert.deepEqual(
+			analyzeMojibake(kanjiOnly).candidates.map((item) => [item.id, item.text]),
+			[['euc-jp@shift_jis', '\ufffd評価']],
+		);
+	});
+
+	test('2通りに読めて決められない箇所があるときは、逆向きの読み方の候補だけを出さない', () => {
+		// 「月」（B7 EE）のあとの「A」は、EE 41 で1文字（「猤」）になる。「猤」には FA 5D のバイト列もあり、
+		// 「2バイト目が FA の文字＋]」とも読めるので、決められない。正しい向きの候補が出ないのに、
+		// 半角カタカナから作った漢字の候補（「10執裵M」）だけを、欠けのない候補として出していた。
+		for (const source of ['10月AM', '月A']) {
+			const result = analyzeMojibake(eucJpShownAsShiftJis(source));
+			assert.deepEqual(result.candidates, [], source);
+			assert.deepEqual(result.reasons, ['ambiguous-reading'], source);
+		}
+	});
+
+	test('「￢」や、半角カタカナから変わった漢字（1バイト目が 8E）がまじる表示でも、逆向きの読み方の候補を出さない', () => {
+		// 「字T」（BB FA 54）の FA 54 は「￢」になる。「￢」の復元用のバイト列は 81 CA で、E0 以上で始まらない。
+		const withNot = eucJpShownAsShiftJis('文字Tの件');
+		assert.equal(withNot, 'ﾊｸｻ￢､ﾎｷ\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(withNot).candidates.map((item) => [item.id, item.text]),
+			[['euc-jp@shift_jis', '文\ufffd']],
+		);
+		// EUC-JP の半角カタカナ「ｱ」（8E B1）は、Shift_JIS として読むと「竺」になる。
+		const withHalfWidth = readAsShiftJisInBrowser([
+			0x8e,
+			0xb1,
+			...eucJp('の京の件'),
+		]);
+		assert.equal(withHalfWidth, '竺､ﾎｵ\ufffd､ﾎｷ\ufffd');
+		assert.deepEqual(
+			analyzeMojibake(withHalfWidth).candidates.map((item) => [
+				item.id,
+				item.text,
+			]),
+			[['euc-jp@shift_jis', 'ｱの\ufffd']],
+		);
+	});
+});
+
+// ---------------------------------------------------------------------------
 // Issue #965: 文字化けを作る（garbleText）と、復元側の理由 replacement-garbled
 // ---------------------------------------------------------------------------
 
@@ -429,6 +1006,8 @@ const GARBLE_CORPUS = [
 	'日本語',
 	'株式会社サンプル 営業部\n担当: 佐藤（内線 1234）',
 	'価格は￥1,200（税込）です！',
+	// EUC-JP を Shift_JIS として読んだ表示が「笹占ます」と同じになり、決められない箇所が欠ける（#973）。
+	'作ります',
 ];
 
 function garbled(source: string, id: string): GarbledText {
@@ -718,17 +1297,14 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		// 「字」の2バイト目（FA）と「化」の1バイト目（B2）が、IBM拡張漢字の「嵂」（FA B2）として表示される。
 		// 表示に「�」はなく、どのバイトも失われていない。
 		assert.equal(item.text, 'ﾊｸｻ嵂ｽ､ｱ､ﾎ･ﾆ･ｹ･ﾈ､ﾇ､ｹ｡｣');
-		// 復元は「嵂」を NEC選定IBM拡張（ED・EE）のバイト列に戻すので、同じ組み合わせの候補は出るが、
-		// 元の文章とは別の文字の並びになる（既存の制約）。この場合は「一部が欠けます」ではなく「元に戻せません」と表示する。
+		// 「嵂」には Shift_JIS のバイト列が2つある（NEC選定IBM拡張の ED 96 と、IBM拡張の FA B2）。
+		// EUC-JP の文字の組として成り立つのは FA B2 だけなので、復元は元の文章に戻る（#973）。
 		const candidates = analyzeMojibake(item.text).candidates;
-		const same = candidates.find((candidate) => candidate.id === item.id);
-		assert.ok(same, '同じ組み合わせの候補がない');
-		assert.ok(!isSourceWithGaps(same.text, source));
-		assert.ok(!candidates.some((candidate) => candidate.text === source));
-		assert.equal(item.restore, 'none');
-		assert.deepEqual(garbleNotes(item), [
-			'このツールでは、この表示から元の文章を特定できません。',
-		]);
+		assert.equal(candidates[0].id, item.id);
+		assert.equal(candidates[0].text, source);
+		assert.equal(item.restore, 'full');
+		assert.equal(item.lostCount, 0);
+		assert.deepEqual(garbleNotes(item), []);
 	});
 
 	test('lostCount: full は 0、none は表示のなかの「�」の箇所の数', () => {
@@ -1146,32 +1722,41 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.equal(input, 'こんにちは、世界');
 	});
 
-	test('「?」に置き換えた文字があり、残りも別の文字の並びになる結果は「元に戻せません」（#1002）', () => {
-		// 絵文字は EUC-JP にないので「?」になる。残りを Shift_JIS として読んだ表示を復元に渡すと、
-		// 同じ組み合わせの候補は出るが、「?」のほかも元の文章と違う文字の並びになる。
-		const source = '文字化けのテストです。😀';
-		const item = garbled(source, 'euc-jp@shift_jis');
-		assert.equal(item.unsupportedCount, 1);
+	test('同じ組み合わせの候補が出ても、別の文字の並びになる結果は「元に戻せません」（#1002）', () => {
+		// 「凛」（E5 87 9B）の後ろの2バイトは、Shift_JIS として読むと「∩」（87 9B）になる。
+		// 「∩」には Shift_JIS のバイト列が2つあり（81 BF と 87 9B）、復元は 81 BF に戻すので、
+		// 同じ組み合わせの候補は出るが、「凛」が別の文字（「偿」）になる（UTF-8 に戻すときの既存の制約）。
+		const source = 'る凛';
+		const item = garbled(source, 'utf-8@shift_jis');
+		assert.equal(item.text, '繧句∩');
 		const same = analyzeMojibake(item.text).candidates.find(
-			(candidate) => candidate.id === 'euc-jp@shift_jis',
+			(candidate) => candidate.id === 'utf-8@shift_jis',
 		);
 		assert.ok(same, '同じ組み合わせの候補が出る');
-		// 保存したとおりに読めた場合の文章（絵文字だけが「?」）とは、欠けを除いても一致しない。
-		assert.ok(same.text.startsWith('文'), same.text);
-		assert.ok(!same.text.startsWith('文字化け'), same.text);
-		assert.ok(same.text.endsWith('?'), same.text);
+		// 欠けを除いても、元の文章とは一致しない。
+		assert.ok(same.text.startsWith('る'), same.text);
+		assert.ok(!isSourceWithGaps(same.text, source), same.text);
 		assert.equal(item.restore, 'none');
 		assert.equal(garbleRestoreLabel(item), '元に戻せません');
 		assert.ok(
 			garbleNotes(item).some((note) => note.includes('特定できません')),
 			garbleNotes(item).join(' / '),
 		);
-		// 「?」になった文字だけが違う結果は「一部が欠けます」のまま。
-		for (const text of ['こんにちは😀', 'テスト😀です']) {
+	});
+
+	test('「?」に置き換えた文字だけが違う結果は「一部が欠けます」（#1002）', () => {
+		// 絵文字は EUC-JP にないので「?」になる。残りは元の文章のとおりに戻る。
+		// 「文字化けのテストです。😀」は、#973 の前は IBM拡張漢字のところで別の文字の並びになり、「元に戻せません」だった。
+		for (const text of [
+			'こんにちは😀',
+			'テスト😀です',
+			'文字化けのテストです。😀',
+		]) {
 			const replaced = garbled(text, 'euc-jp@shift_jis');
 			assert.equal(replaced.unsupportedCount, 1, text);
 			assert.equal(replaced.restore, 'partial', text);
 			assert.equal(replaced.lostCount, 0, text);
+			assert.equal(garbleRestoreLabel(replaced), '一部が欠けます', text);
 		}
 	});
 
@@ -1211,6 +1796,34 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 				assert.match(label, expected, `${source} ${item.id}`);
 			}
 		}
+	});
+
+	test('garbleNotes: 表示に「�」がなく、2通りに読めて決められない箇所だけが欠けるときは、その理由を出す（#973）', () => {
+		// 「作ります」を EUC-JP で保存して Shift_JIS として読んだ表示には「�」がない。
+		// 欠けるのは、「笹占ます」とも読めて決められない1か所だけ。
+		const tie = garbled('作ります', 'euc-jp@shift_jis');
+		assert.ok(!tie.text.includes('\ufffd'), tie.text);
+		assert.equal(tie.restore, 'partial');
+		assert.equal(tie.lostCount, 1);
+		assert.equal(tie.ambiguous, true);
+		assert.equal(garbleRestoreLabel(tie), '一部が欠けます（1か所）');
+		assert.deepEqual(garbleNotes(tie), [
+			'同じ表示になる文章が2通りあり、表示からは決められない箇所は、元に戻せません。',
+		]);
+		// 表示に「�」があるとき（「東」の2バイト目と「京」の1バイト目が読めない）は、これまでの注意書きのまま。
+		const lost = garbled('東京都の天気', 'euc-jp@shift_jis');
+		assert.ok(lost.text.includes('\ufffd'), lost.text);
+		assert.equal(lost.restore, 'partial');
+		assert.equal(lost.ambiguous, false);
+		assert.deepEqual(garbleNotes(lost), [
+			'読めなかったデータが「�」に置き換わった箇所は、元に戻せません。',
+			'Windows のアプリでは、「�」の箇所が「・」と表示されます。',
+		]);
+		// 2通りに読める箇所がちょうど1文字に当たる「渡邊」は、欠けなく戻せるので、注意書きはない。
+		const full = garbled('渡邊', 'euc-jp@shift_jis');
+		assert.equal(full.restore, 'full');
+		assert.equal(full.ambiguous, false);
+		assert.deepEqual(garbleNotes(full), []);
 	});
 
 	test('garbleNotes: 欠け・置き換え・見えない文字があれば、必ず注意書きを返す', () => {
@@ -1280,7 +1893,13 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 			'EUC-JP にない文字が2文字あり、「?」に置き換えました。この文字は元に戻せません。',
 		]);
 
-		const counts = { withNotes: 0, withoutNotes: 0, middleDot: 0, partial: 0 };
+		const counts = {
+			withNotes: 0,
+			withoutNotes: 0,
+			middleDot: 0,
+			partial: 0,
+			ambiguous: 0,
+		};
 		for (const source of GARBLE_CORPUS) {
 			for (const item of garbleText(source).results) {
 				const label = `${source} ${item.id}`;
@@ -1295,11 +1914,23 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 				if (item.restore === 'partial') {
 					counts.partial++;
 					assert.ok(item.lostCount > 0 || item.unsupportedCount > 0, label);
+					// 欠けの理由は1つ。2通りに読めて決められない箇所による欠け（#973）か、「�」に置き換わった箇所か。
 					assert.equal(
 						notes.some((note) => note.includes('「�」に置き換わった箇所')),
-						item.lostCount > 0,
+						item.lostCount > 0 && !item.ambiguous,
 						label,
 					);
+					assert.equal(
+						notes.some((note) => note.includes('文章が2通りあり')),
+						item.ambiguous,
+						label,
+					);
+					if (item.ambiguous) {
+						counts.ambiguous++;
+						assert.ok(item.lostCount > 0, label);
+						assert.ok(!item.text.includes('\ufffd'), label);
+						assert.equal(item.id, 'euc-jp@shift_jis', label);
+					}
 				}
 				if (item.restore === 'none') {
 					assert.ok(
@@ -1339,6 +1970,7 @@ describe('garbleText: 文字化けを作る（#965）', () => {
 		assert.ok(counts.withoutNotes >= 10, `注意書きなし ${counts.withoutNotes}`);
 		assert.ok(counts.middleDot >= 5, `「・」の注記 ${counts.middleDot}`);
 		assert.ok(counts.partial >= 5, `一部が欠ける結果 ${counts.partial}`);
+		assert.ok(counts.ambiguous >= 1, `決められない箇所 ${counts.ambiguous}`);
 	});
 
 	test('5,000文字の変換が1秒以内に終わる', () => {
@@ -1921,8 +2553,14 @@ describe('analyzeMojibake: 「�」がさらに別の文字コードで読ま�
 				!result.reasons.includes('replacement-garbled'),
 				`${JSON.stringify(input)}: ${result.reasons.join(',')}`,
 			);
+			// 跡とはみなさないが、半角カタカナから作った漢字だけの候補（「�漆」など）も出さない（#973）。
+			// 「�」と半角カタカナだけの表示からは、どちらの文章だったのかを決められない。
 			assert.ok(
-				result.candidates.some((item) => item.text.includes('漆')),
+				result.reasons.includes('has-replacement'),
+				JSON.stringify(input),
+			);
+			assert.ok(
+				!result.candidates.some((item) => item.id === 'shift_jis@euc-jp'),
 				JSON.stringify(input),
 			);
 		}
