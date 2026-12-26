@@ -1953,3 +1953,55 @@ test.describe('文字化け変換: 「元に戻す」の結果が変わったこ
 		).toHaveText('');
 	});
 });
+
+test.describe('文字化け変換: よくある質問（#1040）', () => {
+	test('「文字化けを作る」の4つの表示を説明し、構造化データと同じ文になっている', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('mojibake').goto();
+		const faq = page.getByRole('region', { name: 'よくある質問' });
+		const answer = faq
+			.locator('dd')
+			.filter({ hasText: '取り違え方と文章によります。' });
+		await expect(answer).toHaveCount(1);
+		for (const label of [
+			'「元に戻せます」',
+			'「一部が別の文字になります」',
+			'「一部が欠けます」',
+			'「元に戻せません」',
+		]) {
+			await expect(answer).toContainText(label);
+		}
+		await expect(answer).toContainText(
+			'「一部が別の文字になります」は、「¥」「〜」などが、保存するときに似た別の文字に置き換わる場合の表示です。',
+		);
+		await expect(answer).toContainText(
+			'戻したい場合は「元に戻せます」の表示を使ってください。',
+		);
+
+		const visibleAnswers = (await faq.locator('dd').allTextContents()).map(
+			(text) => text.trim(),
+		);
+		expect(visibleAnswers.length).toBeGreaterThan(0);
+		const structuredAnswers = await page
+			.locator('script[type="application/ld+json"]')
+			.evaluateAll((scripts) => {
+				type SchemaNode = {
+					'@type': string;
+					mainEntity?: { acceptedAnswer: { text: string } }[];
+				};
+				return scripts.flatMap((script) => {
+					const data = JSON.parse(script.textContent ?? '{}') as {
+						'@graph'?: SchemaNode[];
+					};
+					return (data['@graph'] ?? [])
+						.filter((node) => node['@type'] === 'FAQPage')
+						.flatMap((node) =>
+							(node.mainEntity ?? []).map((item) => item.acceptedAnswer.text),
+						);
+				});
+			});
+		expect(structuredAnswers).toEqual(visibleAnswers);
+	});
+});

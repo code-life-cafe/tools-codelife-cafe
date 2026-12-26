@@ -31,7 +31,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
             本サイトのツールは、入力データをブラウザ内で処理します。
           </p>
           <ul class="list-disc pl-5 space-y-2 text-sm text-foreground/90">
-            <li>ユーザーが入力したテキストや選択したファイルを、当サイトのサーバーへ送信・保存する処理はありません。</li>
+            <li>ユーザーが入力したテキストや選択したファイルを、当サイトのサーバーへ送信・保存する処理はありません。ただし、入力した式を含む共有URLを開いた場合は、その式がURLの一部としてサーバーに届きます（詳細は「5. Cookie・ローカルストレージ・共有URL」を参照）。</li>
             <li>処理結果はブラウザのメモリ上に存在し、ページ離脱時またはタブを閉じた際に破棄されます。</li>
             <li>一部の設定（例: ダークモード、ツール設定）は、利便性のためお使いのブラウザの localStorage に保存される場合があります。</li>
             <li><strong>ツールに入力した内容は送信しませんが、改善のため匿名・集計の閲覧/利用統計は取得します（詳細は「4. アクセス解析・広告について」を参照）。</strong></li>
@@ -84,13 +84,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       </section>
 
       <section class="space-y-3">
-        <h2 class="text-xl font-semibold border-b border-border pb-2">5. Cookie・ローカルストレージの使用</h2>
+        <h2 class="text-xl font-semibold border-b border-border pb-2">5. Cookie・ローカルストレージ・共有URL</h2>
         <p>本サイトでは、以下の目的でブラウザのローカルストレージを使用する場合があります。</p>
         <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
           <li><strong>表示設定:</strong> ダークモードなどの表示設定を保存します。</li>
           <li><strong>ツール設定:</strong> 一部ツールの出力形式や表示モードなど、ユーザーが選択した設定を保存します。</li>
-          <li>これらの設定はお使いのブラウザ内に保存され、当サイトのサーバーへ送信されません。</li>
+          <li>これらの設定はお使いのブラウザ内に保存されます。保存した設定を当サイトのサーバーへ送信する処理はありません。</li>
         </ul>
+        <p>一部のツールでは、設定を含む共有URLを作れます。共有URLを開くと、含まれている設定の値が、URLの一部として当サイトのサーバー（Cloudflare）に届きます。Cron式のツールのように、入力した式が共有URLに含まれるものもあります。サイト独自の匿名計測では、これらの値を記録しません。</p>
         <p>「4. アクセス解析・広告について」の匿名計測では、同じタブでの操作をまとめて数えるためのランダムなIDを、ブラウザの sessionStorage に保存し、計測データと一緒に送信します。このIDは通常、タブを閉じると消えます。氏名や端末の情報から作ったものではなく、Cookie や localStorage には保存しません。</p>
       </section>
 
@@ -120,6 +121,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           <li>改定日: 2026年6月28日 — Cloudflare Web Analytics（Cookieレス・個人追跡なし）の導入に伴い記載を更新</li>
           <li>改定日: 2026年6月30日 — 入力データ非送信と匿名閲覧統計取得に関する表現の明文化および信頼バッジ表記との統一</li>
           <li>改定日: 2026年12月26日 — サイト独自の匿名計測について、送信・記録する項目、保存期間、計測を行わないページを追記（計測の内容に変更はありません）</li>
+          <li>改定日: 2026年12月27日 — 共有URLを開いたときに、URLに含まれる設定や式がサーバーに届くことを追記（共有URLの動作に変更はありません）</li>
         </ul>
       </section>
     </div>
