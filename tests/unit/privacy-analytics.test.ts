@@ -80,14 +80,18 @@ test('設定の説明は、共有URLを開くと値がサーバーに届くこ�
 	assert.ok(section, '5章があること');
 	assert.doesNotMatch(section, /サーバーへ送信されません/);
 	assert.match(section, /共有URLを開くと、[^。]*設定の値が、[^。]*届きます。/);
-	assert.match(section, /入力した式が共有URLに含まれるものもあります。/);
+	assert.match(
+		section,
+		/cron式チェッカーのように、入力した式がURLの「\?」以降に含まれ、同じように届くものもあります。/,
+	);
+	// 「?」以降と書く。正規表現テスターの共有URLは、式を「#」以降に入れるのでサーバーに届かない。
 	// 入力データの章も、式を含む共有URLを例外として書き、5章の見出しを正しく指す。
 	const input = privacy.match(
 		/>2\. 入力データの取り扱い<\/h2>([\s\S]*?)<\/section>/,
 	)?.[1];
 	assert.match(
 		input ?? '',
-		/共有URLを開いた場合は、[^。]*「5\. Cookie・ローカルストレージ・共有URL」/,
+		/入力した式がURLの「\?」以降に含まれる共有URLを開いた場合は、[^。]*「5\. Cookie・ローカルストレージ・共有URL」/,
 	);
 });
 
