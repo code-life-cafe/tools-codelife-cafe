@@ -22,20 +22,77 @@ const DESCRIBED_AS: Record<string, string> = {
 	page_view: 'ページを表示したとき',
 };
 
-test('計測で受け付けるイベントは、すべてプライバシーポリシーに説明がある', () => {
-	const list = read('functions/api/event.ts').match(
+// 引用符の中の名前をそのまま拾う（文字の種類を絞ると、数字などを含む名前を見落とす）。
+const quotedNames = (source: string) =>
+	[...source.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+/** functions/api/event.ts が受け付けるイベント名 */
+function allowedEvents(source: string): string[] {
+	const list = source.match(
 		/const ALLOWED_EVENTS = new Set\(\[([\s\S]*?)\]\)/,
 	)?.[1];
 	assert.ok(list, 'ALLOWED_EVENTS が見つかること');
-	const events = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+	return quotedNames(list);
+}
 
-	assert.deepEqual(
-		[...events, 'page_view'].sort(),
-		Object.keys(DESCRIBED_AS).sort(),
-	);
+/** functions/_middleware.ts が直接書き込むイベント名（indexes の値） */
+function writtenEvents(source: string): string[] {
+	const calls = source.split(/\.writeDataPoint\(/).slice(1);
+	assert.ok(calls.length > 0, 'writeDataPoint の呼び出しが見つかること');
+	return calls.map((call) => {
+		// 名前を変数で渡す書き方に変わったら、見落とさずにここで失敗させる。
+		const name = call.match(/^\{[^}]*?\bindexes: \['([^']+)'\]/)?.[1];
+		assert.ok(name, 'indexes にイベント名が直接書かれていること');
+		return name;
+	});
+}
+
+test('計測で受け付けるイベントは、すべてプライバシーポリシーに説明がある', () => {
+	const events = new Set([
+		...allowedEvents(read('functions/api/event.ts')),
+		...writtenEvents(read('functions/_middleware.ts')),
+	]);
+
+	assert.deepEqual([...events].sort(), Object.keys(DESCRIBED_AS).sort());
 	for (const [event, heading] of Object.entries(DESCRIBED_AS)) {
 		assert.ok(privacy.includes(heading), `${event} の説明があること`);
 	}
+});
+
+test('イベント名の読み取りは、数字を含む名前と、middleware に増えた名前を見落とさない', () => {
+	assert.deepEqual(
+		allowedEvents("const ALLOWED_EVENTS = new Set(['tool_run', 'copy_v2']);"),
+		['tool_run', 'copy_v2'],
+	);
+	const write = (name: string) =>
+		`events.writeDataPoint({ blobs: [${name}, path], indexes: [${name}] });`;
+	assert.deepEqual(writtenEvents(write("'page_view'") + write("'error_404'")), [
+		'page_view',
+		'error_404',
+	]);
+	assert.throws(() => writtenEvents(write("'page_view'") + write('name')));
+});
+
+test('設定の説明は、共有URLを開くと値がサーバーに届くことと矛盾しない（#1039）', () => {
+	const section = privacy.match(
+		/>5\. Cookie・ローカルストレージ・共有URL<\/h2>([\s\S]*?)<\/section>/,
+	)?.[1];
+	assert.ok(section, '5章があること');
+	assert.doesNotMatch(section, /サーバーへ送信されません/);
+	assert.match(section, /共有URLを開くと、[^。]*設定の値が、[^。]*届きます。/);
+	assert.match(
+		section,
+		/cron式チェッカーのように、入力した式がURLの「\?」以降に含まれ、同じように届くものもあります。/,
+	);
+	// 「?」以降と書く。正規表現テスターの共有URLは、式を「#」以降に入れるのでサーバーに届かない。
+	// 入力データの章も、式を含む共有URLを例外として書き、5章の見出しを正しく指す。
+	const input = privacy.match(
+		/>2\. 入力データの取り扱い<\/h2>([\s\S]*?)<\/section>/,
+	)?.[1];
+	assert.match(
+		input ?? '',
+		/入力した式がURLの「\?」以降に含まれる共有URLを開いた場合は、[^。]*「5\. Cookie・ローカルストレージ・共有URL」/,
+	);
 });
 
 test('計測を行わないページは、プライバシーポリシーの一覧と一致する', () => {
