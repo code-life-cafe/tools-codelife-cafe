@@ -47,6 +47,16 @@ import { isValidTimeZone } from '@/lib/tools/unix-time';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { cronCheckerTool } from '@/lib/webmcp/tools/cron-checker.webmcp';
 
+/** cron-checker.astro のスクリプトが、共有URLの式を取り出したときに出す知らせ */
+const CRON_SHARED_EXPRESSION_EVENT = 'cron-shared-expression';
+
+declare global {
+	interface Window {
+		/** 共有URLの # より後ろから取り出した式（cron-checker.astro が入れ、CronChecker が受け取って消す） */
+		__cronSharedExpression?: string;
+	}
+}
+
 const PRESETS: { label: string; expr: string }[] = [
 	{ label: '毎分', expr: '* * * * *' },
 	{ label: '毎時0分', expr: '0 * * * *' },
@@ -135,18 +145,26 @@ export default function CronChecker() {
 	}, []);
 
 	useEffect(() => {
-		// 共有URLの式は # より後ろに入る（サーバーに届かない）。以前の ?expr= の共有URLも同じ式で開く
-		const restore = () => {
-			const shared = readCronSharedExpression(
+		// 共有URLの式（# より後ろ）は、cron-checker.astro のスクリプトが読み込みの途中で取り出して
+		// アドレスバーから消し、ここへ渡す。
+		const takeShared = () => {
+			const shared = window.__cronSharedExpression;
+			window.__cronSharedExpression = undefined;
+			if (shared) setInput(shared);
+			return Boolean(shared);
+		};
+		// 開いたときだけ、以前の形（?expr=）の共有URLも同じ式で開く。
+		// あとから # が変わったとき（「本文へスキップ」など）に、クエリの式で入力を上書きしない
+		if (!takeShared()) {
+			const legacy = readCronSharedExpression(
 				window.location.hash,
 				window.location.search,
 			);
-			if (shared) setInput(shared);
-		};
-		restore();
-		// # より後ろだけが違うURLへ移ってもページは読み直されないので、そのときも式を入れる
-		window.addEventListener('hashchange', restore);
-		return () => window.removeEventListener('hashchange', restore);
+			if (legacy) setInput(legacy);
+		}
+		window.addEventListener(CRON_SHARED_EXPRESSION_EVENT, takeShared);
+		return () =>
+			window.removeEventListener(CRON_SHARED_EXPRESSION_EVENT, takeShared);
 	}, []);
 
 	const parseResult = useMemo(():

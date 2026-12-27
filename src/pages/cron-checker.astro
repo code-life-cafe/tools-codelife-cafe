@@ -10,5 +10,23 @@ if (!toolEntry) {
 ---
 
 <ToolLayout tool={toolEntry}>
+  <script is:inline slot="layout-init">
+    // 共有URLの式（# より後ろの expr）を、ページの読み込みの途中で取り出し、アドレスバーから消す（#1055）。
+    // # より後ろはサーバーへのリクエストに入らない。ここですぐ消すのは、あとから動くスクリプト
+    // （ページの最後で読み込むアクセス解析など）が、ページのURLと一緒に式を読めないようにするため。
+    // defer のスクリプトより先に動くよう、is:inline のまま置く。式は CronChecker が受け取る。
+    (() => {
+      const take = () => {
+        const expression = new URLSearchParams(location.hash.slice(1)).get('expr');
+        if (!expression) return;
+        history.replaceState(history.state, '', location.pathname + location.search);
+        window.__cronSharedExpression = expression;
+        window.dispatchEvent(new Event('cron-shared-expression'));
+      };
+      take();
+      // 開いたままのページで # より後ろだけが違う共有URLへ移ったとき（ページは読み直されない）
+      window.addEventListener('hashchange', take);
+    })();
+  </script>
   <CronCheckerTool client:load />
 </ToolLayout>
