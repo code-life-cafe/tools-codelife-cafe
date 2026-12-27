@@ -157,10 +157,11 @@ self.addEventListener('message', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-	if (!event.request.url.startsWith(self.location.origin)) return;
-
 	const reqUrl = event.request.url;
 	const url = new URL(reqUrl);
+	// 同一オリジンだけを扱う。文字列の前方一致では、オリジンの文字列で始まる別オリジン
+	// （https://tools.codelife.cafe.example.com など）も通ってしまう（Issue #1068）。
+	if (url.origin !== self.location.origin) return;
 
 	// 静的アセット: Cache First
 	if (
