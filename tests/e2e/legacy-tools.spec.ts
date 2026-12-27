@@ -1,6 +1,17 @@
+import type { Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { toolCatalog } from '../../src/lib/tools/catalog';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
+
+// 旧URLのページには client:load の部品がないので、page.goto の待ちはすぐ通る。
+// 移動先に着いてから、移動先の React の準備の終わりまで待って操作する（#1051）
+async function gotoLegacy(page: Page, slug: string, search = '') {
+	await page.goto(`/tools/${slug}/${search}`);
+	await page.waitForURL(
+		(url) => url.pathname.replace(/\/$/, '') === `/${slug}`,
+	);
+	await waitForClientLoadIslands(page);
+}
 
 test('旧URL全件は正規URLへ移動しクエリ・ハッシュを維持する', async ({
 	page,
@@ -20,7 +31,7 @@ test('旧URL全件は正規URLへ移動しクエリ・ハッシュを維持す�
 
 for (const slug of ['image-compress', 'pdf-merge', 'csv-fixer']) {
 	test(`${slug}の旧URLから操作UIを開ける`, async ({ page }) => {
-		await page.goto(`/tools/${slug}/`);
+		await gotoLegacy(page, slug);
 		await expect(page).toHaveURL(new RegExp(`/${slug}/?$`));
 		await expect(page.locator('input[type="file"]').first()).toBeAttached();
 		await expect(
@@ -30,7 +41,7 @@ for (const slug of ['image-compress', 'pdf-merge', 'csv-fixer']) {
 }
 
 test('旧画像圧縮URLから画像を処理できる', async ({ page }) => {
-	await page.goto('/tools/image-compress/');
+	await gotoLegacy(page, 'image-compress');
 	await page
 		.locator('input[type="file"]')
 		.setInputFiles('tests/e2e/fixtures/sample-400x300.png');
@@ -43,7 +54,7 @@ test('旧PDF結合URLから合成PDFを結合できる', async ({ page }) => {
 	const pdf = await PDFDocument.create();
 	pdf.addPage([200, 200]);
 	const buffer = Buffer.from(await pdf.save());
-	await page.goto('/tools/pdf-merge/');
+	await gotoLegacy(page, 'pdf-merge');
 	await page.locator('input[type="file"]').setInputFiles([
 		{ name: 'sample-a.pdf', mimeType: 'application/pdf', buffer },
 		{ name: 'sample-b.pdf', mimeType: 'application/pdf', buffer },
@@ -57,7 +68,7 @@ test('旧PDF結合URLから合成PDFを結合できる', async ({ page }) => {
 });
 
 test('旧CSV修復URLから合成CSVを変換できる', async ({ page }) => {
-	await page.goto('/tools/csv-fixer/');
+	await gotoLegacy(page, 'csv-fixer');
 	await page.locator('input[type="file"]').setInputFiles({
 		name: 'sample.csv',
 		mimeType: 'text/csv',
@@ -79,8 +90,10 @@ test('旧共有URLの設定を復元し共有URLが正規URLになる', async ({
 	const settings = Buffer.from(JSON.stringify({ indent: '4' })).toString(
 		'base64',
 	);
-	await page.goto(
-		`/tools/json-formatter/?settings=${encodeURIComponent(settings)}`,
+	await gotoLegacy(
+		page,
+		'json-formatter',
+		`?settings=${encodeURIComponent(settings)}`,
 	);
 	await expect(page).toHaveURL(/\/json-formatter\/\?settings=/);
 	await expect(page.getByRole('combobox')).toContainText('4');

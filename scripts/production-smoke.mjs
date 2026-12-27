@@ -60,11 +60,29 @@ async function waitForSvgWord(page, word, absentWord = null) {
 	);
 }
 
+// client:load の astro-island の、React の準備の終わりまで待つ。
+// Astro は終わりを待たずに ssr 属性を消すので、属性だけを見てすぐ入力すると、入力が消えることがある（#1044・#1051）。
+// 見方は tests/e2e/fixtures/base.ts の waitForClientLoadIslands と同じ（ルートの isDehydrated が false）。
+// React の更新で内部の印が変わって見分けられないときは、時間切れを待たずに、理由の分かるエラーで止まる。
 function waitForHydration(page) {
 	return page.waitForFunction(
 		() =>
-			document.querySelectorAll('astro-island[ssr][client="load"]').length ===
-			0,
+			[...document.querySelectorAll('astro-island[client="load"]')].every(
+				(island) => {
+					if (island.hasAttribute('ssr')) return false;
+					const key = Object.keys(island).find((name) =>
+						name.startsWith('__reactContainer$'),
+					);
+					const root = key && Reflect.get(island, key)?.stateNode?.current;
+					const isDehydrated = root?.memoizedState?.isDehydrated;
+					if (typeof isDehydrated !== 'boolean') {
+						throw new Error(
+							'React の準備の終わりを見分けられません。React の更新で内部の印が変わっていないか確かめてください（#1044）',
+						);
+					}
+					return !isDehydrated;
+				},
+			),
 		null,
 		{ timeout: 30_000 },
 	);
