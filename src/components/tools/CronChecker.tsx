@@ -32,10 +32,12 @@ import {
 	CronParseError,
 	type CronSchedule,
 	describeCronJapanese,
+	encodeCronShareFragment,
 	generateCronFromJapanese,
 	getNextRunTimes,
 	lintCronSchedule,
 	parseCronExpression,
+	readCronSharedExpression,
 	toAwsEventBridgeCron,
 	toCrontabLine,
 	toGithubActionsSchedule,
@@ -133,9 +135,18 @@ export default function CronChecker() {
 	}, []);
 
 	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		const exprParam = params.get('expr');
-		if (exprParam) setInput(exprParam);
+		// 共有URLの式は # より後ろに入る（サーバーに届かない）。以前の ?expr= の共有URLも同じ式で開く
+		const restore = () => {
+			const shared = readCronSharedExpression(
+				window.location.hash,
+				window.location.search,
+			);
+			if (shared) setInput(shared);
+		};
+		restore();
+		// # より後ろだけが違うURLへ移ってもページは読み直されないので、そのときも式を入れる
+		window.addEventListener('hashchange', restore);
+		return () => window.removeEventListener('hashchange', restore);
 	}, []);
 
 	const parseResult = useMemo(():
@@ -197,7 +208,9 @@ export default function CronChecker() {
 	const handleCopyShare = async () => {
 		if (!schedule) return;
 		const url = new URL(window.location.href);
-		url.searchParams.set('expr', schedule.raw);
+		// 以前の形（?expr=）で開いたページから作っても、式をクエリに残さない
+		url.searchParams.delete('expr');
+		url.hash = encodeCronShareFragment(schedule.raw);
 		const ok = await copyText(url.toString());
 		if (ok) {
 			setShareCopyFailed(false);

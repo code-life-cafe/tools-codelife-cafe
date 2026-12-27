@@ -1029,3 +1029,33 @@ export function toSystemdOnCalendar(
 	);
 	return note ? { value, onCalendar, note } : { value, onCalendar };
 }
+
+const SHARE_EXPRESSION_KEY = 'expr';
+
+/**
+ * 共有URLのフラグメント（# より後ろ）に入れる文字列を作る。
+ * フラグメントはHTTPリクエストやRefererでサーバーへ送られないので、開いても式がサーバーに届かない（#1055）。
+ */
+export function encodeCronShareFragment(expression: string): string {
+	const params = new URLSearchParams();
+	params.set(SHARE_EXPRESSION_KEY, expression);
+	return params.toString();
+}
+
+/**
+ * 共有URLから式を取り出す。新しい形（フラグメント）を先に見て、なければ以前の形（クエリの ?expr=）を見る。
+ * 式がない・空のときは null。式の中身はここでは確かめない（入力欄に入れたあと、手で入力したときと同じ検証を通る）。
+ * @param hash location.hash（先頭の # の有無は問わない）
+ * @param search location.search（先頭の ? の有無は問わない）
+ */
+export function readCronSharedExpression(
+	hash: string,
+	search: string,
+): string | null {
+	const fromHash = new URLSearchParams(hash.replace(/^#/, '')).get(
+		SHARE_EXPRESSION_KEY,
+	);
+	if (fromHash) return fromHash;
+	const fromQuery = new URLSearchParams(search).get(SHARE_EXPRESSION_KEY);
+	return fromQuery || null;
+}

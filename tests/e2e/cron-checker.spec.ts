@@ -41,13 +41,97 @@ test('明示操作時だけ検証済みcron式の共有URLをコピーする', a
 	await expect(page.locator('html')).not.toHaveAttribute('data-copied-share');
 	expect(page.url()).toBe(originalUrl);
 	await share.click();
-	const expected = new URL(originalUrl);
-	expected.searchParams.set('expr', '*/5 * * * * *');
 	await expect(page.locator('html')).toHaveAttribute(
 		'data-copied-share',
-		expected.toString(),
+		/#expr=/,
+	);
+	// 式は # より後ろに入れ、クエリには入れない（#1055）。ほかのクエリは残す
+	const copied = new URL(
+		(await page.locator('html').getAttribute('data-copied-share')) ?? '',
+	);
+	expect(copied.pathname).toBe(new URL(originalUrl).pathname);
+	expect(copied.search).toBe('?keep=1');
+	expect(new URLSearchParams(copied.hash.slice(1)).get('expr')).toBe(
+		'*/5 * * * * *',
 	);
 	expect(page.url()).toBe(originalUrl);
+});
+
+test('共有URLを開くと式が入り、式はサーバーへのリクエストに含まれない（#1055）', async ({
+	page,
+}) => {
+	const marker = '37 13 * * 4';
+	const requests: string[] = [];
+	page.on('request', (request) => {
+		requests.push(`${request.url()}\n${request.postData() ?? ''}`);
+	});
+	await page.goto(`/cron-checker/#expr=${encodeURIComponent(marker)}`);
+	await expect(page.getByLabel('cron式', { exact: true })).toHaveValue(marker);
+	await expect(page.getByTestId('cron-description')).toContainText('13:37');
+	// 計測（ページ表示・共有URLを開いた知らせ）が出る時間を待ってから調べる
+	await page.waitForLoadState('networkidle');
+	expect(requests.length).toBeGreaterThan(0);
+	for (const request of requests) {
+		const decoded = decodeURIComponent(request.replace(/\+/g, ' '));
+		expect(decoded).not.toContain(marker);
+		expect(decoded).not.toContain('expr=');
+	}
+});
+
+test('以前の形（?expr=）で開いたページから作る共有URLは、式をクエリに残さない（#1055）', async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: {
+				writeText: async (text: string) => {
+					document.documentElement.dataset.copiedShare = text;
+				},
+			},
+		});
+	});
+	await page.goto('/cron-checker/?expr=0+9+*+*+1-5&keep=1');
+	const input = page.getByLabel('cron式', { exact: true });
+	await expect(input).toHaveValue('0 9 * * 1-5');
+	await input.fill('30 6 * * *');
+	await page.getByRole('button', { name: '共有URLをコピー' }).click();
+	await expect(page.locator('html')).toHaveAttribute(
+		'data-copied-share',
+		/#expr=/,
+	);
+	const copied = new URL(
+		(await page.locator('html').getAttribute('data-copied-share')) ?? '',
+	);
+	expect(copied.search).toBe('?keep=1');
+	expect(new URLSearchParams(copied.hash.slice(1)).get('expr')).toBe(
+		'30 6 * * *',
+	);
+});
+
+test('開いたままのページで # より後ろだけが変わっても、式が入る。壊れた値では止まらない（#1055）', async ({
+	page,
+}) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	await page.goto('/cron-checker/');
+	const input = page.getByLabel('cron式', { exact: true });
+	await page.evaluate(() => {
+		window.location.hash = 'expr=0+18+*+*+5';
+	});
+	await expect(input).toHaveValue('0 18 * * 5');
+	// 式ではない値は、手で入力したときと同じようにエラーを出す
+	await page.evaluate(() => {
+		window.location.hash = 'expr=%E3%81%ZZ%25not-cron';
+	});
+	await expect(page.getByRole('alert')).toBeVisible();
+	// 式のない # では、入力を変えない
+	const before = await input.inputValue();
+	await page.evaluate(() => {
+		window.location.hash = 'result';
+	});
+	await expect(input).toHaveValue(before);
+	expect(errors).toEqual([]);
 });
 
 test.describe('cron式チェッカー', () => {
