@@ -1034,7 +1034,7 @@ const SHARE_EXPRESSION_KEY = 'expr';
 
 /**
  * 共有URLのフラグメント（# より後ろ）に入れる文字列を作る。
- * フラグメントはHTTPリクエストやRefererでサーバーへ送られないので、開いても式がサーバーに届かない（#1055）。
+ * フラグメントは、ページを取得するHTTPリクエストやRefererには含まれない（#1055）。
  */
 export function encodeCronShareFragment(expression: string): string {
 	const params = new URLSearchParams();

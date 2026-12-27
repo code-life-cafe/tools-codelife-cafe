@@ -90,8 +90,10 @@ test('共有URLを開くと式が入り、式はサーバーへのリクエス�
 
 // 本番では、ページの最後で読み込むアクセス解析（defer のスクリプト）が、ページのURLを読む。
 // E2E の build にはそのスクリプトがないので、同じ場所に、URLを記録するだけのスクリプトを足して確かめる。
-// 式は読み込みの途中でアドレスバーから消すので、あとから動くスクリプトには見えない
-test('ページの最後で読み込むスクリプトからは、共有URLの式が見えない（#1055）', async ({
+// 式は読み込みの途中でアドレスバーから消すので、あとから動くスクリプトが location を読んでも入っていない。
+// 確かめる範囲は location だけ。読み込みの計測の記録（performance の navigation エントリの name）には、
+// 開いたときの # つきのURLが残り、ページ側では消せない（Chromium で実測）
+test('ページの最後で読み込むスクリプトが location を読んでも、共有URLの式は入っていない（#1055）', async ({
 	page,
 }) => {
 	await page.route('**/__e2e-late-script.js', (route) =>
@@ -102,6 +104,8 @@ test('ページの最後で読み込むスクリプトからは、共有URLの�
 				// # だけが違うURLへ移ると、ブラウザは hashchange より先に popstate を出す
 				for (const type of ['popstate', 'hashchange', 'load', 'pageshow']) {
 					window.addEventListener(type, () => window.__seenUrls.push(type + ' ' + location.href));
+					// capture の待ち受けでも同じ
+					window.addEventListener(type, () => window.__seenUrls.push(type + ' capture ' + location.href), true);
 				}
 				setInterval(() => window.__seenUrls.push(location.href), 50);
 			`,
