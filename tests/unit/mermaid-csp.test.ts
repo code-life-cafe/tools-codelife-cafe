@@ -53,7 +53,8 @@ test('Mermaid以外のCSPと動画ページの解除を維持する', () => {
 		'Content-Security-Policy',
 	);
 	assert.ok(global);
-	assert.match(global, /img-src 'self' data: blob: https:/);
+	// 共通CSPの画像は #1068 で同一オリジン・data:・blob: だけにした。
+	assert.match(global, /img-src 'self' data: blob:;/);
 	for (const path of ['/mermaid-other/', '/json-formatter/']) {
 		assert.equal(
 			pagesHeadersForPath(headers, path).get('Content-Security-Policy'),
