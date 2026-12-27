@@ -198,3 +198,102 @@ test('Worker の失敗が3回続いたら止め、間に応答があれば数え
 	count = countWorkerFailures(count, failure);
 	assert.equal(shouldGiveUpWorker(count), true);
 });
+
+test('読み取り部品の準備に失敗した Worker は終了し、待っている呼び出しは Worker の失敗として終わる（#1048）', async () => {
+	const frameCall = decodeFrame(frame);
+	const imageCall = decodeImageFile('a.png', image);
+	const w = lastWorker();
+
+	w.emit('message', {
+		type: 'error',
+		id: w.posted[0].id,
+		message: '読み取り部品の準備に失敗しました',
+		moduleFailed: true,
+	});
+
+	assert.equal(w.terminated, true);
+	for (const call of [frameCall, imageCall]) {
+		const result = await outcome(call);
+		assert.ok(result instanceof QrWorkerFailureError, String(result));
+		assert.equal(result.message, WORKER_FAILURE_MESSAGE);
+	}
+	assert.equal(w.listeners.get('message')?.size, 0);
+
+	// 次の呼び出しは、新しい Worker で読み取る
+	const next = decodeFrame(frame);
+	const created = lastWorker();
+	assert.notEqual(created, w);
+	created.emit('message', {
+		type: 'result',
+		id: created.posted[0].id,
+		symbols: [{ text: 'ok' }],
+	});
+	assert.deepEqual(await outcome(next), [{ text: 'ok' }]);
+});
+
+test('読み取り部品の準備の失敗は続いた回数に数え、読めないフレームのエラーでは数えない（#1048）', async () => {
+	let count = 0;
+	for (let i = 0; i < 2; i++) {
+		const call = decodeFrame(frame);
+		const w = lastWorker();
+		w.emit('message', {
+			type: 'error',
+			id: w.posted[0].id,
+			message: '読み取り部品の準備に失敗しました',
+			moduleFailed: true,
+		});
+		count = countWorkerFailures(count, await outcome(call));
+	}
+	assert.equal(count, 2);
+	assert.equal(shouldGiveUpWorker(count), false);
+
+	// フレームの中身によるエラーは、Worker が動いている証拠なので、Worker を止めず、回数を 0 に戻す
+	const unreadable = decodeFrame(frame);
+	const w = lastWorker();
+	w.emit('message', {
+		type: 'error',
+		id: w.posted[0].id,
+		message: '読み取れません',
+	});
+	const error = await outcome(unreadable);
+	assert.ok(error instanceof Error);
+	assert.ok(!(error instanceof QrWorkerFailureError));
+	assert.equal(w.terminated, false);
+	count = countWorkerFailures(count, error);
+	assert.equal(count, 0);
+
+	// 3回続けば止める
+	for (let i = 0; i < 3; i++) {
+		const call = decodeFrame(frame);
+		const failing = lastWorker();
+		failing.emit('message', {
+			type: 'error',
+			id: failing.posted.at(-1)?.id,
+			message: '読み取り部品の準備に失敗しました',
+			moduleFailed: true,
+		});
+		count = countWorkerFailures(count, await outcome(call));
+	}
+	assert.equal(shouldGiveUpWorker(count), true);
+});
+
+test('作り直したあとに届いた古い Worker の準備失敗では、新しい Worker の呼び出しを巻き込まない（#1048）', async () => {
+	const first = decodeFrame(frame);
+	const old = lastWorker();
+	const oldId = old.posted[0].id;
+	old.emit('error');
+	assert.ok((await outcome(first)) instanceof QrWorkerFailureError);
+
+	const second = decodeFrame(frame);
+	const current = lastWorker();
+	assert.notEqual(current, old);
+	// 古い Worker の待ち受けは外れているが、届いたとしても、いまの呼び出しは待ったままでいる
+	old.emit('message', {
+		type: 'error',
+		id: oldId,
+		message: '読み取り部品の準備に失敗しました',
+		moduleFailed: true,
+	});
+	assert.equal(current.terminated, false);
+	assert.equal(await outcome(Promise.race([second])), '待ったまま');
+});

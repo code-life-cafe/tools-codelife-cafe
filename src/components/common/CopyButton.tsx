@@ -1,7 +1,10 @@
 import { Check, Copy, X } from 'lucide-react';
 import { useCallback } from 'react';
 import { Button } from '@/components/ui/button';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
+import {
+	COPY_FAILED_BUTTON_CLASS,
+	useCopyFeedback,
+} from '@/lib/useCopyFeedback';
 
 interface CopyButtonProps {
 	text: string;
@@ -37,7 +40,7 @@ export default function CopyButton({
 			size={size}
 			onClick={handleCopy}
 			disabled={disabled}
-			className={`transition-all ${copied ? 'copy-flash text-safety border-safety/50' : ''} ${failed ? 'text-destructive border-destructive/50' : ''} ${className}`}
+			className={`transition-all ${copied ? 'copy-flash text-safety border-safety/50' : ''} ${className} ${failed ? COPY_FAILED_BUTTON_CLASS : ''}`}
 			aria-label={
 				failed
 					? 'コピーに失敗しました'

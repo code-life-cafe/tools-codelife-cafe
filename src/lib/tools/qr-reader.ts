@@ -437,7 +437,7 @@ export function evaluateCameraDetection(
 
 export type { DecodedSymbol as DecodeSymbolResult };
 
-/** Worker の読み込みに失敗したなど、Worker 自体が使えないときのエラー */
+/** Worker の読み込みや、中の読み取り部品の準備に失敗したなど、Worker 自体が使えないときのエラー */
 export class QrWorkerFailureError extends Error {
 	constructor() {
 		super(WORKER_FAILURE_MESSAGE);
@@ -485,17 +485,19 @@ function getWorker(): Worker {
 			new URL('../../workers/qr-reader.worker.ts', import.meta.url),
 			{ type: 'module' },
 		);
-		// 失敗した Worker は再利用せず、次回の呼び出しで作り直す
-		onWorkerFailure(created, () => {
-			created.terminate();
-			// 終了済みの Worker の失敗で、作り直した Worker の呼び出しを巻き込まない
-			if (worker !== created) return;
-			worker = null;
-			failPendingCalls(new QrWorkerFailureError());
-		});
+		onWorkerFailure(created, () => discardFailedWorker(created));
 		worker = created;
 	}
 	return worker;
+}
+
+/** 失敗した Worker は再利用せず、次回の呼び出しで作り直す。待っている呼び出しはエラーで終える */
+function discardFailedWorker(failed: Worker): void {
+	failed.terminate();
+	// 終了済みの Worker の失敗で、作り直した Worker の呼び出しを巻き込まない
+	if (worker !== failed) return;
+	worker = null;
+	failPendingCalls(new QrWorkerFailureError());
 }
 
 /** Worker を終了する。応答を待っている呼び出しは、待ち続けないようエラーで終える */
@@ -543,6 +545,12 @@ function callWorker(
 			if (msg.type === 'result') {
 				cleanup();
 				resolve(msg.symbols);
+			} else if (msg.moduleFailed) {
+				// 読み取り部品の準備に失敗した Worker は、何度読んでも失敗する。
+				// Worker を読み込めないときと同じに扱い、次の呼び出しで作り直す（#1048）
+				discardFailedWorker(w);
+				// 作り直しが済んだあとに届いた古い Worker の応答でも、この呼び出しは終える
+				if (pendingCalls.has(id)) fail(new QrWorkerFailureError());
 			} else {
 				fail(new Error(msg.message));
 			}

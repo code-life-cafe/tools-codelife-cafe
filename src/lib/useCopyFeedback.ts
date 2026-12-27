@@ -9,6 +9,14 @@ import { copyText } from './clipboard.ts';
 
 export type CopyFeedbackState = 'idle' | 'copied' | 'failed';
 
+/**
+ * コピーに失敗している間の、ボタンの配色（outline のボタン向け）。
+ * マウスを乗せたときの配色が勝つと赤い文字が消えるので、背景とともに乗せる前の色を保つ（#1045・#1048）。
+ * ダークでは outline の枠線の指定（dark:border-input）が勝つので、枠線も dark: を付けて赤にする。
+ */
+export const COPY_FAILED_BUTTON_CLASS =
+	'border-destructive/50 bg-background text-destructive hover:bg-background hover:text-destructive dark:border-destructive/50 dark:bg-background dark:hover:bg-background dark:hover:text-destructive';
+
 /** リセットタイマーの保持先（React非依存・単体テスト対象） */
 export type ResetHandle = { current: ReturnType<typeof setTimeout> | null };
 

@@ -1,6 +1,9 @@
 import { Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useCopyFeedback } from '@/lib/useCopyFeedback';
+import {
+	COPY_FAILED_BUTTON_CLASS,
+	useCopyFeedback,
+} from '@/lib/useCopyFeedback';
 import { cn } from '@/lib/utils';
 
 interface ShareSettingsButtonProps {
@@ -38,12 +41,7 @@ export default function ShareSettingsButton({
 			size={size}
 			onClick={() => void copy(getShareUrl())}
 			disabled={disabled}
-			className={cn(
-				className,
-				// 乗せたときの配色が勝つと赤が消えるので、背景とともに乗せる前の色を保つ
-				state === 'failed' &&
-					'border-destructive/50 bg-background text-destructive hover:bg-background hover:text-destructive dark:bg-background dark:hover:bg-background dark:hover:text-destructive',
-			)}
+			className={cn(className, state === 'failed' && COPY_FAILED_BUTTON_CLASS)}
 		>
 			<Share2 className={iconClassName} />
 			{bareLabel ? label : <span className={labelClassName}>{label}</span>}
