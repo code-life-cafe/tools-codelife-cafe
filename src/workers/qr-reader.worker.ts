@@ -9,17 +9,21 @@ import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 // 同一オリジンから配信する（Service Worker のランタイムキャッシュ対象）。
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
-let modulePrepared = false;
+let modulePreparation: Promise<unknown> | null = null;
 
-function ensureModulePrepared(): void {
-	if (modulePrepared) return;
-	prepareZXingModule({
+/**
+ * 読み取り部品（zxing_reader.wasm）の取得と準備を始め、終わりを待つ。2回目からは同じ結果を返す。
+ * 失敗は zxing-wasm の中でも覚えられ、同じ Worker では何度読んでも同じ失敗になるので、
+ * 失敗したら呼び出し側へ知らせて、Worker ごと作り直してもらう（#1048）。
+ */
+function prepareModule(): Promise<unknown> {
+	modulePreparation ??= prepareZXingModule({
 		overrides: {
 			locateFile: () => zxingWasmUrl,
 		},
-		fireImmediately: false,
+		fireImmediately: true,
 	});
-	modulePrepared = true;
+	return modulePreparation;
 }
 
 export type DecodedSymbol = {
@@ -34,7 +38,7 @@ export async function decodeSymbols(
 	source: ImageData | Blob,
 	options?: { maxSymbols?: number },
 ): Promise<DecodedSymbol[]> {
-	ensureModulePrepared();
+	await prepareModule();
 
 	const results = await readBarcodes(source, {
 		formats: ['QRCode'],
@@ -73,6 +77,8 @@ export type WorkerErrorMessage = {
 	id: string;
 	message: string;
 	fileName?: string;
+	/** 読み取り部品の準備に失敗した。この Worker では読み取れないので、作り直す */
+	moduleFailed?: true;
 };
 
 export type WorkerResponse = WorkerResultMessage | WorkerErrorMessage;
@@ -81,6 +87,20 @@ export type WorkerResponse = WorkerResultMessage | WorkerErrorMessage;
 
 self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
 	const req = e.data;
+
+	// 画像やフレームの中身による失敗と分けるため、読み取り部品の準備を先に確かめる
+	try {
+		await prepareModule();
+	} catch {
+		self.postMessage({
+			type: 'error',
+			id: req.id,
+			message: '読み取り部品の準備に失敗しました',
+			fileName: 'fileName' in req ? req.fileName : undefined,
+			moduleFailed: true,
+		} satisfies WorkerErrorMessage);
+		return;
+	}
 
 	try {
 		if (req.type === 'decodeFrame') {

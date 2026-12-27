@@ -17,6 +17,7 @@ import {
 	type PromptTask,
 	type SpreadsheetInputFormat,
 } from '@/lib/tools/ai-spreadsheet-prompt';
+import { COPY_FAILED_BUTTON_CLASS } from '@/lib/useCopyFeedback';
 
 const SAMPLE_DATA = `商品名\tカテゴリ\t売上\t粗利率\nコーヒー豆A\t食品\t128000\t32%\nマグカップ\t雑貨\t54000\t45%\nギフトセット\t食品\t212000\t38%`;
 
@@ -172,9 +173,7 @@ export function AiSpreadsheetPrompt() {
 							size="sm"
 							onClick={copyPrompt}
 							disabled={!result.prompt}
-							className={
-								copyFailed ? 'text-destructive border-destructive/50' : ''
-							}
+							className={copyFailed ? COPY_FAILED_BUTTON_CLASS : ''}
 						>
 							{copyFailed ? (
 								<X className="size-4" />

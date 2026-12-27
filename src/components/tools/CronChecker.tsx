@@ -44,6 +44,7 @@ import {
 	toSystemdOnCalendar,
 } from '@/lib/tools/cron-checker';
 import { isValidTimeZone } from '@/lib/tools/unix-time';
+import { COPY_FAILED_BUTTON_CLASS } from '@/lib/useCopyFeedback';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { cronCheckerTool } from '@/lib/webmcp/tools/cron-checker.webmcp';
 
@@ -512,9 +513,7 @@ export default function CronChecker() {
 							variant="outline"
 							size="sm"
 							onClick={handleCopyShare}
-							className={
-								shareCopyFailed ? 'text-destructive border-destructive/50' : ''
-							}
+							className={shareCopyFailed ? COPY_FAILED_BUTTON_CLASS : ''}
 						>
 							{shareCopyFailed
 								? 'コピーに失敗しました'

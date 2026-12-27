@@ -10,6 +10,7 @@ import { copyText } from '@/lib/clipboard';
 import { downloadBlob } from '@/lib/download';
 import { generateCsvOutput } from '@/lib/phone-formatter/bulk';
 import type { ParseResult } from '@/lib/phone-formatter/types';
+import { COPY_FAILED_BUTTON_CLASS } from '@/lib/useCopyFeedback';
 
 interface ExportButtonsProps {
 	results: ParseResult[];
@@ -131,7 +132,7 @@ export default function ExportButtons({
 			<Button
 				onClick={handleCopyClipboard}
 				variant="outline"
-				className={`gap-2 ${copyClipFailed ? 'text-destructive border-destructive/50' : ''}`}
+				className={`gap-2 ${copyClipFailed ? COPY_FAILED_BUTTON_CLASS : ''}`}
 				aria-label="E.164番号一覧をクリップボードにコピー"
 			>
 				{copyClipFailed ? (
