@@ -2,7 +2,7 @@ import { AlertTriangle, Loader2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
-import { decodeImageFile } from '@/lib/tools/qr-reader';
+import { decodeImageFile, QrWorkerFailureError } from '@/lib/tools/qr-reader';
 
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 1ファイルあたり15MB
@@ -96,10 +96,12 @@ export default function ImageUploader({
 			const queue = [files];
 			queueRef.current = queue;
 			let hasEmptyBatch = false;
+			let workerFailure: string | null = null;
 
 			// 読み取り中に push された分も、続けてこのループが読む
 			for (const batchFiles of queue) {
 				let detectedAny = false;
+				let workerFailed = false;
 
 				for (const file of batchFiles) {
 					setBatch((prev) =>
@@ -110,8 +112,13 @@ export default function ImageUploader({
 					try {
 						const symbols = await decodeImageFile(file.name, file);
 						values = symbols.map((s) => s.text);
-					} catch {
-						// 破損ファイル等はスキップして続行
+					} catch (e) {
+						// 破損ファイル等はスキップして続行。
+						// 読み取り部品が使えなかった画像は、QRコードの有無が分からないので分けて伝える
+						if (e instanceof QrWorkerFailureError) {
+							workerFailed = true;
+							workerFailure = e.message;
+						}
 					}
 					// 待っている間に止められた場合は、結果を破棄して終える
 					if (queueRef.current !== queue) return;
@@ -127,11 +134,12 @@ export default function ImageUploader({
 					setBatch((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
 				}
 
-				if (!detectedAny) hasEmptyBatch = true;
+				if (!detectedAny && !workerFailed) hasEmptyBatch = true;
 			}
 
 			stopReading();
 			setZeroDetectHint(hasEmptyBatch);
+			if (workerFailure) setError(workerFailure);
 		},
 		[validateBatch, singleResult, stopReading],
 	);

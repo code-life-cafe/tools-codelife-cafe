@@ -548,9 +548,8 @@ function callWorker(
 			} else if (msg.moduleFailed) {
 				// 読み取り部品の準備に失敗した Worker は、何度読んでも失敗する。
 				// Worker を読み込めないときと同じに扱い、次の呼び出しで作り直す（#1048）
+				// 待っている呼び出しは、この呼び出しも含めてここで終わる
 				discardFailedWorker(w);
-				// 作り直しが済んだあとに届いた古い Worker の応答でも、この呼び出しは終える
-				if (pendingCalls.has(id)) fail(new QrWorkerFailureError());
 			} else {
 				fail(new Error(msg.message));
 			}

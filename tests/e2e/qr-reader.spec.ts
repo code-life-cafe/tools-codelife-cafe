@@ -140,7 +140,7 @@ test.describe('QRコード読み取りツール', () => {
 		});
 	});
 
-	test('Workerを読み込めなくても画像の読み取りが終わる（#880 候補1）', async ({
+	test('Workerを読み込めなくても画像の読み取りが終わり、理由を出す（#880 候補1・#1061）', async ({
 		page,
 		createToolPage,
 	}) => {
@@ -158,10 +158,90 @@ test.describe('QRコード読み取りツール', () => {
 			.getByLabel('QRコード画像を選択')
 			.setInputFiles(fixture('single-qr.png'));
 
-		// 結果が返らないまま「読み取り中」で止まらず、0件のヒントまで進む
-		await expect(page.getByText('QRコードが見つかりませんでした')).toBeVisible({
-			timeout: 15000,
-		});
+		// 結果が返らないまま「処理中」で止まらず、QRコードがないときとは別の理由を出す
+		await expect(
+			page.getByRole('alert').filter({ hasText: '処理の準備に失敗しました' }),
+		).toBeVisible({ timeout: 15000 });
+		await expect(page.getByText(/^処理中:/)).toHaveCount(0);
+		await expect(page.getByText('QRコードが見つかりませんでした')).toHaveCount(
+			0,
+		);
+	});
+
+	test('読み取り部品（wasm）を取得できないと、画像の読み取りはQRコードがないときと別の理由を出し、直れば読み取れる（#1061）', async ({
+		page,
+		createToolPage,
+	}) => {
+		let broken = true;
+		await page
+			.context()
+			.route('**/zxing_reader*.wasm', (route) =>
+				broken ? route.abort() : route.continue(),
+			);
+		await createToolPage('qr-reader').goto();
+
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		const input = page.getByLabel('QRコード画像を選択');
+		const alert = page
+			.getByRole('alert')
+			.filter({ hasText: '処理の準備に失敗しました' });
+		const hint = page.getByText('QRコードが見つかりませんでした');
+		const items = page
+			.getByRole('list', { name: 'QRコード読み取り結果一覧' })
+			.getByRole('listitem');
+
+		await input.setInputFiles([
+			fixture('single-qr.png'),
+			fixture('wifi-qr.png'),
+		]);
+		await expect(alert).toBeVisible({ timeout: 15000 });
+		await expect(page.getByText(/^処理中:/)).toHaveCount(0);
+		await expect(hint).toHaveCount(0);
+
+		// 部品を取得できるようになったら、読み込み直さなくても読み取れ、前の理由は消える
+		broken = false;
+		await input.setInputFiles(fixture('single-qr.png'));
+		await expect(items).toHaveCount(1, { timeout: 15000 });
+		await expect(alert).toHaveCount(0);
+
+		// QRコードのない画像の案内は変わらない
+		await input.setInputFiles(fixture('not-a-qr.png'));
+		await expect(hint).toBeVisible({ timeout: 15000 });
+		await expect(alert).toHaveCount(0);
+	});
+
+	test('一部の画像だけ読み取り部品の準備に失敗しても、読めた結果を残して理由を出す（#1061）', async ({
+		page,
+		createToolPage,
+	}) => {
+		// 1つ目の Worker だけ読み込めず、作り直した Worker は動く
+		let workers = 0;
+		await page.context().route('**/qr-reader.worker*.js', (route) =>
+			++workers === 1
+				? route.fulfill({
+						contentType: 'text/javascript',
+						body: "throw new Error('e2e: worker load failure');",
+					})
+				: route.continue(),
+		);
+		await createToolPage('qr-reader').goto();
+
+		await page.getByRole('tab', { name: '画像から読み取り' }).click();
+		await page
+			.getByLabel('QRコード画像を選択')
+			.setInputFiles([fixture('single-qr.png'), fixture('wifi-qr.png')]);
+
+		await expect(
+			page.getByRole('alert').filter({ hasText: '処理の準備に失敗しました' }),
+		).toBeVisible({ timeout: 15000 });
+		const items = page
+			.getByRole('list', { name: 'QRコード読み取り結果一覧' })
+			.getByRole('listitem');
+		await expect(items).toHaveCount(1);
+		await expect(items).toContainText('wifi-qr.png');
+		await expect(page.getByText('QRコードが見つかりませんでした')).toHaveCount(
+			0,
+		);
 	});
 
 	test('非対応形式のファイルはエラー文を role="alert" で伝え、名前付きの閉じるボタンで消せる（#880 候補9）', async ({
@@ -1210,27 +1290,6 @@ test.describe('QRコード読み取りツール: カメラ計測（tool_run連�
 				.getByRole('listitem'),
 		).toHaveCount(1, { timeout: 15000 });
 		expect((await readState()).workers).toBe(4);
-	});
-
-	test('読み取り部品（wasm）を取得できなくても、画像の読み取りは理由を出して終わる（#1048）', async ({
-		page,
-		createToolPage,
-	}) => {
-		await page
-			.context()
-			.route('**/zxing_reader*.wasm', (route) => route.abort());
-		const toolPage = createToolPage('qr-reader');
-		await toolPage.goto();
-
-		await page.getByRole('tab', { name: '画像から読み取り' }).click();
-		await page
-			.getByLabel('QRコード画像を選択')
-			.setInputFiles(fixture('single-qr.png'));
-
-		// 「読み取り中」で止まらず、0件のヒントまで進む
-		await expect(page.getByText('QRコードが見つかりませんでした')).toBeVisible({
-			timeout: 15000,
-		});
 	});
 
 	test('カメラの起動中に画像を貼り付けると、カメラを止めて貼り付けた画像を読み取る（#1005）', async ({

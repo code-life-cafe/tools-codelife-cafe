@@ -277,23 +277,35 @@ test('読み取り部品の準備の失敗は続いた回数に数え、読め�
 	assert.equal(shouldGiveUpWorker(count), true);
 });
 
-test('作り直したあとに届いた古い Worker の準備失敗では、新しい Worker の呼び出しを巻き込まない（#1048）', async () => {
-	const first = decodeFrame(frame);
+test('準備に失敗した Worker から2件目の準備失敗が遅れて届いても、作り直した Worker の呼び出しを巻き込まない（#1048・#1061）', async () => {
+	const calls = [decodeFrame(frame), decodeImageFile('a.png', image)];
 	const old = lastWorker();
-	const oldId = old.posted[0].id;
-	old.emit('error');
-	assert.ok((await outcome(first)) instanceof QrWorkerFailureError);
-
-	const second = decodeFrame(frame);
-	const current = lastWorker();
-	assert.notEqual(current, old);
-	// 古い Worker の待ち受けは外れているが、届いたとしても、いまの呼び出しは待ったままでいる
-	old.emit('message', {
+	const [firstId, secondId] = old.posted.map(({ id }) => id);
+	const moduleFailure = (id: string) => ({
 		type: 'error',
-		id: oldId,
+		id,
 		message: '読み取り部品の準備に失敗しました',
 		moduleFailed: true,
 	});
+
+	// 1件目の準備失敗で、同じ Worker を待つ呼び出しはどちらも終わり、Worker は使い回さない
+	old.emit('message', moduleFailure(firstId));
+	for (const call of calls) {
+		assert.ok((await outcome(call)) instanceof QrWorkerFailureError);
+	}
+
+	const next = decodeFrame(frame);
+	const current = lastWorker();
+	assert.notEqual(current, old);
+	old.emit('message', moduleFailure(secondId));
 	assert.equal(current.terminated, false);
-	assert.equal(await outcome(Promise.race([second])), '待ったまま');
+	assert.equal(await outcome(Promise.race([next])), '待ったまま');
+
+	// 新しい Worker の呼び出しは、そのまま読み取れる
+	current.emit('message', {
+		type: 'result',
+		id: current.posted[0].id,
+		symbols: [{ text: 'ok' }],
+	});
+	assert.deepEqual(await outcome(next), [{ text: 'ok' }]);
 });
