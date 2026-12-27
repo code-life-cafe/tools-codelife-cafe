@@ -99,8 +99,9 @@ test('ページの最後で読み込むスクリプトからは、共有URLの�
 			contentType: 'text/javascript',
 			body: `
 				window.__seenUrls = [location.href];
-				for (const type of ['hashchange', 'load', 'pageshow']) {
-					window.addEventListener(type, () => window.__seenUrls.push(location.href));
+				// # だけが違うURLへ移ると、ブラウザは hashchange より先に popstate を出す
+				for (const type of ['popstate', 'hashchange', 'load', 'pageshow']) {
+					window.addEventListener(type, () => window.__seenUrls.push(type + ' ' + location.href));
 				}
 				setInterval(() => window.__seenUrls.push(location.href), 50);
 			`,

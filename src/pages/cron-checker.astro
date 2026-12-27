@@ -24,7 +24,10 @@ if (!toolEntry) {
         window.dispatchEvent(new Event('cron-shared-expression'));
       };
       take();
-      // 開いたままのページで # より後ろだけが違う共有URLへ移ったとき（ページは読み直されない）
+      // 開いたままのページで # より後ろだけが違う共有URLへ移ったとき（ページは読み直されない）。
+      // ブラウザは hashchange より先に popstate を出すので、両方で取り出す。
+      // ここで先に登録しておくと、あとから読み込まれるスクリプトの待ち受けより先に動く
+      window.addEventListener('popstate', take);
       window.addEventListener('hashchange', take);
     })();
   </script>
