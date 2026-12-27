@@ -41,13 +41,186 @@ test('明示操作時だけ検証済みcron式の共有URLをコピーする', a
 	await expect(page.locator('html')).not.toHaveAttribute('data-copied-share');
 	expect(page.url()).toBe(originalUrl);
 	await share.click();
-	const expected = new URL(originalUrl);
-	expected.searchParams.set('expr', '*/5 * * * * *');
 	await expect(page.locator('html')).toHaveAttribute(
 		'data-copied-share',
-		expected.toString(),
+		/#expr=/,
+	);
+	// 式は # より後ろに入れ、クエリには入れない（#1055）。ほかのクエリは残す
+	const copied = new URL(
+		(await page.locator('html').getAttribute('data-copied-share')) ?? '',
+	);
+	expect(copied.pathname).toBe(new URL(originalUrl).pathname);
+	expect(copied.search).toBe('?keep=1');
+	expect(new URLSearchParams(copied.hash.slice(1)).get('expr')).toBe(
+		'*/5 * * * * *',
 	);
 	expect(page.url()).toBe(originalUrl);
+});
+
+test('共有URLを開くと式が入り、式はサーバーへのリクエストに含まれず、アドレスバーにも残らない（#1055）', async ({
+	page,
+}) => {
+	const marker = '37 13 * * 4';
+	const requests: string[] = [];
+	page.on('request', (request) => {
+		requests.push(`${request.url()}\n${request.postData() ?? ''}`);
+	});
+	await page.goto(`/cron-checker/#expr=${encodeURIComponent(marker)}`);
+	await expect(page.getByLabel('cron式', { exact: true })).toHaveValue(marker);
+	await expect(page.getByTestId('cron-description')).toContainText('13:37');
+	expect(new URL(page.url()).hash).toBe('');
+	// ページと部品の取得が落ち着いてから、すべてのリクエストのURLと本文を調べる
+	await page.waitForLoadState('networkidle');
+	expect(requests.length).toBeGreaterThan(0);
+	for (const request of requests) {
+		// % の並びが壊れたリクエストがあっても調べられるよう、そのままの文字と、戻した文字の両方を見る
+		const forms = [request, request.replace(/\+/g, ' ')];
+		try {
+			forms.push(decodeURIComponent(request.replace(/\+/g, ' ')));
+		} catch {
+			// 戻せないリクエストは、そのままの文字で調べる
+		}
+		for (const form of forms) {
+			expect(form).not.toContain(marker);
+			expect(form).not.toContain(encodeURIComponent(marker));
+			expect(form).not.toContain('expr=');
+		}
+	}
+});
+
+// 本番では、ページの最後で読み込むアクセス解析（defer のスクリプト）が、ページのURLを読む。
+// E2E の build にはそのスクリプトがないので、同じ場所に、URLを記録するだけのスクリプトを足して確かめる。
+// 式は読み込みの途中でアドレスバーから消すので、あとから動くスクリプトが location を読んでも入っていない。
+// 確かめる範囲は location だけ。読み込みの計測の記録（performance の navigation エントリの name）には、
+// 開いたときの # つきのURLが残り、ページ側では消せない（Chromium で実測）
+test('ページの最後で読み込むスクリプトが location を読んでも、共有URLの式は入っていない（#1055）', async ({
+	page,
+}) => {
+	await page.route('**/__e2e-late-script.js', (route) =>
+		route.fulfill({
+			contentType: 'text/javascript',
+			body: `
+				window.__seenUrls = [location.href];
+				// # だけが違うURLへ移ると、ブラウザは hashchange より先に popstate を出す
+				for (const type of ['popstate', 'hashchange', 'load', 'pageshow']) {
+					window.addEventListener(type, () => window.__seenUrls.push(type + ' ' + location.href));
+					// capture の待ち受けでも同じ
+					window.addEventListener(type, () => window.__seenUrls.push(type + ' capture ' + location.href), true);
+				}
+				setInterval(() => window.__seenUrls.push(location.href), 50);
+			`,
+		}),
+	);
+	await page.route(/\/cron-checker\/(\?|$)/, async (route) => {
+		const response = await route.fetch();
+		const html = await response.text();
+		expect(html).toContain('</body>');
+		await route.fulfill({
+			response,
+			body: html.replace(
+				'</body>',
+				'<script defer src="/__e2e-late-script.js"></script></body>',
+			),
+		});
+	});
+	const seen = () =>
+		page.evaluate(
+			() => (window as unknown as { __seenUrls: string[] }).__seenUrls,
+		);
+
+	await page.goto('/cron-checker/?keep=1#expr=37+13+*+*+4');
+	const input = page.getByLabel('cron式', { exact: true });
+	await expect(input).toHaveValue('37 13 * * 4');
+	// ほかのクエリは残し、# より後ろだけを消す
+	expect(page.url()).toMatch(/\/cron-checker\/\?keep=1$/);
+
+	// 開いたままのページで、# より後ろだけが違う共有URLへ移ったとき
+	await page.evaluate(() => {
+		window.location.hash = 'expr=0+18+*+*+5';
+	});
+	await expect(input).toHaveValue('0 18 * * 5');
+	await expect.poll(() => new URL(page.url()).hash).toBe('');
+
+	const urls = await seen();
+	expect(urls.length).toBeGreaterThan(3);
+	for (const url of urls) expect(url).not.toContain('expr');
+});
+
+test('以前の形（?expr=）で開いたページから作る共有URLは、式をクエリに残さない（#1055）', async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: {
+				writeText: async (text: string) => {
+					document.documentElement.dataset.copiedShare = text;
+				},
+			},
+		});
+	});
+	await page.goto('/cron-checker/?expr=0+9+*+*+1-5&keep=1');
+	const input = page.getByLabel('cron式', { exact: true });
+	await expect(input).toHaveValue('0 9 * * 1-5');
+	await input.fill('30 6 * * *');
+	await page.getByRole('button', { name: '共有URLをコピー' }).click();
+	await expect(page.locator('html')).toHaveAttribute(
+		'data-copied-share',
+		/#expr=/,
+	);
+	const copied = new URL(
+		(await page.locator('html').getAttribute('data-copied-share')) ?? '',
+	);
+	expect(copied.search).toBe('?keep=1');
+	expect(new URLSearchParams(copied.hash.slice(1)).get('expr')).toBe(
+		'30 6 * * *',
+	);
+});
+
+test('開いたままのページで # より後ろだけが変わっても、式が入る。壊れた値では止まらない（#1055）', async ({
+	page,
+}) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	await page.goto('/cron-checker/');
+	const input = page.getByLabel('cron式', { exact: true });
+	await page.evaluate(() => {
+		window.location.hash = 'expr=0+18+*+*+5';
+	});
+	await expect(input).toHaveValue('0 18 * * 5');
+	// 式ではない値は、手で入力したときと同じようにエラーを出す
+	await page.evaluate(() => {
+		window.location.hash = 'expr=%E3%81%ZZ%25not-cron';
+	});
+	await expect(page.getByRole('alert')).toBeVisible();
+	// 式のない # では、入力を変えない
+	const before = await input.inputValue();
+	await page.evaluate(() => {
+		window.location.hash = 'result';
+	});
+	await expect.poll(() => new URL(page.url()).hash).toBe('#result');
+	await expect(input).toHaveValue(before);
+	expect(errors).toEqual([]);
+});
+
+test('以前の形（?expr=）で開いて式を書きかえたあと、# だけが変わっても、入力はクエリの式に戻らない（#1055）', async ({
+	page,
+}) => {
+	await page.goto('/cron-checker/?expr=0+9+*+*+1-5');
+	const input = page.getByLabel('cron式', { exact: true });
+	await expect(input).toHaveValue('0 9 * * 1-5');
+	await input.fill('30 6 * * *');
+	// 「本文へスキップ」と同じ、式のない # への移動
+	await page.evaluate(() => {
+		window.location.hash = 'main';
+	});
+	await expect.poll(() => new URL(page.url()).hash).toBe('#main');
+	await page.evaluate(() => {
+		window.location.hash = 'result';
+	});
+	await expect.poll(() => new URL(page.url()).hash).toBe('#result');
+	await expect(input).toHaveValue('30 6 * * *');
+	await expect(page.getByTestId('cron-description')).toContainText('6:30');
 });
 
 test.describe('cron式チェッカー', () => {

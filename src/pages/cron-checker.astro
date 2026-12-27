@@ -10,5 +10,29 @@ if (!toolEntry) {
 ---
 
 <ToolLayout tool={toolEntry}>
+  <script is:inline slot="layout-init">
+    // 共有URLの式（# より後ろの expr）を、ページの読み込みの途中で取り出し、アドレスバーから消す（#1055）。
+    // # より後ろは、ページを取得するリクエストに入らない。ここですぐ消すのは、あとから動くスクリプト
+    // （ページの最後で読み込むアクセス解析など）が、location からページのURLと一緒に式を読む機会を減らすため。
+    // defer のスクリプトより先に動くよう、is:inline のまま置く。式は CronChecker が受け取る。
+    // 消せないもの: 読み込みの計測の記録（performance の navigation エントリの name）には、開いたときの
+    // # つきのURLが残る。あとから動くスクリプトがそれを読んで送るかどうかは、このページからは決められない。
+    (() => {
+      const take = () => {
+        const expression = new URLSearchParams(location.hash.slice(1)).get('expr');
+        if (!expression) return;
+        history.replaceState(history.state, '', location.pathname + location.search);
+        window.__cronSharedExpression = expression;
+        window.dispatchEvent(new Event('cron-shared-expression'));
+      };
+      take();
+      // 開いたままのページで # より後ろだけが違う共有URLへ移ったとき（ページは読み直されない）。
+      // ブラウザは hashchange より先に popstate を出すので、両方で取り出す。
+      // ここで先に、capture で登録しておくと、あとから読み込まれるスクリプトの popstate の待ち受けより
+      // 先に動く（イベントが持つ移動先のURLや、Navigation API までは隠せない）
+      window.addEventListener('popstate', take, true);
+      window.addEventListener('hashchange', take);
+    })();
+  </script>
   <CronCheckerTool client:load />
 </ToolLayout>

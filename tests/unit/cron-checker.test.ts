@@ -4,10 +4,12 @@ import { test } from 'node:test';
 import {
 	CronParseError,
 	describeCronJapanese,
+	encodeCronShareFragment,
 	generateCronFromJapanese,
 	getNextRunTimes,
 	lintCronSchedule,
 	parseCronExpression,
+	readCronSharedExpression,
 	toAwsEventBridgeCron,
 	toCrontabLine,
 	toGithubActionsSchedule,
@@ -912,3 +914,60 @@ for (const expression of [
 		assert.deepEqual([...runs].sort().slice(0, count), expected);
 	});
 }
+
+test('共有URLの式は、フラグメントに入れて、同じ式で取り出せる（#1055）', () => {
+	for (const expression of [
+		'*/5 * * * * *',
+		'0 9 * * 1-5',
+		'0 0 1,15 * ?',
+		'0 0 * * MON#1',
+		'a=b&c=d #x +y %20 日本語',
+	]) {
+		const fragment = encodeCronShareFragment(expression);
+		assert.doesNotMatch(fragment, /[#\s]/, '# や空白をそのまま含まない');
+		assert.equal(readCronSharedExpression(`#${fragment}`, ''), expression);
+		assert.equal(readCronSharedExpression(fragment, ''), expression);
+		// 実際のURLに入れて、ブラウザと同じ規則で読み直しても同じ式になり、クエリには入らない
+		const url = new URL('https://tools.codelife.cafe/cron-checker/?keep=1');
+		url.hash = fragment;
+		const reopened = new URL(url.toString());
+		assert.equal(reopened.search, '?keep=1');
+		assert.equal(
+			readCronSharedExpression(reopened.hash, reopened.search),
+			expression,
+		);
+	}
+});
+
+test('以前の形（?expr=）の共有URLも同じ式で開き、両方あればフラグメントを使う（#1055）', () => {
+	assert.equal(
+		readCronSharedExpression('', '?expr=*/15+*+*+*+*'),
+		'*/15 * * * *',
+	);
+	assert.equal(
+		readCronSharedExpression('', '?expr=0%2011%20*%20*%201'),
+		'0 11 * * 1',
+	);
+	assert.equal(
+		readCronSharedExpression('#expr=0+9+*+*+1', '?expr=0+0+*+*+*'),
+		'0 9 * * 1',
+	);
+	// フラグメントが別の用途（ページ内の位置など）なら、クエリを見る
+	assert.equal(
+		readCronSharedExpression('#result', '?keep=1&expr=0+0+*+*+*'),
+		'0 0 * * *',
+	);
+});
+
+test('共有URLに式がない・空・壊れた値でも、例外にならない（#1055）', () => {
+	assert.equal(readCronSharedExpression('', ''), null);
+	assert.equal(readCronSharedExpression('#', '?'), null);
+	assert.equal(readCronSharedExpression('#result', '?keep=1'), null);
+	assert.equal(readCronSharedExpression('#expr=', '?expr='), null);
+	assert.equal(readCronSharedExpression('#expr', ''), null);
+	// 壊れた % の並びは、URLSearchParams の規則どおりそのままの文字として読む（例外にしない）
+	assert.equal(readCronSharedExpression('#expr=%E3%81%ZZ%', ''), '\uFFFD%ZZ%');
+	assert.equal(readCronSharedExpression('', '?expr=%'), '%');
+	const long = '*'.repeat(100_000);
+	assert.equal(readCronSharedExpression(`#expr=${long}`, ''), long);
+});

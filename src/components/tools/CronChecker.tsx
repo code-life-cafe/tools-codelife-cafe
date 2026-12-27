@@ -32,10 +32,12 @@ import {
 	CronParseError,
 	type CronSchedule,
 	describeCronJapanese,
+	encodeCronShareFragment,
 	generateCronFromJapanese,
 	getNextRunTimes,
 	lintCronSchedule,
 	parseCronExpression,
+	readCronSharedExpression,
 	toAwsEventBridgeCron,
 	toCrontabLine,
 	toGithubActionsSchedule,
@@ -44,6 +46,16 @@ import {
 import { isValidTimeZone } from '@/lib/tools/unix-time';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { cronCheckerTool } from '@/lib/webmcp/tools/cron-checker.webmcp';
+
+/** cron-checker.astro のスクリプトが、共有URLの式を取り出したときに出す知らせ */
+const CRON_SHARED_EXPRESSION_EVENT = 'cron-shared-expression';
+
+declare global {
+	interface Window {
+		/** 共有URLの # より後ろから取り出した式（cron-checker.astro が入れ、CronChecker が受け取って消す） */
+		__cronSharedExpression?: string;
+	}
+}
 
 const PRESETS: { label: string; expr: string }[] = [
 	{ label: '毎分', expr: '* * * * *' },
@@ -133,9 +145,26 @@ export default function CronChecker() {
 	}, []);
 
 	useEffect(() => {
-		const params = new URLSearchParams(window.location.search);
-		const exprParam = params.get('expr');
-		if (exprParam) setInput(exprParam);
+		// 共有URLの式（# より後ろ）は、cron-checker.astro のスクリプトが読み込みの途中で取り出して
+		// アドレスバーから消し、ここへ渡す。
+		const takeShared = () => {
+			const shared = window.__cronSharedExpression;
+			window.__cronSharedExpression = undefined;
+			if (shared) setInput(shared);
+			return Boolean(shared);
+		};
+		// 開いたときだけ、以前の形（?expr=）の共有URLも同じ式で開く。
+		// あとから # が変わったとき（「本文へスキップ」など）に、クエリの式で入力を上書きしない
+		if (!takeShared()) {
+			const legacy = readCronSharedExpression(
+				window.location.hash,
+				window.location.search,
+			);
+			if (legacy) setInput(legacy);
+		}
+		window.addEventListener(CRON_SHARED_EXPRESSION_EVENT, takeShared);
+		return () =>
+			window.removeEventListener(CRON_SHARED_EXPRESSION_EVENT, takeShared);
 	}, []);
 
 	const parseResult = useMemo(():
@@ -197,7 +226,9 @@ export default function CronChecker() {
 	const handleCopyShare = async () => {
 		if (!schedule) return;
 		const url = new URL(window.location.href);
-		url.searchParams.set('expr', schedule.raw);
+		// 以前の形（?expr=）で開いたページから作っても、式をクエリに残さない
+		url.searchParams.delete('expr');
+		url.hash = encodeCronShareFragment(schedule.raw);
 		const ok = await copyText(url.toString());
 		if (ok) {
 			setShareCopyFailed(false);
