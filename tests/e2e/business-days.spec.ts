@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/base';
 
 test.describe('営業日計算', () => {
-	test.beforeEach(async ({ page, createToolPage }) => {
+	test.beforeEach(async ({ createToolPage }) => {
 		await createToolPage('business-days').goto();
 	});
 
