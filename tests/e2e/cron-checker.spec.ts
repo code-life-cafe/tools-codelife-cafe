@@ -106,7 +106,7 @@ test('ページの最後で読み込むスクリプトからは、共有URLの�
 			`,
 		}),
 	);
-	await page.route('**/cron-checker/', async (route) => {
+	await page.route(/\/cron-checker\/(\?|$)/, async (route) => {
 		const response = await route.fetch();
 		const html = await response.text();
 		expect(html).toContain('</body>');
