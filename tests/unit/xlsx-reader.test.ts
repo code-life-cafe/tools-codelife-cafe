@@ -462,6 +462,19 @@ test('parseXlsx - 時刻だけの書式で1日未満の値は、時刻だけに�
 	assert.deepEqual(result.sheets[0].rows, [xfs.map(() => '09:00:00')]);
 });
 
+test('parseXlsx - 日本語環境の時刻の書式 32・33 でも、値が1日以上なら日付を落とさない（#1103）', async () => {
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			cellXfs: '<xf numFmtId="32"/><xf numFmtId="33"/>',
+			cells:
+				'<c r="A1" s="0"><v>46384</v></c><c r="B1" s="1"><v>46384.375</v></c>',
+		}),
+	);
+	assert.deepEqual(result.sheets[0].rows, [
+		['2026-12-28', '2026-12-28 09:00:00'],
+	]);
+});
+
 test('parseXlsx - 時刻だけの書式の境界値（0・秒つき・23:59:59）（#1103）', async () => {
 	const result = await parseXlsx(
 		buildJapaneseWorkbook({

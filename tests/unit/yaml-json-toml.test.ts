@@ -935,3 +935,51 @@ test('JSONの整数: 長い文字列・大きい入力でも、探す時間は�
 	assert.deepEqual(findLossyJsonIntegerPaths(long), ['id']);
 	assert.ok(performance.now() - start < 2000);
 });
+
+test('整数: 書き出す桁は同じでも、数値にした時点で丸めが起きる整数は、どの入力・出力でも止める（#1107）', () => {
+	// 1234567890123456800 を数値にすると 1234567890123456768 になる。
+	// JSON・YAML へは元の桁で書かれるが、TOML へは 1234567890123456768.0 と書かれる
+	const inputs = {
+		json: '{"id": 1234567890123456800, "big": 12345678901234567000}',
+		yaml: 'id: 1234567890123456800\nbig: 12345678901234567000\n',
+		toml: 'id = 1234567890123456800\nbig = 1234567890123456700\n',
+	} as const;
+	for (const from of ['json', 'yaml', 'toml'] as const) {
+		for (const to of ['toml', 'yaml', 'json'] as const) {
+			const result = convertFormats(from, to, inputs[from], DEFAULT_OPTS);
+			assert.equal(result.ok, false, `${from} → ${to}`);
+			if (!result.ok) {
+				assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+				assert.match(result.error, /: id, big。/, `${from} → ${to}`);
+			}
+		}
+	}
+});
+
+test('整数: 2^53 は丸めが起きないので、TOML へも同じ値で出力する（小数の書き方になる。#1107）', () => {
+	for (const [from, input] of [
+		['json', '{"c": 9007199254740992}'],
+		['yaml', 'c: 9007199254740992\n'],
+		['toml', 'c = 9007199254740992\n'],
+	] as const) {
+		const result = convertFormats(from, 'toml', input, DEFAULT_OPTS);
+		assert.equal(result.ok, true, from);
+		if (result.ok) assert.equal(result.output, 'c = 9007199254740992.0\n');
+	}
+});
+
+test('TOMLの整数: 64ビットに収まらない整数も、構文エラーではなく整数の大きさを理由に止める（#1107）', () => {
+	for (const input of [
+		'id = 9223372036854775807\n',
+		'id = 9223372036854775808\n',
+		'id = 99999999999999999999\n',
+		'id = -99999999999999999999\n',
+	]) {
+		const result = convertFormats('toml', 'json', input, DEFAULT_OPTS);
+		assert.equal(result.ok, false, input);
+		if (!result.ok) {
+			assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+			assert.match(result.error, /: id。/);
+		}
+	}
+});

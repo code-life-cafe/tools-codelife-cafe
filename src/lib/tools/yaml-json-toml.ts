@@ -114,12 +114,16 @@ function yamlIntTokenToBigInt(token: string): bigint | null {
 
 /**
  * 整数を JavaScript の数値にして書き出すと、元の桁と違う値になるかどうか。
- * 2^60（1152921504606846976）のように、数値としては丸めが起きなくても、
- * 書き出すと 1152921504606847000 になる値も「変わる」に含める。
+ * 次のどちらかなら「変わる」。
+ * - 数値にした時点で丸めが起きる（1234567890123456800 は 1234567890123456768 になる。
+ *   JSON・YAML へは元の桁で書かれるが、TOML へは丸めたあとの桁で書かれる）
+ * - 丸めは起きないが、書き出した桁が違う（2^60 の 1152921504606846976 は
+ *   1152921504606847000 と書かれる）
  */
 function changesWhenWrittenAsNumber(exact: bigint, value: number): boolean {
 	if (Number.isSafeInteger(value)) return false;
-	return String(value) !== exact.toString();
+	if (!Number.isFinite(value)) return true;
+	return BigInt(value) !== exact || String(value) !== exact.toString();
 }
 
 // 既存のCOREスキーマで整数と判定されたトークンだけを検査する。
@@ -176,7 +180,7 @@ const JSON_NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
  * 小数・指数表記（1e30 など）は、もともと近似値として扱う書き方なので対象外。
  */
 export function findLossyJsonIntegerPaths(text: string, limit = 5): string[] {
-	// 17桁未満の整数は、数値にしても桁が変わらない。
+	// 16桁未満の整数は、数値にしても桁が変わらない。
 	if (!/\d{16}/.test(text)) return [];
 	const paths: string[] = [];
 	type Frame = { array: true; index: number } | { array: false; key: string };
