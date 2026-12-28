@@ -104,11 +104,22 @@ test('findJsonErrorPosition: 文字列・数値・余分な文字', () => {
 	assert.equal(offsetOf('\ufeff{}'), 0);
 });
 
-test('findJsonErrorPosition: CRLF でも行と列が合う', () => {
+test('findJsonErrorPosition: CRLF・CR だけの改行でも行と列が合う', () => {
 	assert.deepEqual(findJsonErrorPosition('{\r\n  "a": 1,\r\n}'), {
 		offset: 14,
 		line: 3,
 		column: 1,
+	});
+	assert.deepEqual(findJsonErrorPosition('{\r  "a": 1,\r}'), {
+		offset: 12,
+		line: 3,
+		column: 1,
+	});
+	// LF と CR が混ざっていても、改行の数だけ行が進む
+	assert.deepEqual(findJsonErrorPosition('[\n\r\r\n\n\r x'), {
+		offset: 8,
+		line: 6,
+		column: 2,
 	});
 });
 
@@ -151,6 +162,8 @@ test('findJsonErrorPosition: この環境の JSON.parse（V8）と、正誤と�
 		"'a'",
 		' ',
 		'\n',
+		'\r',
+		'\r\n',
 		'“a”',
 		'あ',
 		'"a\tb"',
@@ -174,6 +187,14 @@ test('findJsonErrorPosition: この環境の JSON.parse（V8）と、正誤と�
 		const position = message && /position (\d+)/.exec(message);
 		if (found && position) {
 			assert.equal(found.offset, Number(position[1]), JSON.stringify(text));
+			const lineColumn = /line (\d+) column (\d+)/.exec(message ?? '');
+			if (lineColumn) {
+				assert.deepEqual(
+					[found.line, found.column],
+					[Number(lineColumn[1]), Number(lineColumn[2])],
+					JSON.stringify(text),
+				);
+			}
 			compared++;
 		}
 	}
