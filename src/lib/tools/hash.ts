@@ -416,17 +416,61 @@ export function detectAlgorithmByLength(hex: string): HashAlgorithm | null {
 	}
 }
 
+/** アルゴリズムごとのハッシュ値の桁数（16進数） */
+export const HASH_HEX_LENGTHS: Record<HashAlgorithm, number> = {
+	crc32: 8,
+	md5: 32,
+	sha1: 40,
+	sha256: 64,
+	sha512: 128,
+};
+
+/** 値に付いているアルゴリズム名（「sha256:」や「SHA256 (file) = 」）の読み方 */
+export const HASH_ALGORITHM_NAMES: Record<string, HashAlgorithm> = {
+	MD5: 'md5',
+	SHA1: 'sha1',
+	'SHA-1': 'sha1',
+	SHA256: 'sha256',
+	'SHA-256': 'sha256',
+	'SHA2-256': 'sha256',
+	SHA512: 'sha512',
+	'SHA-512': 'sha512',
+	'SHA2-512': 'sha512',
+	CRC32: 'crc32',
+};
+
+// BSD形式（sha256sum --tag、shasum --tag、md5 コマンド、openssl dgst）:
+// 「SHA256 (ファイル名) = ハッシュ値」。openssl は「SHA2-256(ファイル名)= ...」のように空白を省く
+export const BSD_CHECKSUM_LINE =
+	/^([A-Za-z0-9-]+) ?\((.+)\) ?= ?([0-9a-fA-F]+)\s*$/;
+
+// 「sha256:ハッシュ値」（GitHub のリリース、Docker の digest）と「sha256=ハッシュ値」
+const PREFIXED_HASH = /^([A-Za-z0-9-]+)\s*[:=]\s*([0-9a-fA-F][0-9a-fA-F\s-]*)$/;
+
 export type ParsedExpectedHash =
 	| {
 			ok: true;
 			hash: string;
 			algorithm: HashAlgorithm;
-			/** GNU形式の1行から抽出したファイル名。裸のハッシュ値ならnull */
+			/** GNU形式・BSD形式の1行から抽出したファイル名。ハッシュ値だけならnull */
 			fileName: string | null;
+			/** 値に付いていたアルゴリズム名（「sha256」「SHA256」など）。長さから決めたときは付かない */
+			declaredName?: string;
 	  }
 	| {
 			ok: false;
 			reason: 'empty' | 'multi-line' | 'unknown-length' | 'invalid-line';
+	  }
+	| {
+			ok: false;
+			/** 値に付いているアルゴリズム名と、ハッシュ値の桁数が食い違っている */
+			reason: 'algorithm-mismatch';
+			/** 値に付いていたアルゴリズム名（書かれていたまま） */
+			declaredName: string;
+			/** その名前のアルゴリズム。対応していない名前（SHA384 など）は null */
+			declared: HashAlgorithm | null;
+			/** 実際のハッシュ値の桁数 */
+			digestLength: number;
 	  };
 
 // [\\] + digest + 空白2個 + filename（テキストモード）／ digest + 空白 + * + filename（バイナリモード）
@@ -451,8 +495,9 @@ function unescapeGnuFileName(raw: string): string | null {
 }
 
 /**
- * 期待値欄の入力を解析する。裸のハッシュ値（空白・ハイフン区切り許容）と
- * GNU形式チェックサムの単一行のみ受け付け、複数行や不完全な行は暗黙に切り捨てず拒否する。
+ * 期待値欄の入力を解析する。裸のハッシュ値（空白・ハイフン区切り許容）、
+ * 「sha256:」などの名前が付いた値、GNU形式・BSD形式チェックサムの単一行を受け付け、
+ * 複数行や不完全な行は暗黙に切り捨てず拒否する。名前と桁数が食い違う値も拒否する。
  */
 export function parseExpectedHash(input: string): ParsedExpectedHash {
 	const lines = input.split(/\r\n|\r|\n/).filter((l) => l.trim() !== '');
@@ -472,6 +517,36 @@ export function parseExpectedHash(input: string): ParsedExpectedHash {
 			if (fileName == null) return { ok: false, reason: 'invalid-line' };
 			return { ok: true, hash: normalizeHash(digest), algorithm, fileName };
 		}
+	}
+
+	// アルゴリズム名が付いた値は、名前と桁数の両方が合うときだけ受け付ける
+	const bsd = BSD_CHECKSUM_LINE.exec(line.trim());
+	const prefixed = bsd ? null : PREFIXED_HASH.exec(line.trim());
+	const declaredName = bsd?.[1] ?? prefixed?.[1];
+	const declared =
+		declaredName !== undefined &&
+		Object.hasOwn(HASH_ALGORITHM_NAMES, declaredName.toUpperCase())
+			? HASH_ALGORITHM_NAMES[declaredName.toUpperCase()]
+			: null;
+	// 「名前:値」の形は、知っている名前のときだけ名前つきとして扱う（BSD形式は名前を問わない）
+	if (declaredName !== undefined && (bsd || declared)) {
+		const digest = normalizeHash(bsd ? bsd[3] : (prefixed?.[2] ?? ''));
+		if (declared === null || digest.length !== HASH_HEX_LENGTHS[declared]) {
+			return {
+				ok: false,
+				reason: 'algorithm-mismatch',
+				declaredName,
+				declared,
+				digestLength: digest.length,
+			};
+		}
+		return {
+			ok: true,
+			hash: digest,
+			algorithm: declared,
+			fileName: bsd ? bsd[2] : null,
+			declaredName,
+		};
 	}
 
 	const bare = detectAlgorithmByLength(line);

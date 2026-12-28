@@ -5,7 +5,7 @@ import {
 	formatHex,
 	formatHsl,
 	formatRgb,
-	parseColor,
+	parsePastedColor,
 	rgbToCmyk,
 	rgbToHsl,
 } from './color.ts';
@@ -36,14 +36,14 @@ export const colorMcpTool = defineMcpTool<ColorInput, ColorOutput>({
 			type: 'string',
 			maxLength: MAX_COLOR_LENGTH,
 			description:
-				'Color such as #0d9488, 0d9488, #fff, rgb(13, 148, 136), rgba(13, 148, 136, 0.5), hsl(175, 84%, 32%) or cmyk(91%, 0%, 8%, 42%) / 色の指定（HEX は # の有無・3/4/6/8桁、rgb()・rgba()・hsl()・hsla()・cmyk()）',
+				'Color such as #0d9488, 0d9488, #fff, rgb(13, 148, 136), rgb(13 148 136 / 50%), rgba(13, 148, 136, 0.5), hsl(175, 84%, 32%), hsl(175deg 84% 32%), cmyk(91%, 0%, 8%, 42%) or a CSS color name such as teal / 色の指定（HEX は # の有無・3/4/6/8桁、rgb()・rgba()・hsl()・hsla() はカンマ区切りと空白区切り、cmyk()、CSS の色名）',
 		},
 	},
 	returns: {
 		inputFormat: {
 			type: 'string',
 			description:
-				'Detected input format: hex, rgb, hsl or cmyk / 判定した入力形式',
+				'Detected input format: hex, rgb, hsl, cmyk or name (CSS color name) / 判定した入力形式（name は CSS の色名）',
 		},
 		hex: { type: 'string', description: 'HEX (lower case) / HEX（小文字）' },
 		rgb: { type: 'string', description: 'rgb() or rgba() / rgb()・rgba()' },
@@ -56,10 +56,10 @@ export const colorMcpTool = defineMcpTool<ColorInput, ColorOutput>({
 	},
 	annotations: { readOnlyHint: true },
 	handler(input) {
-		const parsed = parseColor(input.color);
+		const parsed = parsePastedColor(input.color);
 		if (!parsed) {
 			throw new Error(
-				'色として読み取れませんでした。#0d9488、rgb(13, 148, 136)、hsl(175, 84%, 32%)、cmyk(91%, 0%, 8%, 42%) のいずれかの形式で指定してください。',
+				'色として読み取れませんでした。#0d9488、rgb(13, 148, 136)、hsl(175, 84%, 32%)、cmyk(91%, 0%, 8%, 42%)、CSS の色名（teal など）のいずれかの形式で指定してください。',
 			);
 		}
 		return {

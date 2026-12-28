@@ -9,7 +9,7 @@ interface JwtDecoderOutput {
 	header: unknown;
 	payload: unknown;
 	warnings: string[];
-	/** 読み替えがあったときだけ付く */
+	/** デコードの前に外したもの。何も外していなければ空の配列 */
 	notices: string[];
 }
 

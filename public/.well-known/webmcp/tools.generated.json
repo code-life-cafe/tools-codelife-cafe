@@ -2021,7 +2021,7 @@
         "properties": {
           "color": {
             "type": "string",
-            "description": "Color such as #0d9488, 0d9488, #fff, rgb(13, 148, 136), rgba(13, 148, 136, 0.5), hsl(175, 84%, 32%) or cmyk(91%, 0%, 8%, 42%) / 色の指定（HEX は # の有無・3/4/6/8桁、rgb()・rgba()・hsl()・hsla()・cmyk()）",
+            "description": "Color such as #0d9488, 0d9488, #fff, rgb(13, 148, 136), rgb(13 148 136 / 50%), rgba(13, 148, 136, 0.5), hsl(175, 84%, 32%), hsl(175deg 84% 32%), cmyk(91%, 0%, 8%, 42%) or a CSS color name such as teal / 色の指定（HEX は # の有無・3/4/6/8桁、rgb()・rgba()・hsl()・hsla() はカンマ区切りと空白区切り、cmyk()、CSS の色名）",
             "maxLength": 100
           }
         },
@@ -2034,7 +2034,7 @@
         "properties": {
           "inputFormat": {
             "type": "string",
-            "description": "Detected input format: hex, rgb, hsl or cmyk / 判定した入力形式"
+            "description": "Detected input format: hex, rgb, hsl, cmyk or name (CSS color name) / 判定した入力形式（name は CSS の色名）"
           },
           "hex": {
             "type": "string",

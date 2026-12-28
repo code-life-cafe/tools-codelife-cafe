@@ -58,13 +58,17 @@ export function formatJapaneseDate(dayNumber: number): string {
 }
 
 /**
- * 日付文字列（YYYY-MM-DD、YYYY/M/D、YYYY年M月D日）を通日にする。
+ * 日付文字列（YYYY-MM-DD、YYYY/M/D、YYYY年M月D日。全角の数字も可）を通日にする。
  * 形式が違う・存在しない日付（2月30日など）は null。
  */
 export function parseDate(text: string): number | null {
+	// 日本語入力のまま打った全角の数字と区切り（０〜９、／、－、．）は半角として読む
+	const halfWidth = text.replace(/[０-９／－．]/g, (ch) =>
+		String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+	);
 	const match =
 		/^\s*(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?\s*$/.exec(
-			text,
+			halfWidth,
 		);
 	if (!match) return null;
 	const year = Number(match[1]);
@@ -224,7 +228,7 @@ export type CustomHolidayParse = {
 export function parseCustomHolidays(text: string): CustomHolidayParse {
 	const days = new Set<number>();
 	const invalidLines: string[] = [];
-	for (const raw of text.split(/[\n,、]/)) {
+	for (const raw of text.split(/[\n,、，]/)) {
 		const line = raw.trim();
 		if (line === '') continue;
 		const dayNumber = parseDate(line);

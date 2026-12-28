@@ -9,7 +9,7 @@ import {
 	formatHex,
 	formatHsl,
 	formatRgb,
-	parseColor,
+	parsePastedColor,
 	rgbToCmyk,
 	rgbToHsl,
 } from '@/lib/tools/color';
@@ -45,7 +45,7 @@ export function ColorConvertPage() {
 	});
 	const [input, setInput] = useState(DEFAULT_INPUT);
 
-	const parsed = useMemo(() => parseColor(input), [input]);
+	const parsed = useMemo(() => parsePastedColor(input), [input]);
 
 	// 有効なカラーコードを認識できた（変換結果が出た）時のみ計測する
 	useEffect(() => {
@@ -108,7 +108,8 @@ export function ColorConvertPage() {
 				</div>
 				<p className="text-xs text-muted-foreground">
 					対応形式: HEX（#1e90ff / #fff / #fff8）/ rgb() / rgba() / hsl() /
-					hsla() / cmyk()
+					hsla() / cmyk() / CSS の色名（red など）。rgb(30 144 255 / 50%)
+					のような空白区切りも読めます
 				</p>
 			</div>
 
@@ -127,6 +128,21 @@ export function ColorConvertPage() {
 					/>
 				</div>
 			</div>
+
+			{/* 色名で読んだときの知らせ。あとから差し込むと読み上げられないことがあるため、常に描画する */}
+			<p
+				role="status"
+				data-testid="color-read-note"
+				className={
+					parsed?.format === 'name'
+						? 'text-sm text-muted-foreground'
+						: 'sr-only'
+				}
+			>
+				{parsed?.format === 'name'
+					? `CSS の色名「${parsed.name}」として読みました。`
+					: ''}
+			</p>
 
 			{/* 変換結果 / エラー */}
 			{results ? (
@@ -160,8 +176,8 @@ export function ColorConvertPage() {
 				>
 					<p className="font-medium">カラーコードを認識できません</p>
 					<p className="mt-1 text-muted-foreground">
-						例: #1E90FF, rgb(30, 144, 255), hsl(208, 100%, 56%), cmyk(88%, 44%,
-						0%, 0%)
+						例: #1E90FF, rgb(30, 144, 255), rgb(30 144 255), hsl(208, 100%,
+						56%), cmyk(88%, 44%, 0%, 0%), 色名（dodgerblue など）
 					</p>
 				</div>
 			)}
