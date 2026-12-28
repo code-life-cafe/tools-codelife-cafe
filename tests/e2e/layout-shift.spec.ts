@@ -462,7 +462,8 @@ for (const {
 				ratio: 1,
 			});
 		},
-		shown: 'h2',
+		// 抽出中の画面の上の帯にあるレシピ名（#1089 でレシピの一覧の名前も h2 にしたので、場所を絞る）
+		shown: 'header h2',
 		frame: 'main, main section',
 	},
 	{
