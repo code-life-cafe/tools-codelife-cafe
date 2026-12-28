@@ -237,9 +237,12 @@ test('decodeJwt: 読み替えても JWT でない値は、これまでどおり�
 });
 
 test('jwtDecoderMcpTool: Bearer つきの値も画面と同じに読み、読み替えを notices で返す（#1087）', async () => {
-	const output = (await jwtDecoderMcpTool.handler({
+	const output = await jwtDecoderMcpTool.handler({
 		jwt: `Bearer ${PASTED_JWT}`,
-	})) as { payload: unknown; notices: string[] };
+	});
 	assert.deepEqual(output.payload, { sub: '1234567890' });
-	assert.match(output.notices.join(' '), /Bearer/);
+	assert.match((output.notices ?? []).join(' '), /Bearer/);
+	// 読み替えがないときは notices を付けない
+	const plain = await jwtDecoderMcpTool.handler({ jwt: PASTED_JWT });
+	assert.equal('notices' in plain, false);
 });

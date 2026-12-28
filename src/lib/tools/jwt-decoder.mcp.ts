@@ -9,6 +9,8 @@ interface JwtDecoderOutput {
 	header: unknown;
 	payload: unknown;
 	warnings: string[];
+	/** 読み替えがあったときだけ付く */
+	notices?: string[];
 }
 
 export const jwtDecoderMcpTool = defineMcpTool<
