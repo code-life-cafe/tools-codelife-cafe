@@ -6,6 +6,7 @@ import {
 	type ConvertOptions,
 	type ConvertResult,
 	convertFormats,
+	findLossyJsonIntegerPaths,
 	sortKeysDeep,
 } from '../../src/lib/tools/yaml-json-toml.ts';
 
@@ -767,6 +768,218 @@ test('シリアライズ例外は全出力形式・ソートON/OFFで捕捉し�
 				convertFormats(to, 'json', recovered.output, DEFAULT_OPTS),
 			);
 			assert.deepEqual(JSON.parse(back.output), { value: 2 });
+		}
+	}
+});
+
+// ---------------------------------------------------------------------------
+// #1107: JSON・TOML 入力の、正確に扱える範囲を超える整数
+// ---------------------------------------------------------------------------
+
+const LOSSY_INTEGER_MESSAGE =
+	/JavaScriptで正確に扱える範囲（±9007199254740991）を超える整数があり、変換すると値が変わるため変換を中止しました/;
+
+test('JSONの整数: 範囲を超える整数は、YAML・TOML・JSON のどれへも変換せずに止める（#1107）', () => {
+	const cases: [string, RegExp][] = [
+		[
+			'{"id": 12345678901234567890, "tweet": 1234567890123456789}',
+			/: id, tweet。/,
+		],
+		['{"id": 9007199254740993, "big": 12345678901234567890}', /: id, big。/],
+		['{"a": {"list": [12, -9007199254740993]}}', /: a\.list\[1\]。/],
+		['[1, [2, 9007199254740993]]', /: \[1\]\[1\]。/],
+		['9007199254740993', /: \(ルート\)。/],
+		// 2^60 は数値としては丸めが起きないが、出力の桁が 1152921504606847000 に変わる
+		['{"id": 1152921504606846976}', /: id。/],
+		// 数値にすると無限大になる桁数
+		[`{"n": ${'9'.repeat(400)}}`, /: n。/],
+		// キーに引用符・波かっこ・エスケープがあっても、位置を取り違えない
+		['{"a\\"b{": "x", "k[": {"v": 9007199254740993}}', /: k\[\.v。/],
+		['{"s": "9007199254740993", "t": "\\\\", "n": 9007199254740993}', /: n。/],
+	];
+	for (const [input, path] of cases) {
+		for (const to of ['yaml', 'toml', 'json'] as const) {
+			const result = convertFormats('json', to, input, DEFAULT_OPTS);
+			assert.equal(result.ok, false, `${input} → ${to}`);
+			if (!result.ok) {
+				assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+				assert.match(result.error, path, `${input} → ${to}`);
+			}
+		}
+	}
+});
+
+test('JSONの整数: 丸めが起きる整数が多くても、知らせる場所は5件まで（#1107）', () => {
+	const input = JSON.stringify(
+		Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`k${i}`, 0])),
+	).replace(/:0/g, ':9007199254740993');
+	const result = convertFormats('json', 'yaml', input, DEFAULT_OPTS);
+	assert.equal(result.ok, false);
+	if (!result.ok) assert.match(result.error, /: k0, k1, k2, k3, k4。/);
+});
+
+test('JSONの数値: 範囲内の整数・小数・指数表記・文字列の中の数字は、これまでどおり変換する（#1107）', () => {
+	const cases: [string, string][] = [
+		['{"id":9007199254740991}', 'id: 9007199254740991\n'],
+		['{"id":-9007199254740991}', 'id: -9007199254740991\n'],
+		// 2^53 は丸めが起きず、出力の桁も同じなので変換する
+		['{"id":9007199254740992}', 'id: 9007199254740992\n'],
+		['{"id":"12345678901234567890"}', "id: '12345678901234567890'\n"],
+		['{"v":1.5,"w":-0.25}', 'v: 1.5\nw: -0.25\n'],
+		// 小数・指数表記は、もともと近似値として扱う書き方なので止めない
+		['{"v":12345678901234567890.5}', 'v: 12345678901234567000\n'],
+		['{"v":1e30}', 'v: 1.e+30\n'],
+		['{"v":1.0E+2,"w":-5}', 'v: 100\nw: -5\n'],
+		[
+			'{"k9007199254740993":[0,-1,10]}',
+			'k9007199254740993:\n  - 0\n  - -1\n  - 10\n',
+		],
+	];
+	for (const [input, expected] of cases) {
+		const result = convertFormats('json', 'yaml', input, DEFAULT_OPTS);
+		assert.equal(result.ok, true, input);
+		if (result.ok) assert.equal(result.output, expected, input);
+	}
+	const toml = convertFormats(
+		'json',
+		'toml',
+		'{"id":9007199254740991,"v":1.5}',
+		DEFAULT_OPTS,
+	);
+	assert.equal(toml.ok, true);
+	if (toml.ok) assert.equal(toml.output, 'id = 9007199254740991\nv = 1.5\n');
+});
+
+test('JSONの構文エラーは、桁の大きい整数があっても構文エラーとして知らせる（#1107）', () => {
+	const result = convertFormats(
+		'json',
+		'yaml',
+		'{"id": 9007199254740993,}',
+		DEFAULT_OPTS,
+	);
+	assert.equal(result.ok, false);
+	if (!result.ok) assert.equal(result.error, 'JSONの構文エラーです。');
+});
+
+test('TOMLの整数: 範囲を超える整数は、構文エラーではなく整数の大きさを理由に止める（#1107）', () => {
+	for (const to of ['json', 'yaml', 'toml'] as const) {
+		const result = convertFormats(
+			'toml',
+			to,
+			'title = "x"\nid = 9007199254740993\n\n[db]\nports = [1, -9007199254740993]\n',
+			DEFAULT_OPTS,
+		);
+		assert.equal(result.ok, false, to);
+		if (!result.ok) {
+			assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+			assert.match(result.error, /: id, db\.ports\[1\]。/);
+			assert.doesNotMatch(result.error, /構文エラー/);
+		}
+	}
+});
+
+test('TOMLの整数: 範囲内の整数・小数は、これまでどおり変換する（#1107）', () => {
+	const result = convertFormats(
+		'toml',
+		'json',
+		'a = 9007199254740991\nb = -9007199254740991\nd = 1.5\ne = 0x10\n',
+		{ indent: 0, sortKeys: false },
+	);
+	assert.equal(result.ok, true);
+	if (result.ok)
+		assert.equal(
+			result.output,
+			'{"a":9007199254740991,"b":-9007199254740991,"d":1.5,"e":16}',
+		);
+});
+
+test('TOMLの整数: 範囲の外でも、出力の桁が変わらない 2^53 は変換する（#1107）', () => {
+	const result = convertFormats('toml', 'yaml', 'c = 9007199254740992\n', {
+		indent: 2,
+		sortKeys: false,
+	});
+	assert.equal(result.ok, true);
+	if (result.ok) assert.equal(result.output, 'c: 9007199254740992\n');
+});
+
+test('YAMLの整数: 数値としては丸めが起きなくても、出力の桁が変わる整数は止める（#1107）', () => {
+	// 2^60。これまでは 1152921504606847000 と出力していた
+	for (const to of ['json', 'toml', 'yaml'] as const) {
+		const result = convertFormats(
+			'yaml',
+			to,
+			'id: 1152921504606846976\n',
+			DEFAULT_OPTS,
+		);
+		assert.equal(result.ok, false, to);
+		if (!result.ok) {
+			assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+			assert.match(result.error, /: id。/);
+		}
+	}
+});
+
+test('TOMLの構文エラーは、これまでどおり構文エラーとして知らせる（#1107）', () => {
+	const result = convertFormats('toml', 'json', 'id = = 1', DEFAULT_OPTS);
+	assert.equal(result.ok, false);
+	if (!result.ok) assert.equal(result.error, 'TOMLの構文エラーです。');
+});
+
+test('JSONの整数: 長い文字列・大きい入力でも、探す時間は入力の長さに比例する（#1107）', () => {
+	const long = JSON.stringify({
+		text: `${'あ"\\'.repeat(700_000)}`,
+		list: Array.from({ length: 200_000 }, (_, i) => i),
+		id: 0,
+	}).replace(/"id":0/, '"id":9007199254740993');
+	const start = performance.now();
+	assert.deepEqual(findLossyJsonIntegerPaths(long), ['id']);
+	assert.ok(performance.now() - start < 2000);
+});
+
+test('整数: 書き出す桁は同じでも、数値にした時点で丸めが起きる整数は、どの入力・出力でも止める（#1107）', () => {
+	// 1234567890123456800 を数値にすると 1234567890123456768 になる。
+	// JSON・YAML へは元の桁で書かれるが、TOML へは 1234567890123456768.0 と書かれる
+	const inputs = {
+		json: '{"id": 1234567890123456800, "big": 12345678901234567000}',
+		yaml: 'id: 1234567890123456800\nbig: 12345678901234567000\n',
+		toml: 'id = 1234567890123456800\nbig = 1234567890123456700\n',
+	} as const;
+	for (const from of ['json', 'yaml', 'toml'] as const) {
+		for (const to of ['toml', 'yaml', 'json'] as const) {
+			const result = convertFormats(from, to, inputs[from], DEFAULT_OPTS);
+			assert.equal(result.ok, false, `${from} → ${to}`);
+			if (!result.ok) {
+				assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+				assert.match(result.error, /: id, big。/, `${from} → ${to}`);
+			}
+		}
+	}
+});
+
+test('整数: 2^53 は丸めが起きないので、TOML へも同じ値で出力する（小数の書き方になる。#1107）', () => {
+	for (const [from, input] of [
+		['json', '{"c": 9007199254740992}'],
+		['yaml', 'c: 9007199254740992\n'],
+		['toml', 'c = 9007199254740992\n'],
+	] as const) {
+		const result = convertFormats(from, 'toml', input, DEFAULT_OPTS);
+		assert.equal(result.ok, true, from);
+		if (result.ok) assert.equal(result.output, 'c = 9007199254740992.0\n');
+	}
+});
+
+test('TOMLの整数: 64ビットに収まらない整数も、構文エラーではなく整数の大きさを理由に止める（#1107）', () => {
+	for (const input of [
+		'id = 9223372036854775807\n',
+		'id = 9223372036854775808\n',
+		'id = 99999999999999999999\n',
+		'id = -99999999999999999999\n',
+	]) {
+		const result = convertFormats('toml', 'json', input, DEFAULT_OPTS);
+		assert.equal(result.ok, false, input);
+		if (!result.ok) {
+			assert.match(result.error, LOSSY_INTEGER_MESSAGE);
+			assert.match(result.error, /: id。/);
 		}
 	}
 });

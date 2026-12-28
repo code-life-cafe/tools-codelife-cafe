@@ -270,3 +270,99 @@ test('スマホ幅でも、グラフの見出しが1行で、保存ボタンが�
 		await page.evaluate(() => document.documentElement.scrollWidth),
 	).toBeLessThanOrEqual(390);
 });
+
+/** 無圧縮の最小ZIP（.xlsx）を組み立てる。CRCは読み込み側が検証しないため0。 */
+function buildStoredZip(files: { name: string; text: string }[]): Buffer {
+	const locals: Buffer[] = [];
+	const centrals: Buffer[] = [];
+	let offset = 0;
+	for (const file of files) {
+		const name = Buffer.from(file.name, 'utf-8');
+		const data = Buffer.from(file.text, 'utf-8');
+		const local = Buffer.alloc(30 + name.length);
+		local.writeUInt32LE(0x04034b50, 0);
+		local.writeUInt16LE(20, 4);
+		local.writeUInt32LE(data.length, 18);
+		local.writeUInt32LE(data.length, 22);
+		local.writeUInt16LE(name.length, 26);
+		name.copy(local, 30);
+		const central = Buffer.alloc(46 + name.length);
+		central.writeUInt32LE(0x02014b50, 0);
+		central.writeUInt16LE(20, 4);
+		central.writeUInt16LE(20, 6);
+		central.writeUInt32LE(data.length, 20);
+		central.writeUInt32LE(data.length, 24);
+		central.writeUInt16LE(name.length, 28);
+		central.writeUInt32LE(offset, 42);
+		name.copy(central, 46);
+		locals.push(local, data);
+		centrals.push(central);
+		offset += local.length + data.length;
+	}
+	const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06054b50, 0);
+	eocd.writeUInt16LE(files.length, 8);
+	eocd.writeUInt16LE(files.length, 10);
+	eocd.writeUInt32LE(centralSize, 12);
+	eocd.writeUInt32LE(offset, 16);
+	return Buffer.concat([...locals, ...centrals, eocd]);
+}
+
+test('日本語の Excel のふりがな・日付書式・時刻だけのセルを正しく読む（#1103）', async ({
+	page,
+	createToolPage,
+}) => {
+	const ns =
+		'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+	const xlsx = buildStoredZip([
+		{
+			name: 'xl/workbook.xml',
+			text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="社員" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+		},
+		{
+			name: 'xl/_rels/workbook.xml.rels',
+			text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+		},
+		{
+			name: 'xl/sharedStrings.xml',
+			text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst ${ns} count="3" uniqueCount="3"><si><t>氏名</t><rPh sb="0" eb="2"><t>シメイ</t></rPh><phoneticPr fontId="1"/></si><si><t>山田太郎</t><rPh sb="0" eb="2"><t>ヤマダ</t></rPh><rPh sb="2" eb="4"><t>タロウ</t></rPh><phoneticPr fontId="1"/></si><si><r><t>東京</t></r><r><rPr><b/></rPr><t xml:space="preserve">都 港区</t></r><rPh sb="0" eb="3"><t>トウキョウト</t></rPh><phoneticPr fontId="1"/></si></sst>`,
+		},
+		{
+			name: 'xl/styles.xml',
+			text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet ${ns}><cellXfs count="5"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="31"/><xf numFmtId="57"/><xf numFmtId="20"/></cellXfs></styleSheet>`,
+		},
+		{
+			name: 'xl/worksheets/sheet1.xml',
+			text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${ns}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="inlineStr"><is><t>佐藤</t><rPh sb="0" eb="2"><t>サトウ</t></rPh></is></c></row><row r="2"><c r="A2" s="1"><v>46384</v></c><c r="B2" s="2"><v>46384</v></c><c r="C2" s="3"><v>46384</v></c><c r="D2" s="4"><v>0.375</v></c></row></sheetData></worksheet>`,
+		},
+	]);
+
+	await createToolPage('csv-editor').goto();
+	await page.locator('input[type="file"]').setInputFiles({
+		name: '社員.xlsx',
+		mimeType:
+			'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		buffer: xlsx,
+	});
+	await expect(page.getByRole('tab', { name: /テーブル/ })).toHaveAttribute(
+		'data-state',
+		'active',
+	);
+
+	// 1行目は見出し。ふりがな（シメイ・ヤマダタロウ など）が混ざらない
+	const header = page.locator('table thead');
+	for (const name of ['氏名', '山田太郎', '東京都 港区', '佐藤'])
+		await expect(header.getByText(name, { exact: true }).first()).toBeVisible();
+	await expect(page.locator('table')).not.toContainText(
+		/シメイ|ヤマダ|タロウ|トウキョウト|サトウ/,
+	);
+
+	// 書式 14・31（yyyy"年"m"月"d"日"）・57（元号）は同じ形の日付、20（h:mm）は時刻だけ
+	const cells = page.locator('table tbody input[type="text"]');
+	await expect(cells).toHaveCount(4);
+	await expect(cells.nth(0)).toHaveValue('2026-12-28');
+	await expect(cells.nth(1)).toHaveValue('2026-12-28');
+	await expect(cells.nth(2)).toHaveValue('2026-12-28');
+	await expect(cells.nth(3)).toHaveValue('09:00:00');
+});
