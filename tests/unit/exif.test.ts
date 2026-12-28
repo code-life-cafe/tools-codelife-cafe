@@ -543,6 +543,99 @@ test('stripMetadata 後に parseExif で hasExif === false', () => {
 	assert.equal(after.hasExif, false);
 });
 
+// #1084: 回転情報まで消すと、スマホの縦写真が横倒しで保存される。
+// 向きを保つため、Orientation だけの最小の EXIF を書き戻す。
+
+/** Orientation・Make・GPS を持つ JPEG（JFIF APP0 つき） */
+function buildJpegWithOrientationAndGps(orientation: number): Uint8Array {
+	const bo: ByteOrder = 'II';
+	const makeStr = [...asciiBytes('TestCam'), 0];
+	const ifd0Size = 2 + 3 * 12 + 4;
+	const makeOffset = 8 + ifd0Size;
+	const gpsIfdOffset = makeOffset + makeStr.length;
+	const gpsIfd = [
+		...u16(1, bo),
+		...ifdEntryInlineAscii(bo, 0x0001, 2, 'N'),
+		...u32(0, bo),
+	];
+	const tiff = buildTiff(
+		bo,
+		[
+			ifdEntry(bo, 0x010f, 2, makeStr.length, makeOffset),
+			ifdEntry(bo, 0x0112, 3, 1, orientation),
+			ifdEntry(bo, 0x8825, 4, 1, gpsIfdOffset),
+		],
+		[...makeStr, ...gpsIfd],
+	);
+	const withExif = buildJpegWithExif(tiff);
+	const jfifPayload = [...asciiBytes('JFIF'), 0x00, 0x01, 0x01, 0x00];
+	const app0 = [0xff, 0xe0, ...u16be(jfifPayload.length + 2), ...jfifPayload];
+	return new Uint8Array([0xff, 0xd8, ...app0, ...withExif.subarray(2)]);
+}
+
+for (const orientation of [2, 3, 4, 5, 6, 7, 8]) {
+	test(`stripMetadata: keepOrientation=${orientation} は、向きだけを残してほかのメタデータを消す`, () => {
+		const jpeg = buildJpegWithOrientationAndGps(orientation);
+		const before = parseExif(jpeg);
+		assert.equal(before.orientation, orientation);
+		assert.ok(before.tags.some((t) => t.tagId === 0x010f));
+
+		const result = stripMetadata(jpeg, 'jpeg', {
+			keepOrientation: orientation,
+		});
+		const after = parseExif(result.data);
+
+		assert.equal(after.orientation, orientation, '向きが残る');
+		assert.equal(after.hasGps, false, 'GPS は消える');
+		assert.deepEqual(
+			after.tags.map((t) => t.tagId),
+			[0x0112],
+			'残るタグは Orientation だけ',
+		);
+		// メーカー名の文字列が、どこにも残っていない
+		assert.equal(
+			Buffer.from(result.data).includes(Buffer.from('TestCam')),
+			false,
+		);
+		// JFIF APP0 は SOI の直後のまま、その次に EXIF が来る
+		assert.deepEqual([...result.data.subarray(0, 4)], [0xff, 0xd8, 0xff, 0xe0]);
+		const app0Len = (result.data[4] << 8) | result.data[5];
+		assert.deepEqual(
+			[...result.data.subarray(4 + app0Len, 4 + app0Len + 2)],
+			[0xff, 0xe1],
+		);
+	});
+}
+
+for (const keepOrientation of [undefined, null, 0, 1, 9, 6.5, Number.NaN]) {
+	test(`stripMetadata: keepOrientation=${String(keepOrientation)} のときは EXIF を残さない`, () => {
+		const jpeg = buildJpegWithOrientationAndGps(6);
+		const result = stripMetadata(jpeg, 'jpeg', { keepOrientation });
+		assert.equal(parseExif(result.data).hasExif, false);
+	});
+}
+
+test('stripMetadata: keepOrientation を付けても、もう一度かけると同じ結果になる', () => {
+	const jpeg = buildJpegWithOrientationAndGps(6);
+	const once = stripMetadata(jpeg, 'jpeg', { keepOrientation: 6 });
+	const twice = stripMetadata(once.data, 'jpeg', { keepOrientation: 6 });
+	assert.deepEqual([...twice.data], [...once.data]);
+	// 向きを残さない指定なら、書き戻した EXIF も消える
+	const cleared = stripMetadata(once.data, 'jpeg');
+	assert.equal(parseExif(cleared.data).hasExif, false);
+});
+
+test('stripMetadata: JFIF のない JPEG では、SOI の直後に向きの EXIF を置く', () => {
+	const bo: ByteOrder = 'MM';
+	const jpeg = buildJpegWithExif(
+		buildTiff(bo, [ifdEntry(bo, 0x0112, 3, 1, 8 << 16)]),
+	);
+	assert.equal(parseExif(jpeg).orientation, 8);
+	const result = stripMetadata(jpeg, 'jpeg', { keepOrientation: 8 });
+	assert.deepEqual([...result.data.subarray(0, 4)], [0xff, 0xd8, 0xff, 0xe1]);
+	assert.equal(parseExif(result.data).orientation, 8);
+});
+
 test('stripMetadata: XMP APP1 も除去する', () => {
 	const xmpId = asciiBytes('http://ns.adobe.com/xap/1.0/\0');
 	const xmpPayload = [...xmpId, ...asciiBytes('<x:xmpmeta/>')];

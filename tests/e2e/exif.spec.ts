@@ -1,10 +1,39 @@
 import path from 'node:path';
+import type { Download, Page } from '@playwright/test';
+import { parseExif } from '../../src/lib/tools/exif';
 import { expect, test } from './fixtures/base';
 
 const FIX = (name: string) =>
 	path.join(process.cwd(), 'tests', 'e2e', 'fixtures', name);
 
 const EXIF_JPG = FIX('convert-exif.jpg');
+// Orientation=6（表示は縦長）。画素は横長で記録されている
+const ORIENT6_JPG = FIX('image-to-pdf-orient6.jpg');
+
+async function readDownload(download: Download): Promise<Buffer> {
+	const stream = await download.createReadStream();
+	if (!stream) throw new Error('ダウンロードした JPEG を読めません');
+	const chunks: Buffer[] = [];
+	for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+	return Buffer.concat(chunks);
+}
+
+/** ブラウザが画像を開いたときの幅と高さ（回転情報を反映した見た目の寸法） */
+function displayedSize(
+	page: Page,
+	bytes: Buffer,
+): Promise<{ width: number; height: number }> {
+	return page.evaluate(async (base64) => {
+		const binary = atob(base64);
+		const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+		const bitmap = await createImageBitmap(
+			new Blob([data], { type: 'image/jpeg' }),
+		);
+		const size = { width: bitmap.width, height: bitmap.height };
+		bitmap.close();
+		return size;
+	}, bytes.toString('base64'));
+}
 
 /** GPS（北緯35度・東経139度）の EXIF チャンクだけを持つ WebP */
 function buildGpsWebp(): Buffer {
@@ -94,5 +123,50 @@ test.describe('EXIF メタデータ閲覧・削除 (/exif)', () => {
 		// クリアボタンが機能すること
 		await page.getByRole('button', { name: 'クリア' }).click();
 		await expect(stripBtn).not.toBeVisible();
+	});
+
+	test('回転情報つきの写真は、初期設定のまま削除しても見た目の向きが変わらない（#1084）', async ({
+		page,
+	}) => {
+		const { readFile } = await import('node:fs/promises');
+		const original = await readFile(ORIENT6_JPG);
+		expect(parseExif(original).orientation).toBe(6);
+		const before = await displayedSize(page, original);
+		expect(before.height).toBeGreaterThan(before.width);
+
+		await page.getByTestId('exif-input').setInputFiles(ORIENT6_JPG);
+		await expect(page.getByTestId('orientation-kept-note')).toBeVisible();
+		await expect(
+			page.getByRole('checkbox', { name: /回転情報も消す/ }),
+		).not.toBeChecked();
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByTestId('strip-button').click();
+		const cleaned = await readDownload(await downloadPromise);
+
+		expect(await displayedSize(page, cleaned)).toEqual(before);
+		const exif = parseExif(cleaned);
+		expect(exif.orientation).toBe(6);
+		expect(exif.tags.map((t) => t.tagId)).toEqual([0x0112]);
+		expect(exif.hasGps).toBe(false);
+	});
+
+	test('「回転情報も消す」を選ぶと、向きを画素に写してから EXIF をすべて消す（#1084）', async ({
+		page,
+	}) => {
+		const { readFile } = await import('node:fs/promises');
+		const original = await readFile(ORIENT6_JPG);
+		const before = await displayedSize(page, original);
+
+		await page.getByTestId('exif-input').setInputFiles(ORIENT6_JPG);
+		await page.getByRole('checkbox', { name: /回転情報も消す/ }).check();
+		await expect(page.getByTestId('orientation-kept-note')).toHaveCount(0);
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByTestId('strip-button').click();
+		const cleaned = await readDownload(await downloadPromise);
+
+		expect(parseExif(cleaned).hasExif).toBe(false);
+		expect(await displayedSize(page, cleaned)).toEqual(before);
 	});
 });
