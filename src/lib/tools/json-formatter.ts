@@ -144,6 +144,10 @@ function parseJsonPreservingIntegers(text: string): unknown {
 		throw new JsonSyntaxError(message, i);
 	};
 
+	/** 次に来るはずの文字がないとき。入力の終わりなら、途中で終わっていることを伝える */
+	const failExpected = (message: string): never =>
+		fail(i >= len ? '入力が途中で終わっています' : message);
+
 	const skipWhitespace = (): void => {
 		while (i < len) {
 			const ch = text[i];
@@ -254,7 +258,9 @@ function parseJsonPreservingIntegers(text: string): unknown {
 				continue;
 			}
 			if (ch.charCodeAt(0) < 0x20)
-				fail('文字列の中に、改行やタブをそのまま書くことはできません');
+				fail(
+					'文字列の中に、改行やタブなどの制御文字をそのまま書くことはできません',
+				);
 			result += ch;
 			i++;
 		}
@@ -360,10 +366,10 @@ function parseJsonPreservingIntegers(text: string): unknown {
 					continue;
 				}
 				if (text[i] !== '"')
-					fail('キーは " で囲んだ文字列で書く必要があります');
+					failExpected('キーは " で囲んだ文字列で書く必要があります');
 				const key = parseString();
 				skipWhitespace();
-				if (text[i] !== ':') fail('キーのあとに : が必要です');
+				if (text[i] !== ':') failExpected('キーのあとに : が必要です');
 				i++;
 				const v = readScalarOrOpen();
 				frame.awaitingKey = false;
@@ -402,7 +408,7 @@ function parseJsonPreservingIntegers(text: string): unknown {
 				attachContainer(frame.obj);
 				continue;
 			}
-			fail(', か } が必要です');
+			failExpected(', か } が必要です');
 		} else {
 			// array
 			if (frame.awaitingValue) {
@@ -446,7 +452,7 @@ function parseJsonPreservingIntegers(text: string): unknown {
 				attachContainer(frame.arr);
 				continue;
 			}
-			fail(', か ] が必要です');
+			failExpected(', か ] が必要です');
 		}
 	}
 
