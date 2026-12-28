@@ -522,3 +522,124 @@ test('minifyJs: コメントの前後・先頭・改行の直前の空白の扱�
 	assert.equal(minifyJs("a = ' b  // c ' ; // d"), "a = ' b  // c ' ;");
 	assert.equal(minifyJs("a('x\\'  y')  ;"), "a('x\\'  y') ;");
 });
+
+// --- #1078: 正規表現リテラルの中の記号 ---
+
+function runBody(body: string): unknown {
+	return runInNewContext(`(function(){${body}\n})()`);
+}
+
+// それぞれ、正規表現の中に ' " ` ; { } // のどれかがあり、後ろに記号入りの文字列が続く
+const REGEX_LITERAL_CASES: [name: string, body: string][] = [
+	[
+		'二重引用符',
+		`var s='a"b';var r=s.replace(/"/g,'&quot;');var x="a;b";return r+x`,
+	],
+	['一重引用符', `var r="a'b".replace(/'/g,"&#39;");var x='a;b{c}';return r+x`],
+	['バッククォート', 'var r="a`b".split(/`/);var x="a;b";return r.join("+")+x'],
+	['セミコロン', `var r="a;b;c".split(/;/);var x="p;q";return r.join("+")+x`],
+	['波括弧', `var r="a{b}c".replace(/{|}/g,"-");var x="{;}";return r+x`],
+	[
+		'文字クラスの中のスラッシュ2つ',
+		`var r="a/b/c".split(/[//]/);var x="p//q;r";return r.join("+")+x`,
+	],
+	[
+		'文字クラスの中の引用符と閉じ角括弧',
+		`var r="a\\"b]c'd".replace(/[\\]"']/g,"-");var x="p;q";return r+x`,
+	],
+	['returnの直後の正規表現', `var x="p;q";return /"/.test('a"b')+x`],
+	[
+		'フラグ付きの正規表現の直後の割り算',
+		`var n=8;var m=/"/g.lastIndex/2+n/2/2;return m+"x;y"`,
+	],
+];
+
+for (const [name, body] of REGEX_LITERAL_CASES) {
+	test(`#1078 正規表現の中の${name}で、整形・圧縮しても実行結果が変わらない`, () => {
+		const expected = runBody(body);
+		assert.deepEqual(runBody(beautifyJs(body)), expected, 'beautifyJs');
+		assert.deepEqual(runBody(minifyJs(body)), expected, 'minifyJs');
+		// 空白を足した形でも同じ（圧縮で空白を詰める経路を通す）
+		const spaced = body.replaceAll(';', ' ;  ');
+		assert.deepEqual(runBody(minifyJs(spaced)), runBody(spaced), 'minifyJs 2');
+	});
+}
+
+test('#1078 beautifyJs: 正規表現の中では改行せず、後ろの文字列も壊さない', () => {
+	assert.equal(
+		beautifyJs(`s.replace(/"/g,'&quot;');x="a;b"`),
+		`s.replace(/"/g,'&quot;');\nx="a;b"`,
+	);
+	assert.equal(beautifyJs('a.split(/;{}/);b()'), 'a.split(/;{}/);\nb()');
+});
+
+test('#1078 minifyJs: 正規表現の中の空白・引用符・コメント記号を変えない', () => {
+	assert.equal(
+		minifyJs(`a.split(/"  [//]  '/);   b = "x  y"  // c`),
+		`a.split(/"  [//]  '/); b = "x  y"`,
+	);
+});
+
+const DIVISION_CASES: [name: string, body: string, lines: number][] = [
+	['変数', `var a=8,b=2,c=2;var x="p;q'r";return a / b / c+x`, 3],
+	['閉じ丸括弧', `var a=8;var x='p;q"r';return (a+8)/2/"4"+x`, 3],
+	['閉じ角括弧', `var a=[8];var x="p;q'r";return a[0]/2/'2'+x`, 3],
+	['後置の++', `var i=8;var x="p;q'r";var n=i++ /2/ 2;return n+x+i`, 4],
+	['数値', `var x="p;q'r";return 8/2/2+1./2/"1"+x`, 2],
+	[
+		'this などの語',
+		`var o={f:function(){return this.v/2/'2'}};o.v=8;return o.f()+"p;q"`,
+		8,
+	],
+];
+
+for (const [name, body, lines] of DIVISION_CASES) {
+	test(`#1078 ${name}の後ろの割り算を正規表現と取り違えない`, () => {
+		const expected = runBody(body);
+		const beautified = beautifyJs(body);
+		assert.deepEqual(runBody(beautified), expected, 'beautifyJs');
+		assert.deepEqual(runBody(minifyJs(body)), expected, 'minifyJs');
+		// 割り算の後ろの文も、文ごとに改行される（正規表現として飲み込まれていない）
+		assert.equal(beautified.split('\n').length, lines, beautified);
+	});
+}
+
+test('#1078 入れ子のテンプレート文字列の中身を変えず、実行結果も変わらない', () => {
+	const body =
+		'var n=2;var s=`a${`b${n+1}` + "}" + `;{` }c;  d`;var x="p;q";return s+x';
+	const expected = runBody(body);
+	assert.equal(expected, 'ab3};{c;  dp;q');
+	assert.deepEqual(runBody(beautifyJs(body)), expected);
+	assert.deepEqual(runBody(minifyJs(body)), expected);
+	assert.equal(beautifyJs(body).split('\n').length, 4);
+});
+
+test('#1078 閉じていない正規表現・行をまたぐスラッシュは正規表現として扱わない', () => {
+	// 行の中に閉じる / がなければ割り算として読む（後ろの行を飲み込まない）
+	assert.equal(beautifyJs('a=(/b;c()\nd="e;f"'), 'a=(/b;\nc()\nd="e;f"');
+	assert.equal(minifyJs('a = ( / b  // c\nd  =  1'), 'a = ( / b\nd = 1');
+});
+
+test('#1078 正規表現らしい並びが大量にあっても、時間が入力の長さの2乗にならない', () => {
+	const time = (fn: (code: string) => string, unit: string, n: number) => {
+		const code = unit.repeat(n);
+		const start = performance.now();
+		fn(code);
+		return performance.now() - start;
+	};
+	// 閉じない文字クラス、正規表現の連続、入れ子のテンプレート
+	for (const unit of ['(/[', 'x=/"/;', '`${', '`${`a`}`+']) {
+		// 字下げが積み重なって結果が膨らむ場合は、上限で打ち切られて失敗する
+		const beautify = (code: string) => beautifyJs(code, code.length * 4);
+		for (const fn of [beautify, minifyJs]) {
+			time(fn, unit, 2000);
+			const small = Math.max(time(fn, unit, 20000), 1);
+			const large = time(fn, unit, 320000);
+			// 16倍の入力。線形なら約16倍、2乗なら約256倍
+			assert.ok(
+				large < small * 80 && large < 5000,
+				`${fn.name} ${JSON.stringify(unit)}: ${small}ms → ${large}ms`,
+			);
+		}
+	}
+});
