@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
 import sharp from 'sharp';
 import { expect, test } from './fixtures/base.ts';
 
@@ -366,3 +368,210 @@ test('日本語の Excel のふりがな・日付書式・時刻だけのセル�
 	await expect(cells.nth(2)).toHaveValue('2026-12-28');
 	await expect(cells.nth(3)).toHaveValue('09:00:00');
 });
+
+test.describe('保存の文字コードとファイル名（#1105）', () => {
+	const SJIS_CSV = path.join(
+		process.cwd(),
+		'tests',
+		'e2e',
+		'fixtures',
+		'shift_jis.csv',
+	);
+	const saveEncoding = (page: Page) =>
+		page.getByRole('combobox', { name: '保存の文字コード' });
+
+	async function save(page: Page) {
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: /^(CSV|TSV)を保存$/ }).click();
+		const download = await downloadPromise;
+		return {
+			name: download.suggestedFilename(),
+			bytes: await readFile(await download.path()),
+		};
+	}
+
+	test.beforeEach(async ({ createToolPage }) => {
+		await createToolPage('csv-editor').goto();
+	});
+
+	test('Shift_JIS で読み込んだ CSV は、設定を変えずに保存すると Shift_JIS のままで、名前も引き継ぐ', async ({
+		page,
+	}) => {
+		const original = await readFile(SJIS_CSV);
+		await page.locator('input[type="file"]').setInputFiles(SJIS_CSV);
+		await expect(saveEncoding(page)).toHaveText('Shift_JIS');
+
+		// 1セル直して保存する
+		const cell = page.locator('table tbody input[type="text"]').first();
+		const before = await cell.inputValue();
+		await cell.fill('佐藤花子');
+		await cell.blur();
+
+		const saved = await save(page);
+		expect(saved.name).toBe('shift_jis_edited.csv');
+		// 先頭のバイトは元のファイルと同じ（UTF-8 の BOM や E5 90 8D ではない）
+		expect([...saved.bytes.subarray(0, 4)]).toEqual([
+			...original.subarray(0, 4),
+		]);
+		const text = new TextDecoder('shift-jis', { fatal: true }).decode(
+			saved.bytes,
+		);
+		const originalText = new TextDecoder('shift-jis').decode(original);
+		expect(text).toContain('佐藤花子');
+		// 直したセルのほかは、元のファイルと同じ内容（改行は CRLF で書き出す）
+		expect(text.replace('佐藤花子', before).split('\r\n').slice(0, 6)).toEqual(
+			originalText.trimEnd().split('\n'),
+		);
+	});
+
+	test('貼り付けたテキストは、Excel で開ける BOM 付きの UTF-8 で edited.csv に保存する', async ({
+		page,
+	}) => {
+		await page.getByRole('textbox').first().fill('名前,金額\n山田,100');
+		await page.getByRole('button', { name: 'パースして編集へ' }).click();
+		await expect(saveEncoding(page)).toHaveText('UTF-8（BOM付き・Excel向け）');
+		const saved = await save(page);
+		expect(saved.name).toBe('edited.csv');
+		expect([...saved.bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+		expect(saved.bytes.subarray(3).toString('utf-8')).toBe(
+			'名前,金額\r\n山田,100',
+		);
+	});
+
+	test('UTF-8 のファイルは BOM のあり・なしを保ち、保存の文字コードは選び直せる', async ({
+		page,
+	}) => {
+		const body = '名前,金額\n山田,100\n';
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'sales 2026.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from(body, 'utf-8'),
+		});
+		await expect(saveEncoding(page)).toHaveText('UTF-8（BOMなし）');
+		const noBom = await save(page);
+		expect(noBom.name).toBe('sales 2026_edited.csv');
+		expect([...noBom.bytes.subarray(0, 3)]).toEqual([0xe5, 0x90, 0x8d]);
+
+		// Shift_JIS を選び直す
+		await saveEncoding(page).click();
+		await page.getByRole('option', { name: 'Shift_JIS' }).click();
+		const sjis = await save(page);
+		expect([...sjis.bytes.subarray(0, 4)]).toEqual([0x96, 0xbc, 0x91, 0x4f]);
+
+		// BOM 付きの UTF-8 のファイルを読み込むと、BOM 付きに戻る
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'bom.tsv',
+			mimeType: 'text/tab-separated-values',
+			buffer: Buffer.concat([
+				Buffer.from([0xef, 0xbb, 0xbf]),
+				Buffer.from('名前\t金額\n山田\t100\n', 'utf-8'),
+			]),
+		});
+		await expect(saveEncoding(page)).toHaveText('UTF-8（BOM付き・Excel向け）');
+		const bom = await save(page);
+		expect(bom.name).toBe('bom_edited.tsv');
+		expect([...bom.bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+	});
+
+	test('Shift_JIS で表せない文字があると、保存の前に知らせる。続けたときだけ「?」で保存する', async ({
+		page,
+	}) => {
+		let downloadCount = 0;
+		page.on('download', () => downloadCount++);
+		await page.locator('input[type="file"]').setInputFiles(SJIS_CSV);
+		const cell = page.locator('table tbody input[type="text"]').first();
+		await cell.fill('𠮷田😀');
+		await cell.blur();
+
+		const saveButton = page.getByRole('button', { name: 'CSVを保存' });
+		await saveButton.click();
+		const dialog = page.getByRole('dialog');
+		await expect(
+			dialog.getByRole('heading', {
+				name: 'Shift_JISで表せない文字が2個あります',
+			}),
+		).toBeVisible();
+		await expect(dialog.getByRole('listitem').nth(0)).toHaveText(
+			'「𠮷」（U+20BB7）2行目',
+		);
+		await expect(dialog.getByRole('listitem').nth(1)).toHaveText(
+			'「😀」（U+1F600）2行目',
+		);
+		expect(downloadCount).toBe(0);
+
+		// やめると保存せず、フォーカスは保存ボタンへ戻る
+		await dialog.getByRole('button', { name: 'キャンセル' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(saveButton).toBeFocused();
+		expect(downloadCount).toBe(0);
+		await expect(saveEncoding(page)).toHaveText('Shift_JIS');
+
+		// 続けると「?」に置き換えた Shift_JIS
+		await saveButton.click();
+		let downloadPromise = page.waitForEvent('download');
+		await dialog.getByRole('button', { name: '「?」に置き換えて保存' }).click();
+		const lossy = await readFile(await (await downloadPromise).path());
+		expect(new TextDecoder('shift-jis').decode(lossy)).toContain('?田?');
+
+		// 「UTF-8（BOM付き）で保存」は文字を保ち、選択も切り替わる
+		await saveButton.click();
+		downloadPromise = page.waitForEvent('download');
+		await dialog
+			.getByRole('button', { name: 'UTF-8（BOM付き）で保存' })
+			.click();
+		const utf8 = await readFile(await (await downloadPromise).path());
+		expect([...utf8.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+		expect(utf8.toString('utf-8')).toContain('𠮷田😀');
+		await expect(saveEncoding(page)).toHaveText('UTF-8（BOM付き・Excel向け）');
+	});
+
+	test('Excel（.xlsx）から作る CSV は BOM 付きの UTF-8 で、名前はブックの名前を引き継ぐ', async ({
+		page,
+	}) => {
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'staff-list.xlsx',
+			mimeType:
+				'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+			buffer: buildStoredZip([
+				{
+					name: 'xl/workbook.xml',
+					text: '<workbook><sheets><sheet name="Sheet1" sheetId="1"/></sheets></workbook>',
+				},
+				{
+					name: 'xl/worksheets/sheet1.xml',
+					text: '<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>氏名</t></is></c></row><row><c r="A2" t="inlineStr"><is><t>山田</t></is></c></row></sheetData></worksheet>',
+				},
+			]),
+		});
+		await expect(saveEncoding(page)).toHaveText('UTF-8（BOM付き・Excel向け）');
+		const saved = await save(page);
+		expect(saved.name).toBe('staff-list_edited.csv');
+		expect([...saved.bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+		expect(saved.bytes.subarray(3).toString('utf-8')).toBe('氏名\r\n山田');
+	});
+});
+
+for (const width of [320, 390]) {
+	test(`保存の文字コードの欄は、${width}px 幅でも横にはみ出さない（#1105）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width, height: 800 });
+		await createToolPage('csv-editor').goto();
+		await page.getByRole('textbox').first().fill('名前,金額\n山田,100');
+		await page.getByRole('button', { name: 'パースして編集へ' }).click();
+		// いちばん長い選択肢（BOM付き・Excel向け）が表示されている状態
+		const select = page.getByRole('combobox', { name: '保存の文字コード' });
+		await expect(select).toHaveText('UTF-8（BOM付き・Excel向け）');
+		await expect(
+			page.getByText('保存の文字コード', { exact: true }),
+		).toBeVisible();
+		const box = await select.boundingBox();
+		if (!box) throw new Error('保存の文字コードの欄が表示されていません');
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(width);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBeLessThanOrEqual(width);
+	});
+}

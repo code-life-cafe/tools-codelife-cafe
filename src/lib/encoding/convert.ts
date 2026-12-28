@@ -1,19 +1,24 @@
 import Encoding from 'encoding-japanese';
+import {
+	encodeText,
+	findUnrepresentableChars,
+	type UnrepresentableReport,
+} from './encode.ts';
+import { countLines } from './lineEndings.ts';
 import type {
 	ConversionOptions,
 	ConversionResult,
 	EncodingType,
 } from './types';
 
-export function convertEncoding(
+/** BOM を外して、元の文字コードから文字列へ読む。 */
+export function decodeSource(
 	buffer: ArrayBuffer,
 	sourceEncoding: EncodingType,
-	options: ConversionOptions,
-	originalFilename: string,
-): ConversionResult {
+): string {
 	let sourceBytes = new Uint8Array(buffer);
 
-	// 1. Strip BOM if present
+	// Strip BOM if present
 	if (
 		sourceBytes.length >= 3 &&
 		sourceBytes[0] === 0xef &&
@@ -29,15 +34,49 @@ export function convertEncoding(
 		sourceBytes = sourceBytes.slice(2);
 	}
 
-	// 1.5 Decode source buffer -> UNICODE (JS string)
-	const decodedStringArray = Encoding.convert(sourceBytes, {
-		to: 'UNICODE',
-		from: sourceEncoding,
-		type: 'array',
-	});
-
 	// encoding-japanese convert to UNICODE returns array of code points. Convert to string.
-	const decodedString = Encoding.codeToString(decodedStringArray);
+	return Encoding.codeToString(
+		Encoding.convert(sourceBytes, {
+			to: 'UNICODE',
+			from: sourceEncoding,
+			type: 'array',
+		}),
+	);
+}
+
+/**
+ * 変換すると「?」になる文字（出力の文字コードで表せない文字）を、保存の前に探す。
+ */
+export function inspectConversion(
+	buffer: ArrayBuffer,
+	sourceEncoding: EncodingType,
+	options: ConversionOptions,
+): UnrepresentableReport {
+	return findUnrepresentableChars(
+		decodeSource(buffer, sourceEncoding),
+		options.outputEncoding,
+	);
+}
+
+/** 出力のファイル名。.tsv と .txt は拡張子を保ち、ほかは .csv にする。 */
+export function convertedFileName(originalFilename: string): string {
+	const extIndex = originalFilename.lastIndexOf('.');
+	const baseName =
+		extIndex !== -1
+			? originalFilename.substring(0, extIndex)
+			: originalFilename;
+	const ext = extIndex !== -1 ? originalFilename.substring(extIndex) : '';
+	return `${baseName}_converted${/^\.(tsv|txt)$/i.test(ext) ? ext : '.csv'}`;
+}
+
+export function convertEncoding(
+	buffer: ArrayBuffer,
+	sourceEncoding: EncodingType,
+	options: ConversionOptions,
+	originalFilename: string,
+): ConversionResult {
+	// 1. Decode source buffer -> UNICODE (JS string)
+	const decodedString = decodeSource(buffer, sourceEncoding);
 
 	// 2. Normalize line endings
 	let normalizedString = decodedString;
@@ -49,18 +88,10 @@ export function convertEncoding(
 		normalizedString = decodedString.replace(/\r\n|\r|\n/g, '\r');
 	}
 
-	// Count lines
-	const lineCount = (normalizedString.match(/\r\n|\r|\n/g) || []).length + 1;
+	const lineCount = countLines(normalizedString);
 
 	// 3. Convert string -> output encoding byte array
-	const outputBytesArray = Encoding.convert(
-		Encoding.stringToCode(normalizedString),
-		{
-			to: options.outputEncoding,
-			from: 'UNICODE',
-			type: 'array',
-		},
-	);
+	const outputBytesArray = encodeText(normalizedString, options.outputEncoding);
 
 	// 4. Add BOM if necessary and create final Uint8Array
 	let finalBytes: Uint8Array;
@@ -96,13 +127,7 @@ export function convertEncoding(
 				: 'text/csv',
 	});
 
-	// Generate output filename
-	const extIndex = originalFilename.lastIndexOf('.');
-	const baseName =
-		extIndex !== -1
-			? originalFilename.substring(0, extIndex)
-			: originalFilename;
-	const fileName = `${baseName}_converted.csv`;
+	const fileName = convertedFileName(originalFilename);
 
 	return {
 		blob,

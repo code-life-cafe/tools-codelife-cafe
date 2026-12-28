@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
 	addRow,
 	buildUrl,
@@ -39,11 +40,18 @@ export default function UrlParser() {
 		return provideToolsFromFactory(WEBMCP_TOOLS);
 	}, []);
 
+	const { trackRunDebounced } = useToolAnalytics('url-parser');
+
 	const [input, setInput] = useState('');
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [rows, setRows] = useState<ParamRow[]>([]);
 
 	const parsed = useMemo(() => parseUrl(input), [input]);
+
+	// 解析できたときに、入力が止まってから1回だけ数える（URL の中身は送らない）
+	useEffect(() => {
+		if (parsed.ok) trackRunDebounced();
+	}, [parsed, trackRunDebounced]);
 
 	const handleInput = (text: string) => {
 		setInput(text);

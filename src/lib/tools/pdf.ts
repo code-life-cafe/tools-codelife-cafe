@@ -10,6 +10,16 @@ import {
 	BYTES_PER_MB,
 	FILE_SIZE_LIMITS_MB,
 } from '../constants.ts';
+import {
+	animatedPngUnsupportedMessage,
+	isAnimatedPng,
+} from './animated-image.ts';
+import {
+	orientationMatrix,
+	orientedSize,
+	prepareJpegForPdf,
+} from './image-to-pdf.ts';
+import { copyPagesIsolated } from './pdf-page-copy.ts';
 
 export type MergeInput =
 	| { kind: 'pdf'; name: string; bytes: Uint8Array }
@@ -188,7 +198,8 @@ export async function mergePdfs(
 	inputs: MergeInput[],
 	onProgress?: (done: number, total: number) => void,
 ): Promise<Uint8Array> {
-	const { PDFDocument } = await import('pdf-lib');
+	const lib = await import('pdf-lib');
+	const { PDFDocument } = lib;
 	const merged = await PDFDocument.create();
 	let done = 0;
 	for (const input of inputs) {
@@ -196,19 +207,53 @@ export async function mergePdfs(
 			const src = await PDFDocument.load(input.bytes, {
 				updateMetadata: false,
 			});
-			const pages = await merged.copyPages(src, src.getPageIndices());
+			// 文書の中のリンクが、結合したあとの同じ文書のページを指すように写す（#1120）
+			const pages = await copyPagesIsolated(
+				lib,
+				merged,
+				src,
+				src.getPageIndices(),
+				{ isolate: false },
+			);
 			for (const page of pages) {
 				merged.addPage(page);
 			}
 		} else {
-			const image =
-				input.mime === 'image/jpeg'
-					? await merged.embedJpg(input.bytes)
-					: await merged.embedPng(input.bytes);
-			const width = image.width * PX_TO_PT;
-			const height = image.height * PX_TO_PT;
+			// pdf-lib の英語のエラー（Animated PNGs are not supported など）を、
+			// そのまま画面に出さない（#1117）。
+			if (input.mime === 'image/png' && isAnimatedPng(input.bytes)) {
+				throw new Error(animatedPngUnsupportedMessage(input.name));
+			}
+			let image: Awaited<ReturnType<typeof merged.embedPng>>;
+			let orientation = 1;
+			try {
+				if (input.mime === 'image/jpeg') {
+					// 撮影情報などの付帯情報は入れず、写真の向きは反映する（#1123）
+					const jpeg = prepareJpegForPdf(input.bytes);
+					orientation = jpeg.orientation;
+					image = await merged.embedJpg(jpeg.bytes);
+				} else {
+					image = await merged.embedPng(input.bytes);
+				}
+			} catch {
+				throw new Error(
+					`${input.name}: 画像を読み込めませんでした。ファイルが破損している可能性があります。`,
+				);
+			}
+			const size = orientedSize(image.width, image.height, orientation);
+			const width = size.width * PX_TO_PT;
+			const height = size.height * PX_TO_PT;
 			const page = merged.addPage([width, height]);
-			page.drawImage(image, { x: 0, y: 0, width, height });
+			// 画素は描き直さず、変換行列で向きを合わせる
+			const name = page.node.newXObject('Image', image.ref);
+			page.pushOperators(
+				lib.pushGraphicsState(),
+				lib.concatTransformationMatrix(
+					...orientationMatrix(orientation, { x: 0, y: 0, width, height }),
+				),
+				lib.drawObject(name),
+				lib.popGraphicsState(),
+			);
 		}
 		done++;
 		onProgress?.(done, inputs.length);
@@ -223,11 +268,15 @@ export async function mergePdfs(
  * 不正トークンは正規化後文字列内の位置つきでエラーを返す。
  */
 export function parsePageRanges(input: string, pageCount: number): ParseResult {
-	// 全角→半角の正規化: 数字・カンマ・ハイフン類。空白（全角含む）は除去
+	// 全角→半角の正規化: 数字・カンマ・ハイフン類。
+	// 数字と数字のあいだの空白（全角含む）は区切りとして読む（「1 2」は1ページ目と2ページ目。
+	// 取り除くと「12」になり、別のページを黙って処理してしまう。#1117）。
+	// 記号の前後の空白（「2 - 4」「1, 3」）は、これまでどおり取り除く。
 	const normalizedInput = input
 		.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
 		.replace(/[，、]/g, ',')
 		.replace(/[－ー―‐−〜~]/g, '-')
+		.replace(/(\d)[\s　]+(?=\d)/g, '$1,')
 		.replace(/[\s　]+/g, '');
 
 	const errors: Array<{ token: string; index: number; message: string }> = [];
@@ -334,6 +383,7 @@ export function splitFileName(baseName: string, pageNumbers: number[]): string {
 /**
  * 1つのPDFを範囲ごとに新規PDFへ分割する。
  * ranges の各要素は 1始まりのページ番号配列（非連続可 = ページ抽出にも使用）。
+ * 出力には、選んだページと、そのページが使うものだけを入れる（#1120）。
  */
 export async function splitPdf(
 	bytes: Uint8Array,
@@ -341,7 +391,8 @@ export async function splitPdf(
 	baseName = 'document',
 	onProgress?: (done: number, total: number) => void,
 ): Promise<SplitResult[]> {
-	const { PDFDocument } = await import('pdf-lib');
+	const lib = await import('pdf-lib');
+	const { PDFDocument } = lib;
 	const src = await PDFDocument.load(bytes, { updateMetadata: false });
 	const pageCount = src.getPageCount();
 	const results: SplitResult[] = [];
@@ -354,9 +405,12 @@ export async function splitPdf(
 			);
 		}
 		const out = await PDFDocument.create();
-		const pages = await out.copyPages(
+		const pages = await copyPagesIsolated(
+			lib,
+			out,
 			src,
 			pageNumbers.map((p) => p - 1),
+			{ isolate: true },
 		);
 		for (const page of pages) {
 			out.addPage(page);

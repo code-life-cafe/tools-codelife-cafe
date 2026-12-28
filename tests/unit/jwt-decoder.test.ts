@@ -235,7 +235,125 @@ test('decodeJwt: 読み替えても JWT でない値は、これまでどおり�
 	assert.equal(decodeJwt('Bearer abc').valid, false);
 	assert.equal(decodeJwt('Basic dXNlcjpwYXNz').valid, false);
 	assert.equal(decodeJwt('""').valid, false);
-	assert.equal(decodeJwt(`Bearer !${PASTED_JWT}`).valid, false);
+	// 前に記号が付いた JWT は、#1089 から JWT の部分を取り出して読む（下のテスト）。
+	// JWT の形がどこにもない値は、記号が付いていてもエラーのまま
+	assert.equal(decodeJwt('Bearer !abc').valid, false);
+	assert.equal(decodeJwt(`Bearer !${PASTED_JWT.slice(0, 40)}`).valid, false);
+});
+
+// ---------------------------------------------------------------------------
+// 前後に別の文字が付いた JWT（#1089）
+// 以前は、後ろに続くヘッダーの行が署名の欄に入るか、3つの部分でないというエラーになった
+// ---------------------------------------------------------------------------
+
+const EXTRACTED_NOTICE =
+	'前後の文字を外し、JWT の部分だけを取り出して読みました。';
+
+for (const [label, input] of [
+	[
+		'後ろにヘッダーの行が続く',
+		`Authorization: Bearer ${PASTED_JWT}\nAccept: application/json\nHost: example.com`,
+	],
+	['後ろに Cookie の行が続く', `${PASTED_JWT}\r\nCookie: a=b`],
+	[
+		'リクエストの途中の行にある',
+		`GET /api HTTP/1.1\nHost: www.example.com\nauthorization: Bearer ${PASTED_JWT}\nAccept: */*`,
+	],
+	[
+		'curl のコマンドの中にある',
+		`curl -H "Authorization: Bearer ${PASTED_JWT}" https://example.com/api`,
+	],
+	[
+		'JSON の値になっている',
+		`{"access_token":"${PASTED_JWT}","token_type":"Bearer"}`,
+	],
+	[
+		'URL の一部になっている',
+		`https://example.com/cb#id_token=${PASTED_JWT}&state=abc`,
+	],
+	['文の途中にあり、すぐ後ろに点が付く', `トークンは ${PASTED_JWT}. です`],
+	['前に記号が付く', `Bearer !${PASTED_JWT}`],
+] as const) {
+	test(`decodeJwt: JWT が${label}ときは、JWT の部分だけを取り出して読む（#1089）`, () => {
+		const result = decodeJwt(input);
+		assert.equal(result.valid, true, result.error ?? '');
+		assert.deepEqual(result.header?.json, { alg: 'HS256', typ: 'JWT' });
+		assert.deepEqual(result.payload?.json, { sub: '1234567890' });
+		assert.equal(result.signature, 'c2lnbmF0dXJl');
+		assert.deepEqual(result.notices, [EXTRACTED_NOTICE]);
+	});
+}
+
+test('decodeJwt: 折り返された JWT の後ろにヘッダーの行が続くときは、折り返しをつないで読む（#1089）', () => {
+	const result = decodeJwt(
+		`Authorization: Bearer ${PASTED_JWT.slice(0, 20)}\r\n  ${PASTED_JWT.slice(20, 60)}\n${PASTED_JWT.slice(60)}\r\nAccept: */*`,
+	);
+	assert.equal(result.valid, true, result.error ?? '');
+	assert.deepEqual(result.payload?.json, { sub: '1234567890' });
+	assert.equal(result.signature, 'c2lnbmF0dXJl');
+	assert.deepEqual(result.notices, [
+		EXTRACTED_NOTICE,
+		'途中の改行・空白を外して読みました。',
+	]);
+});
+
+test('decodeJwt: 署名なし（alg none）の JWT も、後ろの行を外して読む（#1089）', () => {
+	const unsigned = `${PASTED_JWT.split('.').slice(0, 2).join('.')}.`;
+	const result = decodeJwt(`Authorization: Bearer ${unsigned}\nAccept: */*`);
+	assert.equal(result.valid, true, result.error ?? '');
+	assert.deepEqual(result.payload?.json, { sub: '1234567890' });
+	assert.equal(result.signature, '');
+	assert.deepEqual(result.notices, [EXTRACTED_NOTICE]);
+});
+
+test('decodeJwt: そのまま読める値は、取り出しをせずにこれまでどおり読む（#1089）', () => {
+	// 標準の Base64（+ / =）で書かれた署名は、途中で切らない
+	const standardBase64 = `${PASTED_JWT.split('.').slice(0, 2).join('.')}.ab+/cd==`;
+	const kept = decodeJwt(standardBase64);
+	assert.equal(kept.valid, true);
+	assert.equal(kept.signature, 'ab+/cd==');
+	assert.deepEqual(kept.notices, []);
+	// 折り返しだけの値の知らせは変えない
+	const wrapped = decodeJwt(
+		`${PASTED_JWT.slice(0, 20)}\n${PASTED_JWT.slice(20)}`,
+	);
+	assert.equal(wrapped.signature, 'c2lnbmF0dXJl');
+	assert.deepEqual(wrapped.notices, ['途中の改行・空白を外して読みました。']);
+});
+
+test('decodeJwt: JWT の形がどこにもない文章は、これまでと同じエラーにする（#1089）', () => {
+	for (const input of [
+		'これは JWT ではありません eyJ',
+		'Accept: application/json\nHost: example.com',
+		// 2つの部分しかない
+		'token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0',
+		// 形は JWT でも、中身が JSON でない
+		'"x": "eyJ.eyJ.sig"',
+	]) {
+		const result = decodeJwt(input);
+		assert.equal(result.valid, false, input);
+		assert.deepEqual(result.notices, [], input);
+		assert.ok(result.error, input);
+	}
+});
+
+test('decodeJwt: 「eyJ」が大量に並ぶ長い入力でも、すぐに結果を返す（#1089）', () => {
+	const noise = `${'eyJ '.repeat(100_000)}${'"eyJ" '.repeat(100_000)}`;
+	const started = performance.now();
+	const result = decodeJwt(`${noise}\n${PASTED_JWT}\nAccept: */*`);
+	const elapsed = performance.now() - started;
+	assert.equal(result.valid, true, result.error ?? '');
+	assert.deepEqual(result.payload?.json, { sub: '1234567890' });
+	// 手元では約50ミリ秒。入力の長さの2乗の時間がかかる書き方だと、数十秒になる
+	assert.ok(elapsed < 2_000, `${Math.round(elapsed)}ms`);
+});
+
+test('jwtDecoderMcpTool: 前後に別の文字が付いた値も画面と同じに読み、取り出したことを notices で返す（#1089）', async () => {
+	const output = await jwtDecoderMcpTool.handler({
+		jwt: `Authorization: Bearer ${PASTED_JWT}\nAccept: application/json`,
+	});
+	assert.deepEqual(output.payload, { sub: '1234567890' });
+	assert.deepEqual(output.notices, [EXTRACTED_NOTICE]);
 });
 
 test('jwtDecoderMcpTool: Bearer つきの値も画面と同じに読み、読み替えを notices で返す（#1087）', async () => {
