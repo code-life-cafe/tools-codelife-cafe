@@ -877,7 +877,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		],
 		llmsFull: {
 			useCase:
-				'WebWorker上のAIモデル（RMBG等）を用いて画像の被写体を切り抜き背景を透過処理',
+				'WebWorker上のAIモデル（MODNet・BEN2）を用いて画像の被写体を切り抜き背景を透過処理',
 			inputs: 'imageFile（画像ファイル）',
 			outputs: '背景が透過されたPNG画像',
 		},
