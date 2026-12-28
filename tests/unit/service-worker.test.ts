@@ -188,3 +188,59 @@ test('#630: 静的アセットにはクエリなしフォールバックを適�
 		{ name: 'TypeError', message: 'offline' },
 	);
 });
+
+// Issue #1068: 判定が前方一致だと、オリジンの文字列で始まるだけの別オリジンも扱ってしまう。
+for (const url of [
+	'https://tools.codelife.cafe.example.com/app.js',
+	'https://tools.codelife.cafe.example.com/json-formatter/',
+	'https://tools.codelife.cafe:8443/app.js',
+	'https://tools.codelife.cafe@example.com/app.js',
+]) {
+	test(`#1068: オリジンが前方一致するだけの別オリジンは扱わない: ${url}`, async () => {
+		const listeners = new Map<string, (event: unknown) => void>();
+		runInNewContext(
+			await readFile(new URL('../../public/sw.js', import.meta.url), 'utf8'),
+			{
+				URL,
+				Response,
+				self: {
+					location: { origin: 'https://tools.codelife.cafe' },
+					addEventListener: (
+						type: string,
+						listener: (event: unknown) => void,
+					) => listeners.set(type, listener),
+				},
+				caches: {
+					open: async () => {
+						throw new Error('別オリジンのリクエストでキャッシュを開いた');
+					},
+				},
+				fetch: async () => {
+					throw new Error('別オリジンのリクエストを取得した');
+				},
+			},
+		);
+		const fetchListener = listeners.get('fetch');
+		assert.ok(fetchListener);
+		let responded = false;
+		fetchListener({
+			request: Object.freeze({ url, mode: 'no-cors' }),
+			respondWith: (promise: Promise<unknown>) => {
+				responded = true;
+				// 未処理の拒否でテストを落とさない
+				Promise.resolve(promise).catch(() => {});
+			},
+		});
+		assert.equal(responded, false);
+	});
+}
+
+test('#1068: 同一オリジンのリクエストは従来どおり扱う', async () => {
+	const { response } = await fetchOffline(
+		'/app.js',
+		[['/app.js', '本体']],
+		'no-cors',
+	);
+	assert.ok(response);
+	assert.equal(await response.text(), '本体');
+});

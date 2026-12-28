@@ -30,11 +30,11 @@ test('共通CSPは object-src / base-uri / form-action / frame-ancestors を制�
 	}
 });
 
-test('共通CSPの許可は使っている配信元・計測だけ（#751 で jsDelivr・Google Fonts を外した）', () => {
+test('共通CSPの許可は使っている配信元・計測だけ（#751 で jsDelivr・Google Fonts、#1068 で画像の https: を外した）', () => {
 	const csp = pagesHeadersForPath(headers, '/').get('Content-Security-Policy');
 	assert.equal(
 		csp,
-		"default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: https://models.tools.codelife.cafe https://huggingface.co https://*.huggingface.co https://*.hf.co https://*.xethub.hf.co https://cloudflareinsights.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+		"default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: https://models.tools.codelife.cafe https://huggingface.co https://*.huggingface.co https://*.hf.co https://*.xethub.hf.co https://cloudflareinsights.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
 	);
 });
 
@@ -77,5 +77,54 @@ test('どのページのCSPも jsDelivr・Google Fonts を許可しない（#751
 		]) {
 			assert.ok(!csp.includes(host), `${path}: ${host}`);
 		}
+	}
+});
+
+// Issue #1068: 外部の画像を読み込む機能はない。画像の読み込みを、外部へ送る経路として残さない。
+test('どのページのCSPも、外部の画像の読み込みを許可しない（#1068）', () => {
+	for (const path of [
+		'/',
+		'/json-formatter/',
+		'/markdown/',
+		'/qr-reader/',
+		'/bg-remove/',
+		'/upscale/',
+		'/transcribe',
+		'/transcribe/',
+		'/mermaid',
+		'/mermaid/',
+	]) {
+		const all =
+			pagesHeadersForPath(headers, path).get('Content-Security-Policy') ?? '';
+		assert.ok(all, `${path} にCSPがない`);
+		const imgSrc = directives(all).filter((d) => d.startsWith('img-src'));
+		assert.ok(imgSrc.length > 0, `${path} に img-src がない`);
+		for (const directive of imgSrc) {
+			assert.equal(directive, "img-src 'self' data: blob:", path);
+		}
+	}
+});
+
+// Issue #1068: 最初の1回を平文で受けないよう、ブラウザに HTTPS だけで接続させる。
+// このホスト名だけに効かせ、ほかのサブドメインに影響させない。
+test('どのページにも HSTS が付き、includeSubDomains・preload は付けない（#1068）', () => {
+	for (const path of [
+		'/',
+		'/json-formatter/',
+		'/transcribe',
+		'/transcribe/',
+		'/mermaid',
+		'/mermaid/',
+		'/video-compress',
+		'/video-compress/',
+		'/models/transcribe/x',
+		'/sw.js',
+		'/no-such-page',
+	]) {
+		assert.equal(
+			pagesHeadersForPath(headers, path).get('Strict-Transport-Security'),
+			'max-age=31536000',
+			path,
+		);
 	}
 });
