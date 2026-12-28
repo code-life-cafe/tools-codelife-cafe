@@ -244,9 +244,10 @@ export default function Masking() {
 						</Button>
 					</div>
 					<div className="relative rounded-xl border border-input shadow-sm focus-within:ring-2 focus-within:ring-primary bg-background overflow-hidden flex">
+						{/* 文字は入力欄が描く。ここは色付けの帯だけを描く（文字を透明にして、後回しの描画の間に二重に見えないようにする。#1085） */}
 						<div
 							id="mask-highlight-overlay"
-							className="absolute inset-0 pointer-events-none p-3 text-sm leading-5 whitespace-pre-wrap break-words font-mono-tool overflow-hidden"
+							className="absolute inset-0 pointer-events-none p-3 text-sm leading-5 whitespace-pre-wrap break-words font-mono-tool overflow-hidden text-transparent"
 							aria-hidden={true}
 						>
 							{highlightNodes}
