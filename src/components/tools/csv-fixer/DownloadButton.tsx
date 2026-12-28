@@ -1,9 +1,11 @@
 import { AlertCircle, CheckCircle2, Download, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { EncodingLossChoice } from '@/components/common/EncodingLossDialog';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
-import { convertEncoding } from '@/lib/encoding/convert';
+import { convertEncoding, inspectConversion } from '@/lib/encoding/convert';
+import type { UnrepresentableReport } from '@/lib/encoding/encode';
 import type {
 	ConversionOptions as EncodingConversionOptions,
 	EncodingType,
@@ -18,6 +20,11 @@ interface DownloadButtonProps {
 	options: EncodingConversionOptions;
 	disabled: boolean;
 	onConverted?: () => void;
+	/** 出力の文字コードで表せない文字があるとき、保存の前に利用者へ確かめる */
+	confirmLoss: (
+		report: UnrepresentableReport,
+		returnFocusTo?: HTMLElement | null,
+	) => Promise<EncodingLossChoice>;
 	globalStatus?:
 		| 'idle'
 		| 'detecting'
@@ -34,12 +41,14 @@ export function DownloadButton({
 	options,
 	disabled,
 	onConverted,
+	confirmLoss,
 	globalStatus,
 }: DownloadButtonProps) {
 	const [status, setStatus] = useState<
 		'idle' | 'converting' | 'success' | 'error'
 	>('idle');
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const buttonRef = useRef<HTMLButtonElement>(null);
 
 	useEffect(() => {
 		setStatus('idle');
@@ -57,10 +66,28 @@ export function DownloadButton({
 				requestAnimationFrame(() => requestAnimationFrame(res)),
 			);
 
+			// 表せない文字を、知らせなしで「?」に置き換えない。
+			let effectiveOptions = options;
+			const report = inspectConversion(buffer, sourceEncoding, options);
+			if (report.count > 0) {
+				// 変換中はボタンが無効でフォーカスを持てないので、戻り先としてボタンを渡す。
+				const choice = await confirmLoss(report, buttonRef.current);
+				if (choice === 'cancel') {
+					setStatus('idle');
+					return;
+				}
+				if (choice === 'utf8')
+					effectiveOptions = {
+						...options,
+						outputEncoding: 'UTF8',
+						addBom: true,
+					};
+			}
+
 			const { blob, fileName } = convertEncoding(
 				buffer,
 				sourceEncoding,
-				options,
+				effectiveOptions,
 				originalFilename,
 			);
 
@@ -82,6 +109,7 @@ export function DownloadButton({
 	return (
 		<div className="w-full flex flex-col items-center">
 			<Button
+				ref={buttonRef}
 				onClick={handleDownload}
 				disabled={disabled || status === 'converting'}
 				size="lg"
