@@ -1,4 +1,5 @@
 import { type ComponentType, useEffect, useState } from 'react';
+import { reportAssetLoadFailure } from '@/lib/asset-load-error';
 import { prefetchWhenControlled } from '@/lib/prefetch-when-controlled';
 import { canOpenSearch } from '@/lib/search-open';
 
@@ -33,7 +34,8 @@ function requestOpen() {
 			showModal?.(Component);
 		},
 		() => {
-			// 読み込み失敗時は何もしない（次の操作で再試行）
+			// 開く操作で読み込めなかったときは、無反応にせず案内を出す（#1100）。次の操作で再試行する
+			reportAssetLoadFailure();
 		},
 	);
 }
