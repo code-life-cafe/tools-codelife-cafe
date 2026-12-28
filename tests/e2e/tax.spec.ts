@@ -50,6 +50,19 @@ test.describe('消費税・税込計算ツール', () => {
 		await expect(resultArea).toContainText('10,000円');
 	});
 
+	test('見積書からコピーした「¥10,000」「10000円」でも計算できる（#1087）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('tax').goto();
+		const resultArea = page.getByTestId('tax-result');
+		for (const pasted of ['¥10,000', '10000円', '￥１０，０００円']) {
+			await page.getByLabel('金額', { exact: true }).fill(pasted);
+			await expect(resultArea).toContainText('11,000円');
+			await expect(page.getByText('数値を入力してください。')).toHaveCount(0);
+		}
+	});
+
 	test('101円・10%で端数処理（切り捨て/切り上げ）が反映されること', async ({
 		page,
 		createToolPage,

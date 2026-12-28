@@ -89,6 +89,8 @@ test('JWT WebMCP: 配列JSONは成功出力にせず、objectだけを返す（#
 		header: {},
 		payload: {},
 		warnings: [],
+		// #1087: 読み替えがなければ空の配列を返す（出力の型で必須の項目のため）
+		notices: [],
 	});
 });
 
@@ -186,4 +188,76 @@ test('decodeJwt: 日時変換できない値でも失効・未来の判定は生
 		!farPastNbf.warnings.some((w) => w.includes('未来です')),
 		'遠い過去のnbfは未来扱いにしない',
 	);
+});
+
+// ---------------------------------------------------------------------------
+// リクエストヘッダーやログからコピーした JWT（#1087）
+// ---------------------------------------------------------------------------
+
+const PASTED_JWT =
+	'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl';
+
+for (const [label, input, notice] of [
+	['Bearer つき', `Bearer ${PASTED_JWT}`, /Bearer/],
+	['小文字の bearer', `bearer ${PASTED_JWT}`, /Bearer/],
+	[
+		'Authorization ヘッダーの行',
+		`Authorization: Bearer ${PASTED_JWT}`,
+		/Authorization/,
+	],
+	['二重引用符つき', `"${PASTED_JWT}"`, /引用符/],
+	['一重引用符つき', `'${PASTED_JWT}'`, /引用符/],
+	[
+		'途中で改行された値',
+		`${PASTED_JWT.slice(0, 20)}\n${PASTED_JWT.slice(20, 50)}\r\n  ${PASTED_JWT.slice(50)}`,
+		/改行|空白/,
+	],
+	['引用符と Bearer の両方', `"Bearer ${PASTED_JWT}"`, /Bearer/],
+] as const) {
+	test(`decodeJwt: ${label}でもデコードでき、読み替えた内容を知らせる（#1087）`, () => {
+		const result = decodeJwt(input);
+		assert.equal(result.valid, true, result.error ?? '');
+		assert.deepEqual(result.payload?.json, { sub: '1234567890' });
+		assert.equal(result.signature, 'c2lnbmF0dXJl');
+		assert.ok(result.notices.length > 0);
+		assert.match(result.notices.join(' '), notice);
+	});
+}
+
+test('decodeJwt: そのままの JWT では、読み替えの知らせを出さない（#1087）', () => {
+	const result = decodeJwt(`  ${PASTED_JWT}\n`);
+	assert.equal(result.valid, true);
+	assert.deepEqual(result.notices, []);
+});
+
+test('decodeJwt: 読み替えても JWT でない値は、これまでどおりエラーにする（#1087）', () => {
+	assert.equal(decodeJwt('Bearer').valid, false);
+	assert.equal(decodeJwt('Bearer abc').valid, false);
+	assert.equal(decodeJwt('Basic dXNlcjpwYXNz').valid, false);
+	assert.equal(decodeJwt('""').valid, false);
+	assert.equal(decodeJwt(`Bearer !${PASTED_JWT}`).valid, false);
+});
+
+test('jwtDecoderMcpTool: Bearer つきの値も画面と同じに読み、読み替えを notices で返す（#1087）', async () => {
+	const output = await jwtDecoderMcpTool.handler({
+		jwt: `Bearer ${PASTED_JWT}`,
+	});
+	assert.deepEqual(output.payload, { sub: '1234567890' });
+	assert.match(output.notices.join(' '), /Bearer/);
+	// 読み替えがないときは空の配列
+	const plain = await jwtDecoderMcpTool.handler({ jwt: PASTED_JWT });
+	assert.deepEqual(plain.notices, []);
+});
+
+test('decode_jwt: 読み替えがなくても、出力は outputSchema の必須の項目をすべて持つ（#1087）', async () => {
+	const tool = generateWebMcpDescriptor(jwtDecoderMcpTool);
+	const required = (tool.outputSchema as { required: string[] }).required;
+	assert.ok(required.includes('notices'));
+	for (const jwt of [PASTED_JWT, `Bearer ${PASTED_JWT}`]) {
+		const result = await tool.run({ jwt });
+		assert.ok(result.ok);
+		for (const key of required) {
+			assert.ok(key in (result.value as object), `${jwt}: ${key}`);
+		}
+	}
 });

@@ -26,6 +26,31 @@ test.describe('JWT Decoder Tool', () => {
 		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
 	});
 
+	test('Bearer つき・引用符つき・改行入りの JWT もデコードし、外したものを知らせる（#1087）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('jwt-decoder').goto();
+		const input = page.getByLabel('JWT');
+		const notices = page.getByTestId('jwt-notices');
+
+		await input.fill(`Authorization: Bearer ${SAMPLE_JWT}`);
+		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
+		await expect(page.getByText('デコードできません')).toHaveCount(0);
+		await expect(notices).toContainText('Authorization:');
+		await expect(notices).toContainText('Bearer');
+
+		await input.fill(`"${SAMPLE_JWT.slice(0, 30)}\n${SAMPLE_JWT.slice(30)}"`);
+		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
+		await expect(notices).toContainText('引用符');
+		await expect(notices).toContainText('改行');
+
+		// そのままの JWT では知らせを出さない
+		await input.fill(SAMPLE_JWT);
+		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
+		await expect(notices).toHaveCount(0);
+	});
+
 	test('should decode JWT header and payload locally', async ({
 		page,
 		createToolPage,

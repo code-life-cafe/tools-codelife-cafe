@@ -9,6 +9,8 @@ interface JwtDecoderOutput {
 	header: unknown;
 	payload: unknown;
 	warnings: string[];
+	/** 読み替えがあったときだけ付く */
+	notices: string[];
 }
 
 export const jwtDecoderMcpTool = defineMcpTool<
@@ -22,7 +24,8 @@ export const jwtDecoderMcpTool = defineMcpTool<
 	params: {
 		jwt: {
 			type: 'string',
-			description: 'JWT token string / JWTトークン文字列',
+			description:
+				'JWT token string. A leading "Authorization:" or "Bearer", surrounding quotes and line breaks are stripped. / JWTトークン文字列。先頭の「Authorization:」「Bearer」、前後の引用符、改行は外して読む',
 		},
 	},
 	returns: {
@@ -39,6 +42,11 @@ export const jwtDecoderMcpTool = defineMcpTool<
 			description:
 				'Validity warnings (exp/nbf) / 有効性に関する警告（exp/nbf）',
 		},
+		notices: {
+			type: 'array',
+			description:
+				'What was stripped from the pasted value before decoding (Authorization:, Bearer, quotes, line breaks). Empty when nothing was stripped. / デコードの前に外したもの（Authorization:、Bearer、引用符、改行）。何も外していなければ空',
+		},
 	},
 	annotations: { readOnlyHint: true },
 	handler(input) {
@@ -50,6 +58,8 @@ export const jwtDecoderMcpTool = defineMcpTool<
 			header: result.header.json,
 			payload: result.payload.json,
 			warnings: result.warnings,
+			// 読み替えがなければ空の配列（出力の型では必須の項目）
+			notices: result.notices,
 		};
 	},
 });

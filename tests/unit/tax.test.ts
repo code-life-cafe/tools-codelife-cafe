@@ -491,3 +491,51 @@ test('TAX_RATE_HISTORY: 標準10%・軽減8%・過去税率3/5/8%を含む', () 
 	assert.equal(past3?.appliedFrom, '1989-04-01');
 	assert.equal(past3?.appliedTo, '1997-03-31');
 });
+
+// ---------------------------------------------------------------------------
+// 見積書や表からコピーした金額（#1087）
+// ---------------------------------------------------------------------------
+
+for (const [raw, amount] of [
+	['¥1,000', 1000],
+	['￥1,000', 1000],
+	['1000円', 1000],
+	['１，０００円', 1000],
+	['¥ 1,000 円', 1000],
+	['\\1,000', 1000],
+	['1,000円（税込）', null],
+	['¥', null],
+	['円', null],
+	['1000円円', null],
+	['¥¥1000', null],
+	['1000¥', null],
+	['$1,000', null],
+] as const) {
+	test(`validateAmount: 「${raw}」は ${amount === null ? '読めない' : `${amount} 円`}（#1087）`, () => {
+		const result = validateAmount(raw);
+		if (amount === null) {
+			assert.equal(result.ok, false);
+		} else {
+			assert.deepEqual(result, {
+				ok: true,
+				amount,
+				normalizedInput: String(amount),
+			});
+		}
+	});
+}
+
+test('validateAmount: 通貨記号つきでも、負の値と小数はこれまでどおりの理由で断る（#1087）', () => {
+	const negative = validateAmount('-¥1,000');
+	assert.equal(negative.ok, false);
+	assert.equal(
+		!negative.ok && negative.message,
+		'0以上の金額を入力してください。',
+	);
+	const decimal = validateAmount('¥1,000.5');
+	assert.equal(decimal.ok, false);
+	assert.equal(
+		!decimal.ok && decimal.message,
+		'金額は整数で入力してください。',
+	);
+});
