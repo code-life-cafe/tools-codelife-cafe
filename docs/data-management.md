@@ -178,6 +178,14 @@ R2 のオブジェクトキーも同じ構造です（`transcribe/<model>/<revis
 最大1年間使われ続けます。パスに revision を含めておけば、モデルを更新しても URL が変わるため
 その事故が原理的に起きません。**固定 URL のまま中身を差し替えないでください。**
 
+**圧縮（Issue #1086）**: ONNX Runtime（`/vendor/onnx-wasm/`）の応答には `no-transform` を付けません。
+付けると Cloudflare が応答を圧縮せず、14〜28MB の WASM がそのまま届きます。圧縮は Cloudflare の配信側が
+行います（br・gzip）。圧縮された応答では `Content-Length` が外れ、`ETag` が `W/"…"` に変わるため、
+Pages Function は `If-None-Match` を、`W/` の有無を区別しない比較で照合します。
+runtime の取得に、`Content-Length` を前提にした処理を足さないでください。
+R2 のオブジェクトに付けている `Cache-Control`（配置スクリプトが `no-transform` 付きで書く）は、
+配信には使いません。runtime の Function は、ヘッダーをコードで組み立てます。
+
 transformers.js の `pipeline()` へ渡すモデル識別子も同じ `<model>/<revision>` です
 （`isValidHfModelId` の正規表現はスラッシュ1個までを許可するため、この形が通ります）。
 暗黙のパス変換には依存せず、すべてマニフェストから導出しています。
@@ -257,6 +265,8 @@ npm run transcribe:verify -- --full             # 全ファイルの SHA-256 ま
 2. スモークテストで実際に使う tiny の WebGPU / WASM 成果物と WASM ランタイムは、
    配信レスポンスを取得して **SHA-256 をマニフェストと照合**する
 3. `--full` で全ファイルの SHA-256 を照合する（転送量に注意）
+4. ONNX Runtime（文字起こし・背景削除の版と、画像アップスケールの版）は、
+   圧縮されて届くこと（`Content-Encoding`）も確認する（Issue #1086）
 
 `Content-Length` の一致だけでは、同じサイズの破損ファイルや誤った内容を検出できません。
 `immutable` で1年配るため、誤配信は長期間残ります。だから最低限 tiny は中身まで確認します。

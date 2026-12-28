@@ -7,6 +7,8 @@
 //   2. スモークテストで実際に使う tiny の WebGPU / WASM 成果物は、
 //      配信レスポンスを取得して SHA-256 をマニフェストと照合する
 //   3. --full を付けると全ファイルの SHA-256 を照合する（転送量に注意）
+//   4. ONNX Runtime（文字起こし・背景削除の版と、画像アップスケールの版）は、
+//      圧縮されて届くこと（Content-Encoding）も確認する（#1086）
 //
 // Content-Length の一致だけでは、同じサイズの破損ファイルや誤った内容を検出できない。
 // `immutable` で1年配るため、誤配信は長期間残る。だから最低限 tiny は中身まで見る。
@@ -17,8 +19,9 @@
 //   node scripts/verify-transcribe-delivery.mjs --sha tiny,base
 //   node scripts/verify-transcribe-delivery.mjs --full
 //
-// 注意: `astro preview` に対して実行すると Cache-Control と .onnx の Content-Type が
-// 必ず NG になる（`public/_headers` と Pages Function はローカルプレビューでは効かない）。
+// 注意: `astro preview` に対して実行すると Cache-Control と .onnx の Content-Type、
+// ONNX Runtime の圧縮が必ず NG になる（`public/_headers` と Pages Function、
+// Cloudflare の圧縮はローカルプレビューでは効かない）。
 // ステータスと Content-Length、SHA-256 の照合はローカルでも有効。
 // ヘッダーまで含めた判定は **デプロイ済み環境に対して** 実行すること。
 //
@@ -26,6 +29,10 @@
 // HEAD だけで内容まで照合できるようにする（転送量ゼロで完全性を確認できる）。
 
 import { createHash } from 'node:crypto';
+import {
+	UPSCALE_ORT_FILES,
+	UPSCALE_ORT_WASM_BASE,
+} from '../src/lib/tools/upscale-ort.ts';
 import {
 	MODEL_ARTIFACTS,
 	MODEL_BASE_PATH,
@@ -67,16 +74,25 @@ function buildTargets() {
 			}
 		}
 	}
-	for (const file of RUNTIME_ARTIFACT.files) {
-		const url = `${base}${ONNX_WASM_BASE_PATH}${file.path}`;
-		targets.set(url, {
-			url,
-			label: `runtime ${file.path}`,
-			bytes: file.bytes,
-			sha256: file.sha256,
-			// WASM ランタイムは全デバイス共通で必ず使うので常に中身まで見る
-			sha: true,
-		});
+	// ONNX Runtime。文字起こし・背景削除の版と、画像アップスケールの版を、同じ Pages Function が配る。
+	for (const [basePath, files] of [
+		[ONNX_WASM_BASE_PATH, RUNTIME_ARTIFACT.files],
+		[UPSCALE_ORT_WASM_BASE, UPSCALE_ORT_FILES],
+	]) {
+		for (const file of files) {
+			const url = `${base}${basePath}${file.path}`;
+			targets.set(url, {
+				url,
+				// パスの最後の区切りが版（/vendor/onnx-wasm/<版>/）
+				label: `runtime ${basePath.split('/').at(-2)} ${file.path}`,
+				bytes: file.bytes,
+				sha256: file.sha256,
+				// WASM ランタイムは全デバイス共通で必ず使うので常に中身まで見る
+				sha: true,
+				// 大きいもので 28MB ある。圧縮されずに届くと、初回の待ち時間と通信量が数倍になる（#1086）
+				compressed: true,
+			});
+		}
 	}
 	return [...targets.values()];
 }
@@ -91,6 +107,7 @@ console.log(`Targets: ${targets.length}`);
 console.log(
 	`SHA-256: ${full ? '全ファイル' : `${[...shaModels].join(', ')} + runtime`}`,
 );
+console.log('圧縮   : runtime');
 console.log('');
 
 for (const target of targets) {
@@ -143,7 +160,10 @@ for (const target of targets) {
 
 	// ヘッダーの問題があっても中身は確認する（ヘッダー不備で完全性チェックを飛ばさない）
 	if (target.sha && head.status === 200) {
-		const res = await fetch(target.url);
+		// 圧縮された応答は fetch が復号する。照合するのは、復号した後の中身。
+		const res = await fetch(target.url, {
+			headers: { 'Accept-Encoding': 'br, gzip' },
+		});
 		const buffer = Buffer.from(await res.arrayBuffer());
 		const sha256 = createHash('sha256').update(buffer).digest('hex');
 		if (buffer.length !== target.bytes) {
@@ -152,6 +172,14 @@ for (const target of targets) {
 			problems.push(`SHA-256 不一致 ${sha256.slice(0, 12)}…`);
 		} else {
 			shaOk++;
+		}
+		if (target.compressed) {
+			const encoding = res.headers.get('content-encoding') ?? '';
+			if (!/^(br|gzip)$/.test(encoding.trim())) {
+				problems.push(
+					`圧縮されていない（Content-Encoding=${encoding || 'なし'}）`,
+				);
+			}
 		}
 	}
 
@@ -183,6 +211,9 @@ if (failures.length > 0) {
 	);
 	console.error(
 		'404 の場合は R2 へ revision 付きキーが配置されていない可能性があります。',
+	);
+	console.error(
+		'「圧縮されていない」の場合は、配信の Function の Cache-Control に no-transform が付いていないかを確かめてください。',
 	);
 	process.exit(1);
 }
