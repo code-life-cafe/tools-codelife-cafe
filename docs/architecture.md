@@ -107,17 +107,21 @@ Functions を呼び出す対象は `public/_routes.json` で決めます。こ�
 Service Worker（`sw.js`）はビルド時に自動生成されます。
 
 1. **開発フェーズ (`public/sw.js`):**
-   - プレースホルダー（`__HASH__`, `/* __ALL_PAGES__ */`, `/* __ALL_ASSETS__ */`）を含んだ Service Worker テンプレートとして管理されます。
+   - プレースホルダー（`__HASH__`, `/* __ALL_PAGES__ */`, `/* __ALL_ASSETS__ */`, `/* __REVISIONS__ */`, `/* __PRECACHE_BYTES__ */`）を含んだ Service Worker テンプレートとして管理されます。
 2. **ビルドフェーズ (`npm run build`):**
    - `astro build` 実行後、ポストビルドスクリプト `scripts/generate-sw.mjs` が自動起動します。
    - `dist/` ディレクトリを走査し、全ページ（`/` およびツール個別ページ）と、`dist/_astro/` 配下の全静的アセット（JS, CSS, 画像など）、文字起こしマニフェストに基づく ONNX Runtime の配信パス（`listAllowedRuntimePaths()`）、および郵便番号検索のチャンク（`dist/data/zipcode/NN.json`）のURL一覧を収集します。郵便番号チャンクはURLが固定のため、内容も `CACHE_NAME` のハッシュに含めます。
-   - 収集したコンテンツのハッシュ値を計算して `CACHE_NAME`（`cl-tools-[hash]`）を作成します。
+   - URL が変わらないまま中身が変わるファイル（ページの HTML、郵便番号データ）は、内容のハッシュを `REVISIONS` に入れます。`/_astro/`（ファイル名に内容のハッシュ）と ONNX Runtime（URL に版）は、URL が同じなら中身も同じとして扱います。
+   - 一覧と `REVISIONS` からビルドの識別子 `BUILD_ID` を、対象ファイルの大きさの合計から `PRECACHE_BYTES` を計算します。
    - プレースホルダーを置換し、最終的な `dist/sw.js` を生成します。
 
 ### 4.2 キャッシュ更新ポリシー
-- 配信されたアセットファイルにはビルド時に一意のハッシュが含まれており、新しいデプロイが行われると、`generate-sw.mjs` が計算する `CACHE_NAME` のハッシュも変化します。
-- Service Worker の `activate` イベント時に、`cl-tools-` で始まる古いハッシュのキャッシュを自動削除し、古いキャッシュの滞留を防止します。OCR言語データ（`ocr-models-v1`）など別用途のキャッシュは削除しません。
-- Service Worker のインストール（install）時は最小限のアセット（`MIN_ASSETS`）のみをキャッシュし、全ページ・全静的アセット（`ALL_PAGES` / `ALL_ASSETS`）の完全なプリキャッシュはページ側から `PRECACHE_ALL` メッセージを受信した際に実行されます。
+- サイト本体のキャッシュは `cl-tools-offline-v2` の1つに固定します（Issue #1099）。公開のたびに名前を変えて丸ごと捨てると、オフライン用に保存したファイルが毎回すべて消えるためです。
+- 新しいデプロイが行われると `BUILD_ID` が変わります。Service Worker は起動時に、キャッシュの中の状態（`/__sw/precache-state`。前に照合したビルドと、そのときの `REVISIONS`）と比べ、**中身が変わったもの・一覧から消えたもの・一覧にないものだけ**を消します（照合）。変わっていないファイルはそのまま残ります。キャッシュの読み書きは、必ず照合のあとに行います。
+- 前の方式のキャッシュ（`cl-tools-` で始まり `cl-tools-offline-v2` と異なるもの）は、`/_astro/` と ONNX Runtime だけを引き継いでから削除します。OCR言語データ（`ocr-models-v1`）など別用途のキャッシュは削除しません。
+- Service Worker のインストール（install）時は最小限のアセット（`MIN_ASSETS`）のみをキャッシュし、全ページ・全静的アセット（`ALL_PAGES` / `ALL_ASSETS`）の完全なプリキャッシュはページ側から `PRECACHE_ALL` メッセージを受信した際に実行されます。取得するのはキャッシュにないものだけで、同時に6件までです。
+- 利用者が一括ダウンロードを頼んだことは、キャッシュの中の印（`/__sw/offline-wanted`）に残します。公開のあと、ヘッダーのバッジ（`OfflineBadge`）は、Service Worker が入れ替わったら状態を聞き直し、印があって保存が不完全なら、足りない分だけを自動で取り直します（データセーバーが有効なとき・取り直しに失敗したときは「オフライン保存の更新が必要」と表示し、ボタンで取り直せます）。
+- 復旧するときは `public/sw.js` と `scripts/generate-sw.mjs` を元に戻して公開します。前の方式の sw.js は、自分の名前以外の `cl-tools-*` を消すので、`cl-tools-offline-v2` も消えます。
 - 静的アセット（`/_astro/`、`/vendor/onnx-wasm/`、画像・フォント・CSS・JS・JSON・webmanifest等の拡張子）は **Cache First** でキャッシュから即座に応答します。
 - ページ要求（ブラウザナビゲーションや拡張子のないパス）は **Network First** で処理され、成功したナビゲーションをキャッシュし、オフライン時はキャッシュ、さらに `/offline/` フォールバックページへと順に解決します（その他のリクエストも Network First でキャッシュへフォールバック）。
 
@@ -148,7 +152,7 @@ flowchart TD
 - 続いて `scripts/prepare-pages-runtime.mjs` が、`dist/` 内のONNX runtime静的コピーをmanifest（サイズ・SHA-256）と照合したうえで削除します（runtimeは同一オリジンのR2配信ルートから提供するため）。
 - 続いて `scripts/generate-og-images.mjs` が `src/lib/tools/catalog.ts` のツール情報をもとに OGP 画像を生成します。
 - 続いて `scripts/generate-sw.mjs` が `dist/` を走査し、ページURLと `dist/_astro/` 配下の静的アセットURLを収集します。
-- `scripts/generate-sw.mjs` は `public/sw.js` をテンプレートとして読み込み、`__HASH__`、`/* __ALL_PAGES__ */`、`/* __ALL_ASSETS__ */` をビルド結果に合わせて置換します。
+- `scripts/generate-sw.mjs` は `public/sw.js` をテンプレートとして読み込み、`__HASH__`、`/* __ALL_PAGES__ */`、`/* __ALL_ASSETS__ */`、`/* __REVISIONS__ */`、`/* __PRECACHE_BYTES__ */` をビルド結果に合わせて置換します。
 - 最後に `scripts/check-pages-assets.mjs` が、`dist/` 内のファイルがCloudflare Pagesの1ファイル25MiB上限を超えていないことを検査し、超過があればビルドを失敗させます。
 - 置換後の Service Worker は `dist/sw.js` として出力され、Cloudflare Pages では他の静的ファイルと同じく配信対象になります。
 - ブラウザ側では `src/layouts/BaseLayout.astro` から Service Worker 登録が行われ、`dist/sw.js` が静的アセット・ページのキャッシュ制御を担当します。
