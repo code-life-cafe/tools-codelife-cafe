@@ -49,7 +49,7 @@ test('runtime delivery serves only manifest keys with explicit MIME and immutabl
 			assert.equal(response.headers.get('Content-Length'), String(file.bytes));
 			assert.equal(
 				response.headers.get('Cache-Control'),
-				'public, max-age=31536000, immutable, no-transform',
+				'public, max-age=31536000, immutable',
 			);
 			assert.equal(
 				response.headers.get('Cross-Origin-Resource-Policy'),
@@ -176,5 +176,96 @@ test('画像アップスケール用runtime（#751）は版ごとのパスから
 			env: {},
 		});
 		assert.equal(response.status, 404, name);
+	}
+});
+
+// #1086: no-transform が付いていると、Cloudflare は応答を圧縮しない。
+// 14.8MB の WASM が、圧縮なしでそのまま届いていた。
+test('runtime は、配信側で圧縮できる Cache-Control で返す（#1086）', async () => {
+	const paths = [
+		...RUNTIME_ARTIFACT.files.map(
+			(file) => [`${ONNX_WASM_BASE_PATH}${file.path}`, file.bytes] as const,
+		),
+		...UPSCALE_ORT_FILES.map(
+			(file) => [`${UPSCALE_ORT_WASM_BASE}${file.path}`, file.bytes] as const,
+		),
+	];
+	assert.equal(paths.length, 6);
+	for (const [path, bytes] of paths) {
+		const get = async () => ({
+			body: new Blob(['fixture']).stream(),
+			size: bytes,
+			httpEtag: '"fixture"',
+		});
+		const env = { TRANSCRIBE_MODELS: { get, head: get } };
+		for (const init of [
+			{ method: 'GET' },
+			{ method: 'HEAD' },
+			{ method: 'GET', headers: { 'If-None-Match': '"fixture"' } },
+		]) {
+			const response = await onRequest({
+				request: new Request(`https://tools.codelife.cafe${path}`, init),
+				env,
+			});
+			assert.equal(
+				response.headers.get('Cache-Control'),
+				'public, max-age=31536000, immutable',
+				`${init.method} ${path}`,
+			);
+		}
+	}
+});
+
+// #1086: Cloudflare は、圧縮して返すときに ETag を W/"…" に変える。
+// その ETag で確認し直した利用者にも、本体を送り直さずに 304 を返す。
+test('確認し直しの ETag は、W/ の有無を区別せずに比べる（#1086）', async () => {
+	const file = UPSCALE_ORT_FILES[0];
+	const url = `https://tools.codelife.cafe${UPSCALE_ORT_WASM_BASE}${file.path}`;
+	const get = async () => ({
+		body: new Blob(['fixture']).stream(),
+		size: file.bytes,
+		httpEtag: '"fixture"',
+	});
+	const env = { TRANSCRIBE_MODELS: { get, head: get } };
+	const ask = (method: string, ifNoneMatch: string) =>
+		onRequest({
+			request: new Request(url, {
+				method,
+				headers: { 'If-None-Match': ifNoneMatch },
+			}),
+			env,
+		});
+
+	for (const value of [
+		'"fixture"',
+		'W/"fixture"',
+		'"other", W/"fixture"',
+		'W/"other","fixture"',
+		'  W/"fixture"  ',
+		'*',
+	]) {
+		for (const method of ['GET', 'HEAD']) {
+			const response = await ask(method, value);
+			assert.equal(response.status, 304, `${method} ${value}`);
+			assert.equal(response.body, null);
+			assert.equal(response.headers.get('Content-Length'), null);
+			assert.equal(response.headers.get('ETag'), '"fixture"');
+		}
+	}
+
+	// 一致しない値では、本体を返す
+	for (const value of [
+		'"other"',
+		'W/"other"',
+		'fixture',
+		'"fixture',
+		'"fixture"x',
+		'W/',
+		'',
+		'"a", "b"',
+	]) {
+		const response = await ask('GET', value);
+		assert.equal(response.status, 200, `GET ${value}`);
+		assert.equal(await response.text(), 'fixture');
 	}
 });
