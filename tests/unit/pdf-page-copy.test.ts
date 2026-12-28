@@ -6,7 +6,7 @@
 // （リンク・共有の Resources・複数ページにまたがるフォームの項目を持つ3ページの文書）。
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PDFDict as Dict, PDFName, PDFStream } from 'pdf-lib';
+import { PDFDict as Dict, PDFArray, PDFName, PDFStream } from 'pdf-lib';
 import { mergePdfs, splitPdf } from '../../src/lib/tools/pdf.ts';
 import { collectNameTokens } from '../../src/lib/tools/pdf-page-copy.ts';
 import {
@@ -321,5 +321,52 @@ test('分割: ページの項目は表示に要るものだけを写し、ボタ
 	assert.equal(two.pageObjects, 2);
 	assertOnlyPages(two.dump, [1, 2]);
 	assert.ok(two.dump.includes('BUTTON-MARKER-1'));
-	assert.ok(two.dump.includes('/GoTo'));
+	const annots = two.doc.getPage(0).node.Annots();
+	const targets: number[] = [];
+	for (let i = 0; i < (annots?.size() ?? 0); i++) {
+		const action = annots?.lookup(i, Dict).lookupMaybe(PDFName.of('A'), Dict);
+		if (action?.lookup(PDFName.of('S')) !== PDFName.of('GoTo')) continue;
+		const target = action.lookup(PDFName.of('D'), PDFArray).get(0);
+		targets.push(two.doc.getPages().findIndex((p) => p.ref === target));
+	}
+	// 2ページ目へのリンク（GoTo）と、2ページ目へのボタン
+	assert.deepEqual(targets, [1, 1]);
+});
+
+test('分割: ページの一覧にないページオブジェクトへのリンクも、選んでいないページへのリンクと同じに扱う', async () => {
+	const fixture = await makeFixture({ orphanPage: true });
+	const [first, pair] = await splitPdf(fixture, [[1], [1, 3]]);
+	const one = await inspect(first.bytes);
+	assert.equal(one.pageObjects, 1);
+	assertOnlyPages(one.dump, [1]);
+	assert.ok(!one.dump.includes('ORPHAN-MARKER'));
+	assert.equal(linksOf(one.doc, 0).length, 0);
+
+	const two = await inspect(pair.bytes);
+	assert.equal(two.pageObjects, 2);
+	assertOnlyPages(two.dump, [1, 3]);
+	assert.ok(!two.dump.includes('ORPHAN-MARKER'));
+	// 3ページ目へのリンクだけが残る
+	assert.deepEqual(
+		linksOf(two.doc, 0).map((l) => destinationPageIndex(two.doc, l)),
+		[1],
+	);
+});
+
+test('分割: 親から引き継ぐ MediaBox と Resources を持つページも、同じ大きさで、使うものだけを写す', async () => {
+	const fixture = await makeFixture({ inheritedAttributes: true });
+	const [result] = await splitPdf(fixture, [[2]]);
+	const { doc, dump, pageObjects } = await inspect(result.bytes);
+	assert.equal(pageObjects, 1);
+	assertOnlyPages(dump, [2]);
+	assert.deepEqual(doc.getPage(0).getSize(), { width: 200, height: 200 });
+	assert.deepEqual(
+		doc
+			.getPage(0)
+			.node.Resources()
+			?.lookup(PDFName.of('XObject'), Dict)
+			.keys()
+			.map((key) => key.decodeText()),
+		['Im2'],
+	);
 });

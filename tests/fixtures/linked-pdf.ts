@@ -37,6 +37,13 @@ export type FixtureOptions = {
 	 * （見た目は BUTTON-MARKER-1）も足す。
 	 */
 	pageExtras?: boolean;
+	/**
+	 * ページの一覧に入っていないページオブジェクト（内容は ORPHAN-MARKER、共有の Resources を使う）を足し、
+	 * 1ページ目に、そこを指すリンクを2つ足す（Dest だけのものと、Dest は3ページ目で GoTo がそこを指すもの）。
+	 */
+	orphanPage?: boolean;
+	/** MediaBox と Resources を、各ページではなく親（Pages）に持たせる */
+	inheritedAttributes?: boolean;
 	/** 1ページ目の Annots を、配列でない形にする */
 	malformedAnnots?: boolean;
 	/** リンクの行き先を名前で持つ（dests: カタログの Dests、tree: Names の Dests） */
@@ -232,6 +239,25 @@ export async function makeFixture(
 				),
 			);
 		}
+		if (n === 1 && options.orphanPage) {
+			const orphan = context.register(
+				context.obj({
+					Type: 'Page',
+					MediaBox: [0, 0, 200, 200],
+					Resources: resources,
+					Contents: context.register(
+						context.stream('BT /F2 12 Tf (ORPHAN-MARKER) Tj ET /Im2 Do'),
+					),
+				}),
+			);
+			annots.push(link(page.ref, { Dest: [orphan, 'Fit'] }));
+			annots.push(
+				link(page.ref, {
+					Dest: [pages[2].ref, 'Fit'],
+					A: { S: 'GoTo', D: [orphan, 'Fit'] },
+				}),
+			);
+		}
 		if (n === 1 && options.remoteLink) {
 			annots.push(
 				link(page.ref, {
@@ -262,6 +288,15 @@ export async function makeFixture(
 			n === 1 && options.malformedAnnots ? context.obj({}) : annots,
 		);
 	});
+	if (options.inheritedAttributes) {
+		const parent = pages[0].node.Parent();
+		parent?.set(PDFName.of('MediaBox'), context.obj([0, 0, 200, 200]));
+		parent?.set(PDFName.of('Resources'), resources);
+		for (const page of pages) {
+			page.node.delete(PDFName.of('MediaBox'));
+			page.node.delete(PDFName.of('Resources'));
+		}
+	}
 	if (options.pageExtras) {
 		pages[0].node.set(
 			PDFName.of('AA'),

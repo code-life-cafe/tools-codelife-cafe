@@ -304,6 +304,8 @@ function prunePageResources(
 ): void {
 	const { PDFArray, PDFDict, PDFName, PDFStream } = state.lib;
 	const context = page.doc.context;
+	// たどる回数の上限は、ページごとに数える
+	state.budget = MAX_NESTED_STREAMS;
 
 	const resources = lookupOrUndefined(() => page.node.Resources());
 	const contents = context.lookup(page.node.get(PDFName.of('Contents')));
@@ -421,22 +423,24 @@ function readNamedDestinations(
 	return found;
 }
 
-/**
- * リンクの行き先（[ページ /XYZ …] の形）の配列と、それを持つ辞書を返す。
- * 名前で持つ行き先は、名前の一覧から配列を引く。
- */
-function findPageDestination(
-	lib: PdfLib,
-	annot: PDFDict,
-	pageRefs: Set<PDFRef>,
-	named: NamedDestinations,
-): {
+type PageDestination = {
 	holder: PDFDict;
 	key: PDFName;
 	array: PDFArray;
 	via: 'Dest' | 'A';
+	/** 行き先のページオブジェクトへの参照（元の文書のページの一覧にあるとは限らない） */
 	target: PDFRef;
-} | null {
+};
+
+/**
+ * 注釈が持つ、この文書の中の行き先（[ページ /XYZ …] の形）をすべて返す（Dest と、GoTo アクションの D）。
+ * 名前で持つ行き先は、名前の一覧から配列を引く。
+ */
+function findPageDestinations(
+	lib: PdfLib,
+	annot: PDFDict,
+	named: NamedDestinations,
+): PageDestination[] {
 	const { PDFArray, PDFDict, PDFName, PDFRef } = lib;
 	const context = annot.context;
 	const candidates: Array<{
@@ -453,17 +457,37 @@ function findPageDestination(
 	) {
 		candidates.push({ holder: action, key: PDFName.of('D'), via: 'A' });
 	}
+	const found: PageDestination[] = [];
 	for (const { holder, key, via } of candidates) {
 		const value = context.lookup(holder.get(key));
 		const name = destinationKey(lib, value);
 		const array = name === null ? value : named.get(name);
 		if (!(array instanceof PDFArray) || array.size() === 0) continue;
 		const target = array.get(0);
-		if (target instanceof PDFRef && pageRefs.has(target)) {
-			return { holder, key, array, via, target };
+		if (target instanceof PDFRef) {
+			found.push({ holder, key, array, via, target });
 		}
 	}
-	return null;
+	return found;
+}
+
+const pageObjectsCache = new WeakMap<PDFDocument, PDFDict[]>();
+
+/** 文書にあるページオブジェクトをすべて返す（ページの一覧に入っていないものも含む） */
+function allPageObjects(lib: PdfLib, doc: PDFDocument): PDFDict[] {
+	const cached = pageObjectsCache.get(doc);
+	if (cached) return cached;
+	const { PDFDict, PDFName, PDFPageLeaf } = lib;
+	const found: PDFDict[] = [];
+	for (const [, object] of doc.context.enumerateIndirectObjects()) {
+		if (!(object instanceof PDFDict)) continue;
+		const type = lookupOrUndefined(() => object.lookup(PDFName.of('Type')));
+		if (object instanceof PDFPageLeaf || type === PDFName.of('Page')) {
+			found.push(object);
+		}
+	}
+	pageObjectsCache.set(doc, found);
+	return found;
 }
 
 /**
@@ -637,37 +661,42 @@ function prepareSelectedPage(
 			if (options.isolate) {
 				isolateAnnotation(lib, annot, selectedAnnots, undo);
 			}
-			const destination = findPageDestination(lib, annot, pageRefs, named);
-			if (destination) {
-				if (!selected.has(destination.target)) {
-					// 選んでいないページへのリンクは、写しても行き先がないので外す。
-					// リンク以外（ボタンなど）は見た目を残し、行き先だけを外す
-					if (annot.lookup(PDFName.of('Subtype')) === PDFName.of('Link')) {
-						continue;
+			let dropped = false;
+			const annotFixups: LinkFixup[] = [];
+			for (const destination of findPageDestinations(lib, annot, named)) {
+				if (selected.has(destination.target)) {
+					// 行き先は、写したあとで新しいページに付け替える。それまでは null を置く
+					const placeholder = PDFArray.withContext(context);
+					placeholder.push(PDFNull);
+					for (let j = 1; j < destination.array.size(); j++) {
+						placeholder.push(destination.array.get(j));
 					}
-					setEntry(
-						undo,
-						annot,
-						PDFName.of(destination.via === 'Dest' ? 'Dest' : 'A'),
-						undefined,
-					);
-					kept.push(entry);
-					keptAnnots.push(annot);
+					setEntry(undo, destination.holder, destination.key, placeholder);
+					annotFixups.push({
+						annotIndex: kept.size(),
+						via: destination.via,
+						target: destination.target,
+					});
 					continue;
 				}
-				// 行き先は、写したあとで新しいページに付け替える。それまでは null を置く
-				const placeholder = PDFArray.withContext(context);
-				placeholder.push(PDFNull);
-				for (let j = 1; j < destination.array.size(); j++) {
-					placeholder.push(destination.array.get(j));
+				// 結合では全ページを選ぶ。ページの一覧にない行き先は、そのままにする
+				if (!options.isolate && !pageRefs.has(destination.target)) continue;
+				// 選んだページ以外への行き先は、写しても行き先がないので外す
+				// （元の文書のページの一覧に入っていないページオブジェクトも同じ）。
+				// リンクは注釈ごと外し、リンク以外（ボタンなど）は見た目を残して行き先だけを外す
+				if (annot.lookup(PDFName.of('Subtype')) === PDFName.of('Link')) {
+					dropped = true;
+					break;
 				}
-				setEntry(undo, destination.holder, destination.key, placeholder);
-				fixups.push({
-					annotIndex: kept.size(),
-					via: destination.via,
-					target: destination.target,
-				});
+				setEntry(
+					undo,
+					annot,
+					PDFName.of(destination.via === 'Dest' ? 'Dest' : 'A'),
+					undefined,
+				);
 			}
+			if (dropped) continue;
+			fixups.push(...annotFixups);
 			kept.push(entry);
 			keptAnnots.push(annot);
 		}
@@ -709,10 +738,18 @@ export async function copyPagesIsolated(
 	try {
 		if (options.isolate) {
 			// 選んでいないページは、写すあいだだけ中身のない殻にする
-			for (const page of srcPages) {
-				if (selected.has(page.ref)) continue;
-				for (const [key] of page.node.entries()) {
-					setEntry(undo, page.node, key, undefined);
+			// （元の文書のページの一覧に入っていないページオブジェクトも含める）
+			const selectedNodes = new Set<PDFDict>(
+				indices.map((index) => srcPages[index].node),
+			);
+			const others = new Set<PDFDict>([
+				...srcPages.map((page) => page.node),
+				...allPageObjects(lib, src),
+			]);
+			for (const node of others) {
+				if (selectedNodes.has(node)) continue;
+				for (const [key] of node.entries()) {
+					setEntry(undo, node, key, undefined);
 				}
 			}
 		}
