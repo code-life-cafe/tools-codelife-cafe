@@ -71,9 +71,12 @@ function parseBsdLine(line: string): LineResult | null {
 	const [, name, listedName, digest] = match;
 	const named = HASH_ALGORITHM_NAMES[name.toUpperCase()];
 	const byLength = detectAlgorithmByLength(digest);
-	if (!byLength) return { ok: false, reason: 'unknown-length' };
-	// 未知のアルゴリズム名（SHA384など）や、名前と長さの食い違いは照合しない
-	if (named !== byLength) return { ok: false, reason: 'algorithm-mismatch' };
+	// 未知のアルゴリズム名（SHA384など）や、名前と長さの食い違いは照合しない。
+	// 名前を書いた行は、桁数がどのアルゴリズムにも当たらないときも「名前と長さの食い違い」にする
+	// （単一の照合の parseExpectedHash と同じ理由にそろえる。#1089）
+	if (!byLength || named !== byLength) {
+		return { ok: false, reason: 'algorithm-mismatch' };
+	}
 	return {
 		ok: true,
 		entry: {

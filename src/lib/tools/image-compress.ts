@@ -11,6 +11,10 @@ import {
 	FILE_SIZE_LIMITS_MB,
 } from '../constants.ts';
 import { type AnyCanvas, canvasToBlob, createCanvas } from '../image-canvas.ts';
+import {
+	describeExportFailure,
+	detectAnimatedImage,
+} from './animated-image.ts';
 
 export type ResizeMode =
 	| { type: 'none' }
@@ -38,6 +42,8 @@ export type CompressResult = {
 	originalSize: number;
 	compressedSize: number;
 	warning?: CompressWarning;
+	/** 入力が動く画像（APNG・アニメーション WebP）で、最初の1コマだけを保存した */
+	animatedSource?: boolean;
 };
 
 export type ImageInputValidation =
@@ -295,9 +301,7 @@ async function encodeCanvas(
 	if (blob) {
 		return { blob, mime: blob.type || mime };
 	}
-	throw new Error(
-		'画像の書き出しに失敗しました。ブラウザがこの形式に対応していない可能性があります。',
-	);
+	throw new Error(describeExportFailure(canvas.width, canvas.height));
 }
 
 async function decodeBitmap(file: File): Promise<ImageBitmap> {
@@ -321,6 +325,7 @@ export async function compressImage(
 	options: CompressOptions,
 ): Promise<CompressResult> {
 	const { mime } = resolveOutputFormat(options.format, file.type);
+	const animatedSource = (await detectAnimatedImage(file)) !== null;
 	const bitmap = await decodeBitmap(file);
 	try {
 		const { width, height } = computeTargetDimensions(
@@ -344,6 +349,7 @@ export async function compressImage(
 			originalSize: file.size,
 			compressedSize: encoded.blob.size,
 			warning: encoded.warning,
+			...(animatedSource ? { animatedSource } : {}),
 		};
 	} finally {
 		bitmap.close();
@@ -368,6 +374,7 @@ export async function compressToTargetSize(
 	}
 
 	const targetBytes = Math.max(1, Math.round(targetKB * 1024));
+	const animatedSource = (await detectAnimatedImage(file)) !== null;
 	const bitmap = await decodeBitmap(file);
 	try {
 		const { width, height } = computeTargetDimensions(
@@ -405,6 +412,7 @@ export async function compressToTargetSize(
 			originalSize: file.size,
 			compressedSize: probe.blob.size,
 			warning: reached ? fallbackWarning : 'target-not-reached',
+			...(animatedSource ? { animatedSource } : {}),
 		};
 	} finally {
 		bitmap.close();

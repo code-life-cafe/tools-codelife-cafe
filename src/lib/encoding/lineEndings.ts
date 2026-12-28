@@ -22,3 +22,13 @@ export function detectLineEnding(
 
 	return counts[0].type;
 }
+
+/**
+ * 行数を数える。最後の行が改行で終わっていても、その後ろの空の行は数えない
+ * （3行のファイルは、最後に改行があってもなくても 3）。空の文字列は 1。
+ */
+export function countLines(str: string): number {
+	const breaks = (str.match(/\r\n|\r|\n/g) || []).length;
+	const endsWithBreak = str.endsWith('\n') || str.endsWith('\r');
+	return endsWithBreak ? Math.max(breaks, 1) : breaks + 1;
+}

@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { downloadBlob } from '@/lib/download';
+import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
 	analyzeLog,
 	buildCsv,
@@ -98,6 +99,8 @@ export default function LogTimeAnalyzer() {
 		return provideToolsFromFactory(WEBMCP_TOOLS);
 	}, []);
 
+	const { trackRunDebounced } = useToolAnalytics('log-time-analyzer');
+
 	const [input, setInput] = useState('');
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [format, setFormat] = useState<TimeFormat>('iso');
@@ -107,6 +110,11 @@ export default function LogTimeAnalyzer() {
 		() => (input.trim() === '' ? null : analyzeLog(input, format)),
 		[input, format],
 	);
+
+	// 解析できたときに、入力が止まってから1回だけ数える（ログの中身は送らない）
+	useEffect(() => {
+		if (analysis?.ok) trackRunDebounced();
+	}, [analysis, trackRunDebounced]);
 
 	const handleCsv = () => {
 		if (!analysis?.ok) return;

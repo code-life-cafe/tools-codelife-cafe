@@ -1071,7 +1071,7 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 }
 
 // ---------------------------------------------------------------------------
-// Orientation 焼き込み（ブラウザ専用ヘルパー）
+// Orientation を画像そのものに反映する（ブラウザ専用ヘルパー）
 // ---------------------------------------------------------------------------
 
 /**
@@ -1081,7 +1081,7 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 export function assertEncodedBlob(blob: Blob | null): Blob {
 	if (!blob || blob.size === 0) {
 		throw new Error(
-			'画像のエンコードに失敗しました（回転情報の焼き込み）。別の画像でお試しください。',
+			'回転情報を画像に反映できませんでした（画像のエンコードに失敗）。別の画像でお試しください。',
 		);
 	}
 	return blob;

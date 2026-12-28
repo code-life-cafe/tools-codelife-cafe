@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
 
 test.describe('CSV文字化け修復ツール', () => {
@@ -320,5 +322,235 @@ test.describe('CSV文字化け修復ツール', () => {
 		await expect(
 			page.getByRole('cell', { name: 'ドロップ', exact: true }),
 		).toBeVisible();
+	});
+});
+
+test.describe('表せない文字の知らせ・出力名・行数（#1106）', () => {
+	const LOSSY_CSV =
+		'名前,備考\r\n山田太郎,ありがとう😀\r\n𠮷田,Café—한글😀\r\n';
+
+	async function uploadText(page: Page, name: string, text: string) {
+		await page.locator('input[type="file"]').setInputFiles({
+			name,
+			mimeType: 'text/csv',
+			buffer: Buffer.from(text, 'utf-8'),
+		});
+		await expect(page.getByText('現在のエンコーディング')).toBeVisible();
+	}
+
+	async function chooseOutput(page: Page, option: string) {
+		await page.getByRole('combobox', { name: '出力エンコーディング' }).click();
+		await page.getByRole('option', { name: option }).click();
+	}
+
+	test.beforeEach(async ({ page, createToolPage }) => {
+		await createToolPage('csv-fixer').goto();
+		await page.waitForSelector('input[type="file"]', { state: 'attached' });
+	});
+
+	test('Shift_JIS で表せない文字があると、保存の前に数と例を知らせる。やめると保存しない', async ({
+		page,
+	}) => {
+		let downloadCount = 0;
+		page.on('download', () => downloadCount++);
+		await uploadText(page, 'customers.csv', LOSSY_CSV);
+		await chooseOutput(page, 'Shift_JIS');
+		const button = page.getByRole('button', { name: '変換してダウンロード' });
+		await button.click();
+
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toBeVisible();
+		await expect(
+			dialog.getByRole('heading', {
+				name: 'Shift_JISで表せない文字が7個あります',
+			}),
+		).toBeVisible();
+		await expect(dialog).toContainText('「?」に置き換わり、元に戻せません');
+		const items = dialog.getByRole('listitem');
+		await expect(items.nth(0)).toHaveText('「😀」（U+1F600）2行目 ほか1か所');
+		await expect(items.nth(1)).toHaveText('「𠮷」（U+20BB7）3行目');
+		await expect(items.nth(2)).toHaveText('「é」（U+00E9）3行目');
+		await expect(items.nth(3)).toHaveText('「—」（U+2014）3行目');
+		await expect(items.nth(4)).toHaveText('「한」（U+D55C）3行目');
+		await expect(items.nth(5)).toHaveText('ほか1種類');
+		expect(downloadCount).toBe(0);
+
+		await dialog.getByRole('button', { name: 'キャンセル' }).click();
+		await expect(dialog).toBeHidden();
+		// 保存せず、もう一度押せる状態に戻り、フォーカスは押したボタンへ戻る
+		await expect(button).toBeEnabled();
+		await expect(button).toBeFocused();
+		expect(downloadCount).toBe(0);
+
+		// Esc で閉じても保存しない
+		await button.click();
+		await expect(dialog).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await expect(button).toBeEnabled();
+		expect(downloadCount).toBe(0);
+	});
+
+	test('知らせを見て続けたときだけ、「?」に置き換えた Shift_JIS のファイルを保存する', async ({
+		page,
+	}) => {
+		await uploadText(page, 'customers.csv', LOSSY_CSV);
+		await chooseOutput(page, 'Shift_JIS');
+		await page.getByRole('button', { name: '変換してダウンロード' }).click();
+		const downloadPromise = page.waitForEvent('download');
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: '「?」に置き換えて保存' })
+			.click();
+		const download = await downloadPromise;
+		expect(download.suggestedFilename()).toBe('customers_converted.csv');
+		const bytes = await readFile(await download.path());
+		expect(new TextDecoder('shift-jis').decode(bytes)).toBe(
+			'名前,備考\r\n山田太郎,ありがとう?\r\n?田,Caf?????\r\n',
+		);
+		await expect(page.getByRole('dialog')).toBeHidden();
+	});
+
+	test('「UTF-8（BOM付き）で保存」を選ぶと、すべての文字を保ったまま保存し、出力設定も UTF-8 になる', async ({
+		page,
+	}) => {
+		await uploadText(page, 'customers.csv', LOSSY_CSV);
+		await chooseOutput(page, 'Shift_JIS');
+		await page.getByRole('button', { name: '変換してダウンロード' }).click();
+		const downloadPromise = page.waitForEvent('download');
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: 'UTF-8（BOM付き）で保存' })
+			.click();
+		const download = await downloadPromise;
+		const bytes = await readFile(await download.path());
+		expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+		expect(bytes.subarray(3).toString('utf-8')).toBe(LOSSY_CSV);
+		await expect(
+			page.getByRole('combobox', { name: '出力エンコーディング' }),
+		).toContainText('UTF-8');
+		await expect(page.getByRole('checkbox', { name: /BOM/ })).toBeChecked();
+	});
+
+	test('EUC-JP でも知らせる（é は表せるので数えない）', async ({ page }) => {
+		await uploadText(page, 'customers.csv', LOSSY_CSV);
+		await chooseOutput(page, 'EUC-JP');
+		await page.getByRole('button', { name: '変換してダウンロード' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(
+			dialog.getByRole('heading', {
+				name: 'EUC-JPで表せない文字が6個あります',
+			}),
+		).toBeVisible();
+		await expect(dialog).not.toContainText('「é」');
+	});
+
+	test('表せない文字がなければ、Shift_JIS へも知らせなしで保存する', async ({
+		page,
+	}) => {
+		await uploadText(
+			page,
+			'clean.csv',
+			'名前,備考\r\n髙橋,①㈱ｱｲｳ\r\n山田,本当?\r\n',
+		);
+		await chooseOutput(page, 'Shift_JIS');
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '変換してダウンロード' }).click();
+		const download = await downloadPromise;
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		const bytes = await readFile(await download.path());
+		expect(new TextDecoder('shift-jis').decode(bytes)).toBe(
+			'名前,備考\r\n髙橋,①㈱ｱｲｳ\r\n山田,本当?\r\n',
+		);
+	});
+
+	test('即時変換モードでも、表せない文字があれば自動で保存せずに知らせる', async ({
+		page,
+	}) => {
+		// 出力を Shift_JIS にした設定を保存してから、即時変換モードで入れ直す
+		await uploadText(page, 'first.csv', LOSSY_CSV.repeat(8));
+		await chooseOutput(page, 'Shift_JIS');
+		await page.getByRole('button', { name: '別のファイルを変換' }).click();
+		await page.getByRole('switch', { name: '即時変換モード' }).click();
+
+		let downloadCount = 0;
+		page.on('download', () => downloadCount++);
+		await uploadText(page, 'customers.csv', LOSSY_CSV.repeat(8));
+		const dialog = page.getByRole('dialog');
+		await expect(
+			dialog.getByRole('heading', {
+				name: 'Shift_JISで表せない文字が56個あります',
+			}),
+		).toBeVisible();
+		expect(downloadCount).toBe(0);
+		await dialog.getByRole('button', { name: 'キャンセル' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(
+			page.getByRole('button', { name: '変換してダウンロード' }),
+		).toBeEnabled();
+		expect(downloadCount).toBe(0);
+	});
+
+	test('即時変換モードで知らせを見て選ぶと、選んだとおりに保存する', async ({
+		page,
+	}) => {
+		// 短すぎると判別の確かさが低く、即時変換が動かないので、くり返して長くする
+		const source = LOSSY_CSV.repeat(8);
+		await uploadText(page, 'first.csv', source);
+		await chooseOutput(page, 'Shift_JIS');
+		await page.getByRole('button', { name: '別のファイルを変換' }).click();
+		await page.getByRole('switch', { name: '即時変換モード' }).click();
+
+		// 「?」に置き換えて保存
+		await uploadText(page, 'customers.csv', source);
+		let downloadPromise = page.waitForEvent('download');
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: '「?」に置き換えて保存' })
+			.click();
+		let bytes = await readFile(await (await downloadPromise).path());
+		expect(new TextDecoder('shift-jis').decode(bytes)).toBe(
+			'名前,備考\r\n山田太郎,ありがとう?\r\n?田,Caf?????\r\n'.repeat(8),
+		);
+
+		// UTF-8（BOM付き）で保存
+		await page.getByRole('button', { name: '別のファイルを変換' }).click();
+		await uploadText(page, 'customers.csv', source);
+		downloadPromise = page.waitForEvent('download');
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: 'UTF-8（BOM付き）で保存' })
+			.click();
+		bytes = await readFile(await (await downloadPromise).path());
+		expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+		expect(bytes.subarray(3).toString('utf-8')).toBe(source);
+	});
+
+	test('.tsv と .txt は、出力のファイル名でも拡張子を保つ', async ({
+		page,
+	}) => {
+		for (const [name, expected] of [
+			['data3.tsv', 'data3_converted.tsv'],
+			['memo.txt', 'memo_converted.txt'],
+		]) {
+			await uploadText(page, name, '名前\t金額\r\n山田\t100\r\n');
+			const downloadPromise = page.waitForEvent('download');
+			await page.getByRole('button', { name: '変換してダウンロード' }).click();
+			expect((await downloadPromise).suggestedFilename()).toBe(expected);
+			await page.getByRole('button', { name: '別のファイルを変換' }).click();
+		}
+	});
+
+	test('推定行数は、最後の改行のあとの空の行を数えない', async ({ page }) => {
+		for (const text of ['a,b\nc,d\ne,f\n', 'a,b\nc,d\ne,f']) {
+			await uploadText(page, 'rows.csv', text);
+			await expect(
+				page.getByText('推定行数').locator('xpath=..'),
+			).toContainText('3');
+			await expect(
+				page.getByText('推定行数').locator('xpath=..'),
+			).not.toContainText('4');
+			await page.getByRole('button', { name: '別のファイルを変換' }).click();
+		}
 	});
 });

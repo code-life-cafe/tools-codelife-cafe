@@ -336,6 +336,22 @@ test('classifyUpscaleError: 英語の生のエラーを出さず、何をすれ�
 	}
 });
 
+test('classifyUpscaleError: 受信が途中で切れたときの文（Chromium の「network error」）も、読み込みの失敗にする（#1089）', () => {
+	// モデルや WASM の本体を受け取っている途中で通信が切れると、Chromium は fetch の本体の読み取りを
+	// TypeError: network error（空白あり）で失敗させる。「NetworkError」（空白なし）とは別の文
+	for (const error of [
+		new TypeError('network error'),
+		new TypeError('Network error'),
+		new Error('TypeError: network error'),
+	]) {
+		assert.deepEqual(
+			classifyUpscaleError(error),
+			{ message: UPSCALE_LOAD_ERROR, resetWorker: true },
+			error.message,
+		);
+	}
+});
+
 test('classifyUpscaleError: このツールが作った日本語の文はそのまま返し、Worker は作り直さない（#1089）', () => {
 	for (const message of [
 		'モデルの取得に失敗しました（503）',

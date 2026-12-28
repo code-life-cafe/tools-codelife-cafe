@@ -37,6 +37,12 @@ const kanaMap: Record<string, string> = {
 	ペ: 'ﾍﾟ',
 	ポ: 'ﾎﾟ',
 	ヴ: 'ｳﾞ',
+	// ヷ・ヺ と単独の濁点・半濁点（#1117）。足さないと、半角→全角で「ワﾞ」のように
+	// 半角の濁点が残り、全角→半角でも変換されずに残る。
+	ヷ: 'ﾜﾞ',
+	ヺ: 'ｦﾞ',
+	゛: 'ﾞ',
+	゜: 'ﾟ',
 	ア: 'ｱ',
 	イ: 'ｲ',
 	ウ: 'ｳ',
@@ -165,6 +171,9 @@ const symbolMap: Record<string, string> = {
 	'｝': '}',
 	'～': '~',
 	'　': ' ',
+	// 円記号（#1117）。半角は U+00A5（¥）にする。U+005C（\）は「＼」の行き先で、
+	// 円記号を \ にすると、パスやエスケープの文字と区別できなくなる。
+	'￥': '¥',
 };
 
 const reverseSymbolMap: Record<string, string> = {};
@@ -174,11 +183,11 @@ for (const [zen, han] of Object.entries(symbolMap)) {
 
 function convertSymbols(text: string, direction: Direction): string {
 	if (direction === 'toHankaku') {
-		return text.replace(/[！-～　]/g, (ch) => symbolMap[ch] ?? ch);
+		return text.replace(/[！-～　￥]/g, (ch) => symbolMap[ch] ?? ch);
 	}
 	// 半角→全角: only convert specific symbols
 	return text.replace(
-		/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~ ]/g,
+		/[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~ ¥]/g,
 		(ch) => reverseSymbolMap[ch] ?? ch,
 	);
 }
@@ -186,9 +195,22 @@ function convertSymbols(text: string, direction: Direction): string {
 // 全角カナ ↔ 半角カナ
 function convertKatakana(text: string, direction: Direction): string {
 	if (direction === 'toHankaku') {
+		// 濁点が別の文字になっている形（macOS のファイル名などにある「カ」＋U+3099）は、
+		// 先に1文字（ガ）へまとめる。まとまらない組（ア＋U+3099）は、カタカナの直後に
+		// ある結合用の濁点・半濁点だけを半角の濁点・半濁点にする（ひらがなの直後は触らない）。
+		const composed = text.replace(/[ァ-ヺ][\u3099\u309A]/g, (pair) =>
+			pair.normalize('NFC'),
+		);
 		let result = '';
-		for (const ch of text) {
-			result += kanaMap[ch] ?? ch;
+		let prevWasKana = false;
+		for (const ch of composed) {
+			if (prevWasKana && (ch === '\u3099' || ch === '\u309A')) {
+				result += ch === '\u3099' ? 'ﾞ' : 'ﾟ';
+				continue;
+			}
+			const mapped = kanaMap[ch];
+			prevWasKana = mapped !== undefined && /[ァ-ヺ]/.test(ch);
+			result += mapped ?? ch;
 		}
 		return result;
 	}
