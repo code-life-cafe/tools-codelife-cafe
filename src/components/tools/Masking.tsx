@@ -1,5 +1,12 @@
 import { Download, Trash2 } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+	useDeferredValue,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -134,6 +141,17 @@ export default function Masking() {
 
 		return nodes;
 	}, [deferredText, ranges]);
+
+	// 色付けは入力より後に描くので、入力欄が先にスクロールしていることがある。
+	// 重ね書きを描き直したら、位置を入力欄に合わせ直す（#1085）
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 重ね書きの中身が変わるたびに合わせ直す
+	useLayoutEffect(() => {
+		const overlay = document.getElementById('mask-highlight-overlay');
+		const textarea = inputRef.current;
+		if (!overlay || !textarea) return;
+		overlay.scrollTop = textarea.scrollTop;
+		overlay.scrollLeft = textarea.scrollLeft;
+	}, [highlightNodes]);
 
 	return (
 		<div className="space-y-6">
