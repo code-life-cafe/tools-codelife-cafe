@@ -3,7 +3,7 @@ import {
 	FILE_SIZE_LIMITS_MB,
 	IMAGE_METADATA_MAX_FILE_COUNT,
 } from '../constants.ts';
-import { WEBP_FALLBACK_NOTICE } from '../image-canvas.ts';
+import { resolveEncodedFormat, WEBP_FALLBACK_NOTICE } from '../image-canvas.ts';
 import {
 	describeExportFailure,
 	detectAnimatedImage,
@@ -111,7 +111,9 @@ export async function stripImageMetadata(
 
 		const blob = await canvasToBlob(canvas, outputType, options.quality);
 		// WebP を書き出せないブラウザは PNG を返す。名前と形式は実際の中身に合わせる（#1134）
-		const fellBack = outputType === 'image/webp' && blob.type === 'image/png';
+		const fellBack =
+			outputType === 'image/webp' &&
+			resolveEncodedFormat(blob, 'webp') === 'png';
 		const encodedType: MetadataImageType = fellBack ? 'image/png' : outputType;
 		const removedBytes = Math.max(0, file.size - blob.size);
 		return {

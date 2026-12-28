@@ -69,6 +69,18 @@ for (const supported of [false, true]) {
 			expect(file.name).toBe(`sample-400x300_edited.${ext}`);
 			expectContent(file.data);
 			await expectNotice(page, 'edit-format-fallback');
+
+			// 設定を変えたら、前の回の保存についての知らせは消える
+			await selectOutput(page, 'PNG');
+			await expect(page.getByTestId('edit-format-fallback')).toHaveText('');
+			// 保存し直すと出て、選び直すと消える
+			await selectOutput(page, 'WebP');
+			await saved(page, () =>
+				page.getByRole('button', { name: 'ダウンロード', exact: true }).click(),
+			);
+			await expectNotice(page, 'edit-format-fallback');
+			await page.getByTestId('image-edit-input').setInputFiles(WEBP);
+			await expect(page.getByTestId('edit-format-fallback')).toHaveText('');
 		});
 
 		test(`/image-edit/: 複数枚の ZIP の中の名前も中身も ${ext} になる`, async ({
@@ -88,6 +100,10 @@ for (const supported of [false, true]) {
 			]);
 			for (const data of Object.values(zip)) expectContent(data);
 			await expectNotice(page, 'edit-format-fallback');
+
+			// クリアで消える
+			await page.getByRole('button', { name: 'クリア' }).click();
+			await expect(page.getByTestId('edit-format-fallback')).toHaveText('');
 		});
 
 		test(`/image-merge/: WebP を選んで保存すると、名前も中身も ${ext} になる`, async ({
@@ -104,6 +120,15 @@ for (const supported of [false, true]) {
 			expect(file.name).toBe(`merged.${ext}`);
 			expectContent(file.data);
 			await expectNotice(page, 'merge-format-fallback');
+
+			// 設定を変えたら、前の回の保存についての知らせは消える
+			await selectOutput(page, 'PNG');
+			await expect(page.getByTestId('merge-format-fallback')).toHaveText('');
+			const png = await saved(page, () =>
+				page.getByRole('button', { name: '結合画像をダウンロード' }).click(),
+			);
+			expect(png.name).toBe('merged.png');
+			await expect(page.getByTestId('merge-format-fallback')).toHaveText('');
 		});
 
 		test(`/image-metadata/: WebP の画像を「元の形式を維持」で処理すると、名前も中身も ${ext} になる`, async ({

@@ -114,6 +114,8 @@ export default function ImageEditPage() {
 
 	const handleFilesSelect = useCallback(
 		async (files: File[]) => {
+			// 選び直したら、前の回の保存についての知らせは消す
+			setFormatFellBack(false);
 			const batchCheck = validateEditBatch(files);
 			if (!batchCheck.ok) {
 				setError(batchCheck.message);
@@ -251,9 +253,13 @@ export default function ImageEditPage() {
 		reprocess(
 			(it) => ({ ...it, status: 'pending' as const, error: undefined }),
 			processItem,
-			() => {
-				setFormatFellBack(results.some((r) => r.warnings.length > 0));
-				return prepareDownload(results);
+			async () => {
+				const download = await prepareDownload(results);
+				// 知らせは、実際に保存するときに出す。ZIP の作成中にキャンセル・失敗した回では出さない
+				return () => {
+					setFormatFellBack(results.some((r) => r.warnings.length > 0));
+					download();
+				};
 			},
 		);
 	}, [reprocess, editOps, crop, isBatch, aspectPreset]);
@@ -375,7 +381,11 @@ export default function ImageEditPage() {
 							editOps={editOps}
 							aspectPreset={aspectPreset}
 							isBatch={isBatch}
-							onChange={setEditOps}
+							onChange={(next) => {
+								// 設定を変えたら、前の回の保存についての知らせは消す
+								setFormatFellBack(false);
+								setEditOps(next);
+							}}
 							onAspectChange={handleAspectChange}
 						/>
 

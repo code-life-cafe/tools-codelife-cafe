@@ -104,8 +104,9 @@ export function ImageMergePage() {
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
-		// 画像や設定が変わったら、前の結果に対するコピー通知は消す
+		// 画像や設定が変わったら、前の結果に対するコピー通知と、保存形式の知らせは消す
 		setCopyNotice(null);
+		setFormatFellBack(false);
 		if (items.length === 0) {
 			const ctx = canvas.getContext('2d');
 			canvas.width = 0;
