@@ -1,5 +1,12 @@
 import { Trash2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+	useDeferredValue,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -96,12 +103,17 @@ export default function CaseConverter() {
 	const [input, setInput] = useState('');
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 
-	const results = useMemo(() => convertAllCases(input), [input]);
-	const slug = useMemo(
-		() => slugify(input, slugSettings),
-		[input, slugSettings],
+	// 入力欄はすぐ反映し、変換は手が空いたときに行う。長い文章でも1文字ごとに固まらない（#1085）
+	const deferredInput = useDeferredValue(input);
+	const results = useMemo(
+		() => convertAllCases(deferredInput),
+		[deferredInput],
 	);
-	const multiline = /[\r\n]/.test(input.trim());
+	const slug = useMemo(
+		() => slugify(deferredInput, slugSettings),
+		[deferredInput, slugSettings],
+	);
+	const multiline = /[\r\n]/.test(deferredInput.trim());
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: slugの設定変更でも結果が変わるため、再計測のトリガーとして依存に含める
 	useEffect(() => {
