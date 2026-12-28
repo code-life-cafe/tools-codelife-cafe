@@ -114,13 +114,9 @@ const DEPARTMENTS = [
 	'情報システム部',
 ];
 
-const DOMAINS = [
-	'example.com',
-	'example.co.jp',
-	'example.net',
-	'test.co.jp',
-	'dummy.jp',
-];
+// 例示用に予約された名前だけを使う（RFC 2606。#1117）。予約されていない名前
+// （test.co.jp など）だと、生成したデータでメールを送ったときに実在の相手へ届くおそれがある。
+const DOMAINS = ['example.com', 'example.net', 'example.org'];
 
 // --- Helpers ---
 const randomElement = <T>(arr: T[]): T =>

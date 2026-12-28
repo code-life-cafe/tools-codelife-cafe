@@ -259,6 +259,17 @@ export function exportStoreJson(store: BrewLogStore): string {
 	return JSON.stringify(store, null, 2);
 }
 
+/**
+ * 書き出すファイルの名前。日付は利用者の端末の日付にする（#1117）。
+ * toISOString() は UTC なので、日本時間の 0:00〜8:59 だと前日の日付になる。
+ */
+export function buildExportFilename(now: Date): string {
+	const y = now.getFullYear();
+	const m = String(now.getMonth() + 1).padStart(2, '0');
+	const d = String(now.getDate()).padStart(2, '0');
+	return `drip-coffee-guide-${y}-${m}-${d}.json`;
+}
+
 /** 読み込んだJSON文字列を検証する。壊れていれば InvalidBrewLogStoreError を投げる。 */
 export function parseImportJson(json: string): BrewLogStore {
 	let parsed: unknown;

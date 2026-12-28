@@ -139,3 +139,16 @@ test('FAQどおり、住所は北海道・東京都・神奈川県・愛知県�
 		);
 	}
 });
+
+test('メールアドレスのドメインは、例示用に予約された名前だけ（RFC 2606。#1117）', () => {
+	const reserved = new Set(['example.com', 'example.net', 'example.org']);
+	const records = generateDummyRecords(['email'], 1000);
+	const domains = new Set(
+		records.map((record) => String(Object.values(record)[0]).split('@')[1]),
+	);
+	for (const domain of domains) {
+		assert.ok(reserved.has(domain), `${domain} は例示用の名前であること`);
+	}
+	// 1000件あれば、3つとも出る
+	assert.deepEqual([...domains].sort(), [...reserved].sort());
+});

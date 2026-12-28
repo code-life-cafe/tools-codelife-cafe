@@ -11,7 +11,7 @@ export interface JwtDecodeResult {
 	signature: string;
 	error: string | null;
 	warnings: string[];
-	/** 貼り付けた値から外したもの（Bearer、引用符、改行など）の知らせ */
+	/** 貼り付けた値から外したもの（Bearer、引用符、改行、前後の文字など）の知らせ */
 	notices: string[];
 }
 
@@ -134,8 +134,86 @@ function extractPastedJwt(input: string): { token: string; notices: string[] } {
 	return { token, notices };
 }
 
+/** 署名の欄に入りうる文字（Base64URL。標準の Base64 で書かれた署名も通す） */
+const SIGNATURE_CHARS = /^[A-Za-z0-9_\-+/=]*$/;
+/** 「ヘッダー.ペイロード.署名」の形（署名は空でもよい） */
+const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
+
+/** from の位置から、JWT に使う文字（Base64URL と区切りの点）が続く終わりの位置を返す */
+function endOfJwtChars(text: string, from: number): number {
+	const run = /[A-Za-z0-9_.-]*/y;
+	run.lastIndex = from;
+	return from + (run.exec(text)?.[0].length ?? 0);
+}
+
+/**
+ * 貼り付けた文字の中から JWT を探す（リクエストヘッダーのまとまり、curl のコマンド、JSON の値、URL など）。
+ * ヘッダーは JSON のオブジェクトなので、Base64URL にすると「eyJ」で始まる。そこから JWT の文字が続く所までを取る。
+ * 行の終わりまで JWT の文字だけが続き、次の行も JWT の文字だけなら、折り返された続きとして足す。
+ */
+function findEmbeddedJwt(
+	input: string,
+): { token: string; notices: string[] } | null {
+	// 候補は前から順に1回ずつ見る。調べた範囲は探し直さないので、長い入力でも入力の長さに比例する時間で終わる
+	const starts = /(?<![A-Za-z0-9_.-])eyJ/g;
+	for (;;) {
+		const start = starts.exec(input);
+		if (!start) return null;
+
+		let end = endOfJwtChars(input, start.index);
+		let token = input.slice(start.index, end);
+		let wrapped = false;
+		for (;;) {
+			const lineBreak = /[ \t]*(?:\r\n|\r|\n)[ \t]*/y;
+			lineBreak.lastIndex = end;
+			const found = lineBreak.exec(input);
+			if (!found) break;
+			const nextStart = end + found[0].length;
+			const nextEnd = endOfJwtChars(input, nextStart);
+			const lineEnd = /[ \t]*(?:\r\n|\r|\n|$)/y;
+			lineEnd.lastIndex = nextEnd;
+			if (nextEnd === nextStart || !lineEnd.test(input)) break;
+			token += input.slice(nextStart, nextEnd);
+			end = nextEnd;
+			wrapped = true;
+		}
+
+		// 文の終わりに点を打った形（…署名.）は、点を1つ外した形でも見る
+		const candidates = token.endsWith('.')
+			? [token, token.slice(0, -1)]
+			: [token];
+		const jwt = candidates.find((candidate) => JWT_SHAPE.test(candidate));
+		if (jwt) {
+			const notices = [
+				'前後の文字を外し、JWT の部分だけを取り出して読みました。',
+			];
+			if (wrapped) notices.push('途中の改行・空白を外して読みました。');
+			return { token: jwt, notices };
+		}
+		starts.lastIndex = Math.max(starts.lastIndex, end);
+	}
+}
+
 export function decodeJwt(input: string, now = Date.now()): JwtDecodeResult {
-	const { token, notices } = extractPastedJwt(input);
+	const pasted = extractPastedJwt(input);
+	const direct = decodeToken(pasted.token, pasted.notices, now);
+	if (direct.valid && SIGNATURE_CHARS.test(direct.signature)) return direct;
+
+	// そのままでは読めないとき、または署名に JWT 以外の文字が混ざるとき（次の行のヘッダーなど）は、
+	// 貼り付けた文字の中から JWT の部分を探して読む（#1089）
+	const embedded = findEmbeddedJwt(input);
+	if (embedded && embedded.token !== pasted.token) {
+		const result = decodeToken(embedded.token, embedded.notices, now);
+		if (result.valid) return result;
+	}
+	return direct;
+}
+
+function decodeToken(
+	token: string,
+	notices: string[],
+	now: number,
+): JwtDecodeResult {
 	if (!token) {
 		return {
 			valid: false,

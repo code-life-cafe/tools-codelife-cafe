@@ -52,6 +52,33 @@ test.describe('JWT Decoder Tool', () => {
 		await expect(notices).toHaveText('');
 	});
 
+	test('後ろにヘッダーの行が続く貼り付けでも、JWT の部分だけを読み、署名の欄にほかの行を入れない（#1089）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('jwt-decoder').goto();
+		const input = page.getByLabel('JWT');
+		const notices = page.getByTestId('jwt-notices');
+
+		// 開発者ツールのリクエストヘッダーを、数行まとめてコピーした形
+		await input.fill(
+			`GET /api/me HTTP/1.1\nHost: www.example.com\nAuthorization: Bearer ${SAMPLE_JWT}\nAccept: application/json\nCookie: a=b`,
+		);
+		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
+		await expect(page.getByText('デコードできません')).toHaveCount(0);
+		await expect(notices).toContainText('JWT の部分だけを取り出して読みました');
+		// 署名の欄は、JWT の署名だけ（後ろの行が混ざると「signatureAccept:…」になり、この一致から外れる）
+		await expect(page.getByText('signature', { exact: true })).toBeVisible();
+
+		// curl のコマンドをそのまま貼った形
+		await input.fill(
+			`curl -H "Authorization: Bearer ${SAMPLE_JWT}" https://example.com/api`,
+		);
+		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
+		await expect(notices).toContainText('JWT の部分だけを取り出して読みました');
+		await expect(page.getByText('signature', { exact: true })).toBeVisible();
+	});
+
 	test('should decode JWT header and payload locally', async ({
 		page,
 		createToolPage,

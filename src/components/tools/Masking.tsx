@@ -269,6 +269,8 @@ export default function Masking() {
 							aria-hidden={true}
 						>
 							{highlightNodes}
+							{/* 入力欄は末尾の改行のあとに空の行を描く。同じ高さになるように1行足す（#1089） */}
+							{deferredText.endsWith('\n') && <br />}
 						</div>
 						<Textarea
 							ref={inputRef}

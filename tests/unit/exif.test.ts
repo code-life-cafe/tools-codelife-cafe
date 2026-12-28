@@ -93,15 +93,20 @@ function rational(bo: ByteOrder, num: number, den: number): number[] {
  * 最小の JPEG を組み立てる（APP1 Exif 付き）。
  * tiffPayload は TIFF ヘッダ（II/MM + 002A + IFD0 offset）以降を含む完全な TIFF データ。
  */
+// 寸法（SOF）のない JPEG は開けないので、試験用のファイルにも最小の SOF0 を入れる（#1121）
+const MINIMAL_SOF = [0xff, 0xc0, 0x00, 0x02];
+/** buildJpegWithExif の末尾（SOF・SOS・EOI）のバイト数 */
+const TAIL_LENGTH = MINIMAL_SOF.length + 6;
+
 function buildJpegWithExif(tiffPayload: number[]): Uint8Array {
 	const exifId = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00]; // "Exif\0\0"
 	const app1Payload = [...exifId, ...tiffPayload];
 	const app1Len = app1Payload.length + 2; // +2 for length field itself
 	const app1 = [0xff, 0xe1, ...u16be(app1Len), ...app1Payload];
-	// 最小限の JPEG: SOI + APP1 + SOS(dummy) + EOI
+	// 最小限の JPEG: SOI + APP1 + SOF(dummy) + SOS(dummy) + EOI
 	const sos = [0xff, 0xda, 0x00, 0x02]; // minimal SOS
 	const eoi = [0xff, 0xd9];
-	return new Uint8Array([0xff, 0xd8, ...app1, ...sos, ...eoi]);
+	return new Uint8Array([0xff, 0xd8, ...app1, ...MINIMAL_SOF, ...sos, ...eoi]);
 }
 
 /**
@@ -128,7 +133,17 @@ function buildTiff(
 
 // 最小 JPEG without EXIF
 function buildMinimalJpeg(): Uint8Array {
-	return new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]);
+	return new Uint8Array([
+		0xff,
+		0xd8,
+		...MINIMAL_SOF,
+		0xff,
+		0xda,
+		0x00,
+		0x02,
+		0xff,
+		0xd9,
+	]);
 }
 
 // ---------------------------------------------------------------------------
@@ -475,7 +490,7 @@ test('stripMetadata: Exif APP1 を除去し JFIF APP0 を保持する', () => {
 	const exifLen = exifPayload.length + 2;
 	const app1 = [0xff, 0xe1, ...u16be(exifLen), ...exifPayload];
 
-	const sos = [0xff, 0xda, 0x00, 0x02];
+	const sos = [...MINIMAL_SOF, 0xff, 0xda, 0x00, 0x02];
 	const imageData = [0x01, 0x02, 0x03];
 	const eoi = [0xff, 0xd9];
 
@@ -641,7 +656,7 @@ test('stripMetadata: XMP APP1 も除去する', () => {
 	const xmpLen = xmpPayload.length + 2;
 	const xmpApp1 = [0xff, 0xe1, ...u16be(xmpLen), ...xmpPayload];
 
-	const sos = [0xff, 0xda, 0x00, 0x02];
+	const sos = [...MINIMAL_SOF, 0xff, 0xda, 0x00, 0x02];
 	const eoi = [0xff, 0xd9];
 
 	const jpeg = new Uint8Array([0xff, 0xd8, ...xmpApp1, ...sos, ...eoi]);
@@ -689,7 +704,17 @@ for (const includeStandardXmp of [false, true]) {
 		const app0 = appSegment(0xe0, asciiBytes('JFIF\0'));
 		const icc = appSegment(0xe2, asciiBytes('ICC_PROFILE\0test'));
 		const unknownApp1 = appSegment(0xe1, asciiBytes('OTHER\0drop'));
-		const imageData = [0xff, 0xda, 0, 2, 0x12, 0x34, 0xff, 0xd9];
+		const imageData = [
+			...MINIMAL_SOF,
+			0xff,
+			0xda,
+			0,
+			2,
+			0x12,
+			0x34,
+			0xff,
+			0xd9,
+		];
 		const jpeg = new Uint8Array([
 			0xff,
 			0xd8,
@@ -721,7 +746,7 @@ test('stripMetadata: IPTC APP13 を除去する', () => {
 	const iptcLen = iptcPayload.length + 2;
 	const app13 = [0xff, 0xed, ...u16be(iptcLen), ...iptcPayload];
 
-	const sos = [0xff, 0xda, 0x00, 0x02];
+	const sos = [...MINIMAL_SOF, 0xff, 0xda, 0x00, 0x02];
 	const eoi = [0xff, 0xd9];
 
 	const jpeg = new Uint8Array([0xff, 0xd8, ...app13, ...sos, ...eoi]);
@@ -747,7 +772,7 @@ test('stripMetadata: ICC APP2 は保持する', () => {
 	const iccLen = iccPayload.length + 2;
 	const app2 = [0xff, 0xe2, ...u16be(iccLen), ...iccPayload];
 
-	const sos = [0xff, 0xda, 0x00, 0x02];
+	const sos = [...MINIMAL_SOF, 0xff, 0xda, 0x00, 0x02];
 	const eoi = [0xff, 0xd9];
 
 	const jpeg = new Uint8Array([0xff, 0xd8, ...app2, ...sos, ...eoi]);
@@ -785,6 +810,29 @@ for (const format of ['tiff', 'webp'] as const) {
 		);
 		assert.equal(parseExif(buildJpegWithExif(tiff)).hasExif, true);
 		assert.throws(() => stripMetadata(bytes, format), /再エンコード/);
+	});
+
+	// 回転情報を残す指定は JPEG だけのもの。ほかの形式で、指定があるからと中身を返さない（#1089）
+	test(`stripMetadata: ${format} は、回転情報を残す指定（keepOrientation）があっても形式エラーにする`, () => {
+		const tiff = buildTiff('II', [ifdEntry('II', 0x0112, 3, 1, 6)]);
+		const bytes = new Uint8Array(
+			format === 'tiff'
+				? tiff
+				: [
+						...asciiBytes('RIFF'),
+						...u32le(12 + tiff.length),
+						...asciiBytes('WEBPEXIF'),
+						...u32le(tiff.length),
+						...tiff,
+					],
+		);
+		assert.equal(parseExif(bytes).orientation, 6);
+		for (const keepOrientation of [6, 1, null, undefined]) {
+			assert.throws(
+				() => stripMetadata(bytes, format, { keepOrientation }),
+				/再エンコード/,
+			);
+		}
 	});
 }
 
@@ -938,6 +986,7 @@ test('EOI の後ろに連結された副画像（独自の EXIF を含む）と 
 		0xff,
 		0xd8,
 		...app2Mpf,
+		...MINIMAL_SOF,
 		0xff,
 		0xda,
 		0x00,
@@ -967,10 +1016,31 @@ test('EOI の後ろに連結された副画像（独自の EXIF を含む）と 
 });
 
 test('複数スキャンの JPEG（プログレッシブ）は2つ目以降のスキャンも残す', () => {
-	const exifApp1 = buildJpegWithExif(buildGpsTiff('II')).subarray(2, -6);
+	const exifApp1 = buildJpegWithExif(buildGpsTiff('II')).subarray(
+		2,
+		-TAIL_LENGTH,
+	);
 	const scans = [
-		0xff, 0xda, 0x00, 0x02, 0x01, 0x02, 0xff, 0xc4, 0x00, 0x03, 0x09, 0xff,
-		0xda, 0x00, 0x02, 0x03, 0x04, 0xff, 0xd9,
+		...MINIMAL_SOF,
+		0xff,
+		0xda,
+		0x00,
+		0x02,
+		0x01,
+		0x02,
+		0xff,
+		0xc4,
+		0x00,
+		0x03,
+		0x09,
+		0xff,
+		0xda,
+		0x00,
+		0x02,
+		0x03,
+		0x04,
+		0xff,
+		0xd9,
 	];
 	const input = new Uint8Array([0xff, 0xd8, ...exifApp1, ...scans]);
 	const result = stripMetadata(input, 'jpeg');
@@ -984,7 +1054,7 @@ test('表示対象のタグがない TIFF は EXIF なしとする', () => {
 });
 
 test('EOI が欠けたまま次の画像（独自の EXIF を含む）が続いても、その EXIF を出力しない', () => {
-	const main = [0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22];
+	const main = [0xff, 0xd8, ...MINIMAL_SOF, 0xff, 0xda, 0x00, 0x02, 0x11, 0x22];
 	const second = buildJpegWithExif(buildGpsTiff('II'));
 	const result = stripMetadata(new Uint8Array([...main, ...second]), 'jpeg');
 	assert.deepEqual(Array.from(result.data), main);
@@ -993,7 +1063,10 @@ test('EOI が欠けたまま次の画像（独自の EXIF を含む）が続い�
 });
 
 test('画像データ（SOS）までたどれない JPEG は、成功扱いにせずエラーにする（#1025）', () => {
-	const exifOnly = buildJpegWithExif(buildGpsTiff('II')).subarray(0, -6);
+	const exifOnly = buildJpegWithExif(buildGpsTiff('II')).subarray(
+		0,
+		-TAIL_LENGTH,
+	);
 	const cases: [string, number[]][] = [
 		['マーカーの同期が外れる', [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 7, 7, 7]],
 		['EXIF の途中で終わる', [...exifOnly.subarray(0, -3)]],
@@ -1014,6 +1087,31 @@ test('画像データ（SOS）までたどれない JPEG は、成功扱いに�
 			name,
 		);
 	}
+});
+
+test('壊れた部分がなくても、寸法（SOF）を1つも写せない JPEG 系のファイルはエラーにする（#1121）', () => {
+	const scan = [0xff, 0xda, 0, 2, 0x11, 0xff, 0xd9];
+	const cases: [string, number[]][] = [
+		['フレームがない', [0xff, 0xd8, ...scan]],
+		[
+			'フレームのマーカーが残す対象の外（JPEG-LS の 0xF7）',
+			[0xff, 0xd8, 0xff, 0xf7, 0, 4, 1, 2, ...scan],
+		],
+		['表（DHT）だけがある', [0xff, 0xd8, 0xff, 0xc4, 0, 4, 1, 2, ...scan]],
+	];
+	for (const [name, bytes] of cases) {
+		assert.throws(
+			() => stripMetadata(new Uint8Array(bytes), 'jpeg'),
+			/画像データが見つからない/,
+			name,
+		);
+	}
+	// フレームがあれば、これまでどおり処理する
+	const ok = stripMetadata(
+		new Uint8Array([0xff, 0xd8, 0xff, 0xc2, 0, 4, 1, 2, ...scan]),
+		'jpeg',
+	);
+	assert.deepEqual(listMarkers(ok.data), [0xc2, 0xda]);
 });
 
 /** 画像データのあとに、GPS 入りの EXIF を持つ2枚目が付いた JPEG */
@@ -1045,7 +1143,7 @@ test('画像データの後で構造が崩れた JPEG でも、後ろの画像�
 
 test('どの1バイトが壊れても、EXIF を残したまま成功しない（#1025）', () => {
 	const main = [
-		...buildJpegWithExif(buildGpsTiff('MM')).subarray(0, -6),
+		...buildJpegWithExif(buildGpsTiff('MM')).subarray(0, -TAIL_LENGTH),
 		...[0xff, 0xc0, 0, 2, 0xff, 0xdb, 0, 5, 1, 2, 3],
 		...[0xff, 0xda, 0, 4, 1, 2, 0x11, 0xff, 0],
 		...[0x22, 0xff, 0xc4, 0, 4, 9, 9, 0xff, 0xda, 0, 2, 0x33, 0xff, 0xd9],
@@ -1075,7 +1173,9 @@ test('どの1バイトが壊れても、EXIF を残したまま成功しない�
 });
 
 test('余分なバイトがあっても開ける JPEG は、余分なバイトを除いて処理し、警告する（#1025）', () => {
-	const exif = [...buildJpegWithExif(buildGpsTiff('II')).subarray(2, -6)];
+	const exif = [
+		...buildJpegWithExif(buildGpsTiff('II')).subarray(2, -TAIL_LENGTH),
+	];
 	const image = [0xff, 0xc0, 0, 2, 0xff, 0xda, 0, 2, 0x11, 0xff, 0xd9];
 	const input = [0xff, 0xd8, ...exif, 0x12, 0x34, 0xff, 0x00, ...image];
 	const result = stripMetadata(new Uint8Array(input), 'jpeg');

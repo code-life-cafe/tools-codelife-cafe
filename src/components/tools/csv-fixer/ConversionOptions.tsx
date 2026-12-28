@@ -75,7 +75,7 @@ export function ConversionOptions({
 						<p className="text-[10px] text-muted-foreground mt-1 text-balance">
 							{settings.outputEncoding === 'UTF8'
 								? 'Excelで開く場合はBOM付与を推奨します。'
-								: 'レガシーシステム向けの形式です。'}
+								: 'レガシーシステム向けの形式です。絵文字など表せない文字があるときは、保存の前にお知らせします。'}
 						</p>
 					</div>
 

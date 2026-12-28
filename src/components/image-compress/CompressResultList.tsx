@@ -17,6 +17,7 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
+import { ANIMATED_FIRST_FRAME_SAVED } from '@/lib/tools/animated-image';
 import type { CompressResult } from '@/lib/tools/image-compress';
 
 export type CompressItem = {
@@ -173,6 +174,15 @@ export function CompressResultList({
 										<p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-500">
 											<AlertTriangle className="h-3.5 w-3.5 shrink-0" />
 											{WARNING_LABELS[result.warning]}
+										</p>
+									)}
+									{result.animatedSource && (
+										<p
+											className="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-500"
+											data-testid="compress-animated-notice"
+										>
+											<AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+											{ANIMATED_FIRST_FRAME_SAVED}
 										</p>
 									)}
 									{larger && (
