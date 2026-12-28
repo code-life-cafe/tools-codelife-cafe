@@ -172,7 +172,8 @@ function classifyBuiltInFormat(numFmtId: number): DateFormatKind {
 
 /** 1日未満のシリアル値（時刻だけの値）を HH:MM:SS にする。 */
 function formatTimeOfDay(serial: number): string {
-	const totalSeconds = Math.round(serial * 86400);
+	// 23:59:59.5 以上は、Excel の表示と同じく 00:00:00 に繰り上げる。
+	const totalSeconds = Math.round(serial * 86400) % 86400;
 	const hh = Math.floor(totalSeconds / 3600);
 	const mm = Math.floor((totalSeconds % 3600) / 60);
 	const ss = totalSeconds % 60;
