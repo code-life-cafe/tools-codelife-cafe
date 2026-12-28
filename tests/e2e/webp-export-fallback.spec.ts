@@ -103,7 +103,7 @@ for (const supported of [false, true]) {
 
 			// クリアで消える
 			await page.getByRole('button', { name: 'クリア' }).click();
-			await expect(page.getByTestId('edit-format-fallback')).toHaveText('');
+			await expect(page.getByText(WEBP_FALLBACK_TEXT)).toHaveCount(0);
 		});
 
 		test(`/image-merge/: WebP を選んで保存すると、名前も中身も ${ext} になる`, async ({
@@ -122,7 +122,7 @@ for (const supported of [false, true]) {
 			await expectNotice(page, 'merge-format-fallback');
 
 			// 設定を変えたら、前の回の保存についての知らせは消える
-			await selectOutput(page, 'PNG');
+			await selectOutput(page, 'PNG（透過対応）');
 			await expect(page.getByTestId('merge-format-fallback')).toHaveText('');
 			const png = await saved(page, () =>
 				page.getByRole('button', { name: '結合画像をダウンロード' }).click(),
