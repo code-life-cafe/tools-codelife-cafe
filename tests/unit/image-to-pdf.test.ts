@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
-import { ORIENTATION_TRANSFORMS } from '../../src/lib/tools/exif.ts';
 import {
 	buildImagePdf,
 	checkBatch,
@@ -34,6 +33,48 @@ import {
 	TOTAL_SIZE_EXCEEDED_MESSAGE,
 	UNSUPPORTED_TYPE_MESSAGE,
 } from '../../src/lib/tools/image-to-pdf.ts';
+
+/**
+ * EXIF Orientation 2〜8 を canvas で表示するときの変換（照合用の基準）。
+ * orientationMatrix（PDF の変換行列）が同じ見た目になるかを比べるために使う。
+ */
+const ORIENTATION_TRANSFORMS: Record<
+	number,
+	(
+		ctx: CanvasRenderingContext2D,
+		w: number,
+		h: number,
+	) => { cw: number; ch: number }
+> = {
+	2: (ctx, w, h) => {
+		ctx.transform(-1, 0, 0, 1, w, 0);
+		return { cw: w, ch: h };
+	},
+	3: (ctx, w, h) => {
+		ctx.transform(-1, 0, 0, -1, w, h);
+		return { cw: w, ch: h };
+	},
+	4: (ctx, w, h) => {
+		ctx.transform(1, 0, 0, -1, 0, h);
+		return { cw: w, ch: h };
+	},
+	5: (ctx, w, h) => {
+		ctx.transform(0, 1, 1, 0, 0, 0);
+		return { cw: h, ch: w };
+	},
+	6: (ctx, w, h) => {
+		ctx.transform(0, 1, -1, 0, h, 0);
+		return { cw: h, ch: w };
+	},
+	7: (ctx, w, h) => {
+		ctx.transform(0, -1, -1, 0, h, w);
+		return { cw: h, ch: w };
+	},
+	8: (ctx, w, h) => {
+		ctx.transform(0, -1, 1, 0, 0, w);
+		return { cw: h, ch: w };
+	},
+};
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'e2e', 'fixtures');
 const read = (name: string) =>

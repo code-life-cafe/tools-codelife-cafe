@@ -1,10 +1,104 @@
 import path from 'node:path';
+import type { Download, Page } from '@playwright/test';
+import sharp from 'sharp';
+import { parseExif } from '../../src/lib/tools/exif';
 import { expect, test } from './fixtures/base';
 
 const FIX = (name: string) =>
 	path.join(process.cwd(), 'tests', 'e2e', 'fixtures', name);
 
 const EXIF_JPG = FIX('convert-exif.jpg');
+// Orientation=6（表示は縦長）。画素は横長で記録されている
+const ORIENT6_JPG = FIX('image-to-pdf-orient6.jpg');
+
+async function readDownload(download: Download): Promise<Buffer> {
+	const stream = await download.createReadStream();
+	if (!stream) throw new Error('ダウンロードした JPEG を読めません');
+	const chunks: Buffer[] = [];
+	for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+	return Buffer.concat(chunks);
+}
+
+/** ブラウザが画像を開いたときの幅と高さ（回転情報を反映した見た目の寸法） */
+function displayedSize(
+	page: Page,
+	bytes: Buffer,
+): Promise<{ width: number; height: number }> {
+	return page.evaluate(async (base64) => {
+		const binary = atob(base64);
+		const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+		const bitmap = await createImageBitmap(
+			new Blob([data], { type: 'image/jpeg' }),
+		);
+		const size = { width: bitmap.width, height: bitmap.height };
+		bitmap.close();
+		return size;
+	}, bytes.toString('base64'));
+}
+
+/**
+ * 4隅の色が違う横長の JPEG（80×48）に、回転情報だけを付けたもの。
+ * 左上=赤、右上=緑、左下=青、右下=黄。向きを取り違えると色の並びが変わる。
+ */
+async function buildQuadrantJpeg(orientation: number): Promise<Buffer> {
+	const width = 80;
+	const height = 48;
+	const colors = [
+		[255, 0, 0],
+		[0, 255, 0],
+		[0, 0, 255],
+		[255, 255, 0],
+	];
+	const raw = Buffer.alloc(width * height * 3);
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			const quadrant = (y < height / 2 ? 0 : 2) + (x < width / 2 ? 0 : 1);
+			raw.set(colors[quadrant], (y * width + x) * 3);
+		}
+	}
+	return sharp(raw, { raw: { width, height, channels: 3 } })
+		.withMetadata({ orientation })
+		.jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
+		.toBuffer();
+}
+
+/** ブラウザが画像を開いたときの寸法と、4隅（左上・右上・左下・右下）の色 */
+function displayedLook(
+	page: Page,
+	bytes: Buffer,
+): Promise<{ width: number; height: number; corners: string[] }> {
+	return page.evaluate(async (base64) => {
+		const binary = atob(base64);
+		const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+		const bitmap = await createImageBitmap(
+			new Blob([data], { type: 'image/jpeg' }),
+		);
+		const { width, height } = bitmap;
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error('canvas を使えません');
+		ctx.drawImage(bitmap, 0, 0);
+		bitmap.close();
+		const name = (x: number, y: number) => {
+			const [r, g, b] = ctx.getImageData(x, y, 1, 1).data;
+			return `${r > 128 ? 'R' : '-'}${g > 128 ? 'G' : '-'}${b > 128 ? 'B' : '-'}`;
+		};
+		const qx = Math.floor(width / 4);
+		const qy = Math.floor(height / 4);
+		return {
+			width,
+			height,
+			corners: [
+				name(qx, qy),
+				name(width - qx, qy),
+				name(qx, height - qy),
+				name(width - qx, height - qy),
+			],
+		};
+	}, bytes.toString('base64'));
+}
 
 /** GPS（北緯35度・東経139度）の EXIF チャンクだけを持つ WebP */
 function buildGpsWebp(): Buffer {
@@ -95,4 +189,86 @@ test.describe('EXIF メタデータ閲覧・削除 (/exif)', () => {
 		await page.getByRole('button', { name: 'クリア' }).click();
 		await expect(stripBtn).not.toBeVisible();
 	});
+
+	test('回転情報つきの写真は、初期設定のまま削除しても見た目の向きが変わらない（#1084）', async ({
+		page,
+	}) => {
+		const { readFile } = await import('node:fs/promises');
+		const original = await readFile(ORIENT6_JPG);
+		expect(parseExif(original).orientation).toBe(6);
+		const before = await displayedSize(page, original);
+		expect(before.height).toBeGreaterThan(before.width);
+
+		await page.getByTestId('exif-input').setInputFiles(ORIENT6_JPG);
+		await expect(page.getByTestId('orientation-kept-note')).toBeVisible();
+		await expect(
+			page.getByRole('checkbox', { name: /回転情報も消す/ }),
+		).not.toBeChecked();
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByTestId('strip-button').click();
+		const cleaned = await readDownload(await downloadPromise);
+
+		expect(await displayedSize(page, cleaned)).toEqual(before);
+		const exif = parseExif(cleaned);
+		expect(exif.orientation).toBe(6);
+		expect(exif.tags.map((t) => t.tagId)).toEqual([0x0112]);
+		expect(exif.hasGps).toBe(false);
+	});
+
+	test('「回転情報も消す」を選ぶと、向きを画素に写してから EXIF をすべて消す（#1084）', async ({
+		page,
+	}) => {
+		const { readFile } = await import('node:fs/promises');
+		const original = await readFile(ORIENT6_JPG);
+		const before = await displayedSize(page, original);
+
+		await page.getByTestId('exif-input').setInputFiles(ORIENT6_JPG);
+		await page.getByRole('checkbox', { name: /回転情報も消す/ }).check();
+		await expect(page.getByTestId('orientation-kept-note')).toHaveCount(0);
+
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByTestId('strip-button').click();
+		const cleaned = await readDownload(await downloadPromise);
+
+		expect(parseExif(cleaned).hasExif).toBe(false);
+		expect(await displayedSize(page, cleaned)).toEqual(before);
+	});
+
+	for (const orientation of [2, 3, 4, 5, 6, 7, 8]) {
+		for (const removeOrientation of [false, true]) {
+			const mode = removeOrientation ? '「回転情報も消す」' : '初期設定';
+			test(`回転情報 ${orientation} の写真は、${mode}で削除しても4隅の色の並びが変わらない（#1084）`, async ({
+				page,
+			}) => {
+				const original = await buildQuadrantJpeg(orientation);
+				expect(parseExif(original).orientation).toBe(orientation);
+				const before = await displayedLook(page, original);
+				// 作った画像の4隅が区別できている（すべて違う色）
+				expect(new Set(before.corners).size).toBe(4);
+
+				await page.getByTestId('exif-input').setInputFiles({
+					name: `orientation-${orientation}.jpg`,
+					mimeType: 'image/jpeg',
+					buffer: original,
+				});
+				if (removeOrientation) {
+					await page.getByRole('checkbox', { name: /回転情報も消す/ }).check();
+				}
+
+				const downloadPromise = page.waitForEvent('download');
+				await page.getByTestId('strip-button').click();
+				const cleaned = await readDownload(await downloadPromise);
+
+				expect(await displayedLook(page, cleaned)).toEqual(before);
+				const exif = parseExif(cleaned);
+				if (removeOrientation) {
+					expect(exif.hasExif).toBe(false);
+				} else {
+					expect(exif.orientation).toBe(orientation);
+					expect(exif.tags.map((t) => t.tagId)).toEqual([0x0112]);
+				}
+			});
+		}
+	}
 });
