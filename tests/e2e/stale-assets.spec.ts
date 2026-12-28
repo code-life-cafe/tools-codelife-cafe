@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures/base';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base';
 
 // ページを開いたまま公開（デプロイ）をまたぐと、あとから読み込む部品の古いファイル名が
 // 配信元から消えて 404（HTML の 404 ページ）になることがある（#1100）。その状態を模す。
@@ -106,6 +106,9 @@ test.describe('あとから読み込む部品が 404 のとき（#1100）', () =
 			page.waitForEvent('load'),
 			notice(page).getByRole('button', { name: '再読み込み' }).click(),
 		]);
+		// ボタンによる再読み込みは fixture の reload を通らないので、検索の待ち受けの準備が済むのを自分で待つ
+		// （本番の速さでは、待たずに押すと取りこぼした。#1125）
+		await waitForClientLoadIslands(page);
 		await expect(notice(page)).toBeHidden();
 		await page.locator('#search-trigger').click();
 		await expect(page.getByRole('dialog')).toBeVisible();
