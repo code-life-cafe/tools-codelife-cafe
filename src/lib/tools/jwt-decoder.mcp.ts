@@ -10,7 +10,7 @@ interface JwtDecoderOutput {
 	payload: unknown;
 	warnings: string[];
 	/** 読み替えがあったときだけ付く */
-	notices?: string[];
+	notices: string[];
 }
 
 export const jwtDecoderMcpTool = defineMcpTool<
@@ -45,7 +45,7 @@ export const jwtDecoderMcpTool = defineMcpTool<
 		notices: {
 			type: 'array',
 			description:
-				'What was stripped from the pasted value before decoding (Authorization:, Bearer, quotes, line breaks) / デコードの前に外したもの（Authorization:、Bearer、引用符、改行）',
+				'What was stripped from the pasted value before decoding (Authorization:, Bearer, quotes, line breaks). Empty when nothing was stripped. / デコードの前に外したもの（Authorization:、Bearer、引用符、改行）。何も外していなければ空',
 		},
 	},
 	annotations: { readOnlyHint: true },
@@ -58,8 +58,8 @@ export const jwtDecoderMcpTool = defineMcpTool<
 			header: result.header.json,
 			payload: result.payload.json,
 			warnings: result.warnings,
-			// 読み替えがあったときだけ返す
-			...(result.notices.length > 0 ? { notices: result.notices } : {}),
+			// 読み替えがなければ空の配列（出力の型では必須の項目）
+			notices: result.notices,
 		};
 	},
 });

@@ -1027,3 +1027,40 @@ test('parseCronExpression: 知らない @ の書き方は、使える書き方�
 		);
 	}
 });
+
+test('parseCronExpression: @daily の後ろにコマンドなどが続く行は、外すものを示して断る（#1087）', () => {
+	for (const line of [
+		'@daily /usr/bin/backup.sh',
+		'@DAILY 0 0 * * *',
+		'@reboot /start.sh',
+	]) {
+		assert.throws(
+			() => parseCronExpression(line),
+			(error: unknown) =>
+				error instanceof CronParseError &&
+				/だけを入力/.test(error.message) &&
+				!/undefined/.test(error.message),
+			line,
+		);
+	}
+});
+
+test('check_cron（WebMCP）: @daily を画面と同じに読み、@reboot は同じ理由で断る（#1087）', async () => {
+	const { cronCheckerMcpTool } = await import(
+		'../../src/lib/tools/cron-checker.mcp.ts'
+	);
+	const viaMacro = await cronCheckerMcpTool.handler({
+		expression: '@daily',
+		count: 3,
+	});
+	const viaFields = await cronCheckerMcpTool.handler({
+		expression: '0 0 * * *',
+		count: 3,
+	});
+	assert.equal(viaMacro.description, viaFields.description);
+	assert.equal(viaMacro.nextRuns.length, 3);
+	await assert.rejects(
+		async () => cronCheckerMcpTool.handler({ expression: '@reboot', count: 3 }),
+		/起動/,
+	);
+});

@@ -298,6 +298,7 @@ export default function CronChecker() {
 				<p
 					className="text-sm text-muted-foreground"
 					data-testid="cron-macro-note"
+					role="status"
 				>
 					{`「${schedule.macro.name}」は「${schedule.macro.expanded}」と同じ意味として読みました。`}
 				</p>

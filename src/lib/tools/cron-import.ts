@@ -97,7 +97,8 @@ export function shiftUtcCronToJst(utcExpr: string): ShiftResult {
 	if (schedule.hasSeconds) {
 		throw new CronParseError('秒付きのcron式は換算できません');
 	}
-	const [minute, hourRaw, domRaw, month, dowRaw] = utcExpr.trim().split(/\s+/);
+	// 「@daily」などは読み替えた後の5フィールド（schedule.raw）で換算する
+	const [minute, hourRaw, domRaw, month, dowRaw] = schedule.raw.split(/\s+/);
 	const { hours, daysOfMonth, daysOfWeek, months } = schedule;
 	const domWild = daysOfMonth.isWildcard;
 	const dowWild = daysOfWeek.isWildcard;
@@ -474,6 +475,11 @@ function importGithubActions(text: string): ScheduleImportResult {
 	} catch (e) {
 		return fail(
 			e instanceof CronParseError ? e.message : 'cron式を解釈できませんでした',
+		);
+	}
+	if (schedule.macro) {
+		return fail(
+			`GitHub Actionsのscheduleは「${schedule.macro.name}」の書き方に対応していません（「${schedule.macro.expanded}」のように5フィールドで指定してください）。`,
 		);
 	}
 	if (schedule.hasSeconds) {

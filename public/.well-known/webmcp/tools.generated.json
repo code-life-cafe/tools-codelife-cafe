@@ -987,14 +987,14 @@
     {
       "toolId": "cron-checker",
       "name": "check_cron",
-      "description": "Explain a cron expression in Japanese and list its next scheduled run times (Asia/Tokyo). Supports standard 5-field and seconds-prefixed 6-field Vixie cron syntax. Runs entirely in the browser; no data is sent externally. / cron式を日本語で解説し、次回実行日時（Asia/Tokyo）を算出する。標準5フィールドおよび秒付き6フィールドのVixie cron構文に対応。処理はブラウザ内で完結し、外部送信は行わない。",
+      "description": "Explain a cron expression in Japanese and list its next scheduled run times (Asia/Tokyo). Supports standard 5-field and seconds-prefixed 6-field Vixie cron syntax. Also accepts @yearly, @annually, @monthly, @weekly, @daily, @midnight and @hourly. Runs entirely in the browser; no data is sent externally. / cron式を日本語で解説し、次回実行日時（Asia/Tokyo）を算出する。標準5フィールドおよび秒付き6フィールドのVixie cron構文に対応。@daily などの書き方（@yearly・@annually・@monthly・@weekly・@daily・@midnight・@hourly）も読める。処理はブラウザ内で完結し、外部送信は行わない。",
       "aliases": [],
       "inputSchema": {
         "type": "object",
         "properties": {
           "expression": {
             "type": "string",
-            "description": "Cron expression (5 or 6 fields) / cron式文字列（5または6フィールド）"
+            "description": "Cron expression (5 or 6 fields, or a macro such as @daily) / cron式文字列（5または6フィールド、または @daily などの書き方）"
           },
           "count": {
             "type": "integer",
@@ -1039,7 +1039,7 @@
         "properties": {
           "jwt": {
             "type": "string",
-            "description": "JWT token string / JWTトークン文字列"
+            "description": "JWT token string. A leading \"Authorization:\" or \"Bearer\", surrounding quotes and line breaks are stripped. / JWTトークン文字列。先頭の「Authorization:」「Bearer」、前後の引用符、改行は外して読む"
           }
         },
         "required": [
@@ -1060,12 +1060,17 @@
           "warnings": {
             "type": "array",
             "description": "Validity warnings (exp/nbf) / 有効性に関する警告（exp/nbf）"
+          },
+          "notices": {
+            "type": "array",
+            "description": "What was stripped from the pasted value before decoding (Authorization:, Bearer, quotes, line breaks). Empty when nothing was stripped. / デコードの前に外したもの（Authorization:、Bearer、引用符、改行）。何も外していなければ空"
           }
         },
         "required": [
           "header",
           "payload",
-          "warnings"
+          "warnings",
+          "notices"
         ]
       },
       "annotations": {

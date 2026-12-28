@@ -93,7 +93,11 @@ export function JwtDecoder() {
 			)}
 
 			{result.notices.length > 0 && (
-				<p className="text-sm text-muted-foreground" data-testid="jwt-notices">
+				<p
+					className="text-sm text-muted-foreground"
+					data-testid="jwt-notices"
+					role="status"
+				>
 					{result.notices.join(' ')}
 				</p>
 			)}

@@ -89,6 +89,8 @@ test('JWT WebMCP: 配列JSONは成功出力にせず、objectだけを返す（#
 		header: {},
 		payload: {},
 		warnings: [],
+		// #1087: 読み替えがなければ空の配列を返す（出力の型で必須の項目のため）
+		notices: [],
 	});
 });
 
@@ -241,8 +243,21 @@ test('jwtDecoderMcpTool: Bearer つきの値も画面と同じに読み、読み
 		jwt: `Bearer ${PASTED_JWT}`,
 	});
 	assert.deepEqual(output.payload, { sub: '1234567890' });
-	assert.match((output.notices ?? []).join(' '), /Bearer/);
-	// 読み替えがないときは notices を付けない
+	assert.match(output.notices.join(' '), /Bearer/);
+	// 読み替えがないときは空の配列
 	const plain = await jwtDecoderMcpTool.handler({ jwt: PASTED_JWT });
-	assert.equal('notices' in plain, false);
+	assert.deepEqual(plain.notices, []);
+});
+
+test('decode_jwt: 読み替えがなくても、出力は outputSchema の必須の項目をすべて持つ（#1087）', async () => {
+	const tool = generateWebMcpDescriptor(jwtDecoderMcpTool);
+	const required = (tool.outputSchema as { required: string[] }).required;
+	assert.ok(required.includes('notices'));
+	for (const jwt of [PASTED_JWT, `Bearer ${PASTED_JWT}`]) {
+		const result = await tool.run({ jwt });
+		assert.ok(result.ok);
+		for (const key of required) {
+			assert.ok(key in (result.value as object), `${jwt}: ${key}`);
+		}
+	}
 });

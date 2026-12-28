@@ -632,3 +632,36 @@ for (const onCalendar of [
 		assert.deepEqual(actual, runs(r.jstExpr as string, 'Asia/Tokyo', count));
 	});
 }
+
+// --- 「@daily」などの書き方（#1087） ---
+
+test('GitHub Actionsの cron に @daily などを書いた場合は、対応していない旨を返す（#1087）', () => {
+	for (const macro of ['@daily', '@hourly', '@weekly']) {
+		const message = err(`on:\n  schedule:\n    - cron: '${macro}'`);
+		assert.match(message, /GitHub Actions/);
+		assert.match(message, /対応していません/);
+		assert.ok(message.includes(macro), message);
+		assert.doesNotMatch(message, /undefined/);
+	}
+	// timezone を指定していても同じ
+	assert.match(
+		err(`on:\n  schedule:\n    - cron: '@daily'\n      timezone: Asia/Tokyo`),
+		/対応していません/,
+	);
+});
+
+test('shiftUtcCronToJst: @daily などは読み替えた5フィールドで換算する（#1087）', () => {
+	for (const macro of ['@daily', '@hourly', '@weekly', '@monthly', '@yearly']) {
+		const { expr } = shiftUtcCronToJst(macro);
+		if (expr === null) continue;
+		assert.doesNotMatch(expr, /undefined|@/, macro);
+		assert.equal(expr.split(' ').length, 5, macro);
+		assertSameRuns(macro, expr);
+	}
+	assert.equal(shiftUtcCronToJst('@daily').expr, '0 9 * * *');
+});
+
+test('EventBridgeの cron() の中の @daily はエラーのまま（#1087）', () => {
+	const message = err('cron(@daily * * ? * *)');
+	assert.doesNotMatch(message, /undefined/);
+});

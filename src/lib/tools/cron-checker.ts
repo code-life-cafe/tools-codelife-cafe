@@ -249,6 +249,15 @@ const CRON_MACROS: Readonly<Record<string, string>> = {
 /** 「@」で始まる書き方を5フィールドの式に読み替える。読めないものは CronParseError を投げる。 */
 function expandCronMacro(trimmed: string): { name: string; expanded: string } {
 	const name = trimmed.toLowerCase();
+	const head = name.split(/\s+/)[0];
+	if (
+		head !== name &&
+		(head === '@reboot' || Object.hasOwn(CRON_MACROS, head))
+	) {
+		throw new CronParseError(
+			`「${head}」の後ろに続く部分（コマンドなど）を外して、「${head}」だけを入力してください`,
+		);
+	}
 	if (name === '@reboot') {
 		throw new CronParseError(
 			'「@reboot」は起動時に1回だけ実行する指定で、次回の実行日時はありません',
