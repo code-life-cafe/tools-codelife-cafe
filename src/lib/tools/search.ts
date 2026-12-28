@@ -20,16 +20,41 @@ export function normalizeSearchText(text: string): string {
 }
 
 /**
+ * 区切りの記号と空白を取り除く。「SHA-256」と「sha256」、「snake_case」と「snakecase」のように、
+ * 区切りの有無だけが違う語を同じものとして照合するために使う。
+ */
+function compactSearchText(normalized: string): string {
+	return normalized.replace(/[\s\-_‐‑–—・/.]+/g, '');
+}
+
+/** 正規化済みの文字列に検索語が含まれるか。区切りの有無の違いは無視する。 */
+function fieldIncludes(
+	field: string,
+	term: string,
+	compactTerm: string,
+): boolean {
+	if (field.includes(term)) return true;
+	// 記号だけの語（区切りを除くと空になる語）は、そのままの照合だけにする
+	return (
+		compactTerm.length > 0 && compactSearchText(field).includes(compactTerm)
+	);
+}
+
+/**
  * 正規化済みの単一検索語に対するツール1件のスコアを返す（0 = 不一致）。
  * 優先順: タイトル前方一致 > タイトル部分一致 > キーワード一致 > カテゴリ・説明文一致
+ * 題名とキーワードは、区切り（ハイフン・空白・アンダースコアなど）の有無を無視して照合する。
  */
 function scoreSingleTerm(tool: ToolCatalogItem, term: string): number {
+	const compactTerm = compactSearchText(term);
 	const title = normalizeSearchText(tool.title);
 	if (title.startsWith(term)) return SCORE_TITLE_PREFIX;
-	if (title.includes(term)) return SCORE_TITLE_PARTIAL;
+	if (fieldIncludes(title, term, compactTerm)) return SCORE_TITLE_PARTIAL;
 
 	if (
-		tool.keywords.some((keyword) => normalizeSearchText(keyword).includes(term))
+		tool.keywords.some((keyword) =>
+			fieldIncludes(normalizeSearchText(keyword), term, compactTerm),
+		)
 	) {
 		return SCORE_KEYWORD;
 	}

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
 	normalizeSearchText,
 	scoreToolMatch,
+	searchTools,
 } from '../../src/lib/tools/search.ts';
 
 test('normalizeSearchText: 全角英数字は半角小文字に正規化される', () => {
@@ -72,4 +73,76 @@ test('scoreToolMatch: 半角カナクエリでカタカナタイトルにヒッ�
 		scoreToolMatch(tool, 'カウント'),
 		'半角カナと全角カナのスコアは一致する',
 	);
+});
+
+// ---------------------------------------------------------------------------
+// よく使われそうな語で 0件にならないこと（#1088）
+// ---------------------------------------------------------------------------
+
+/** [検索語, 結果に入っていてほしいツールの id] */
+const EXPECTED_HITS: readonly (readonly [string, string])[] = [
+	['文字カウント', 'char-count'],
+	['もじすう', 'char-count'],
+	['sha256', 'hash'],
+	['SHA-256', 'hash'],
+	['sha1', 'hash'],
+	['hmac', 'hash'],
+	['エクセル', 'csv-editor'],
+	['エクセル', 'json-csv'],
+	['エクセル', 'ai-spreadsheet-prompt'],
+	['大文字', 'case-converter'],
+	['小文字', 'case-converter'],
+	['拡大', 'upscale'],
+	['縮小', 'image-compress'],
+	['背景透明', 'bg-remove'],
+	['抽選', 'random-sort'],
+	['くじ', 'random-sort'],
+	['スプレッドシート', 'ai-spreadsheet-prompt'],
+	['文字認識', 'image-ocr'],
+	['color', 'color'],
+	['PDF 合体', 'pdf-merge'],
+	['pdf くっつける', 'pdf-merge'],
+];
+
+for (const [query, id] of EXPECTED_HITS) {
+	test(`searchTools: 「${query}」で ${id} が出る（#1088）`, () => {
+		const ids = searchTools(query).map((tool) => tool.id);
+		assert.ok(
+			ids.includes(id),
+			`「${query}」の結果: ${ids.join(', ') || '0件'}`,
+		);
+	});
+}
+
+test('searchTools: 英数字は、ハイフン・空白・アンダースコアの有無を無視して当たる（#1088）', () => {
+	const first = (query: string) => searchTools(query)[0]?.id;
+	assert.strictEqual(first('sha256'), 'hash');
+	assert.strictEqual(first('SHA-256'), 'hash');
+	assert.strictEqual(first('ｓｈａ２５６'), 'hash');
+	assert.strictEqual(first('snakecase'), 'case-converter');
+	assert.strictEqual(first('snake_case'), 'case-converter');
+	assert.strictEqual(first('real esrgan'), 'upscale');
+	assert.strictEqual(first('realesrgan'), 'upscale');
+});
+
+test('searchTools: 記号だけの語は、これまでどおりその記号を含むツールだけに当たる（#1088）', () => {
+	const hyphen = searchTools('-');
+	assert.ok(hyphen.length < searchTools('').length);
+	for (const tool of hyphen) {
+		const fields = [
+			tool.title,
+			...tool.keywords,
+			...tool.categories,
+			tool.description,
+		].join(' ');
+		assert.ok(fields.normalize('NFKC').includes('-'), tool.id);
+	}
+});
+
+test('searchTools: 区切りを無視しても、関係のないツールは増えない（#1088）', () => {
+	// 「json」はこれまでどおり題名に JSON を含むツールが先頭
+	assert.strictEqual(searchTools('json')[0]?.id, 'json-formatter');
+	// 対応するツールがない語は 0件のまま（バーコードは QR だけに対応、GIF の変換はない）
+	assert.strictEqual(searchTools('バーコード').length, 0);
+	assert.strictEqual(searchTools('gif').length, 0);
 });

@@ -131,7 +131,15 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'Calculator',
 		categories: ['テキスト解析'],
 		categoryColor: 'border-l-accent',
-		keywords: ['文字数', 'バイト数', '行数', 'Shift-JIS'],
+		keywords: [
+			'文字数',
+			'バイト数',
+			'行数',
+			'Shift-JIS',
+			'文字カウント',
+			'文字数カウンター',
+			'もじすう',
+		],
 		related: ['text-diff', 'zenkaku-hankaku'],
 		llmsFull: {
 			useCase:
@@ -380,6 +388,8 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'kebab-case',
 			'slug',
 			'命名規則',
+			'大文字',
+			'小文字',
 		],
 		related: ['kana-converter', 'zenkaku-hankaku', 'url-encoder'],
 		llmsFull: {
@@ -540,7 +550,15 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		categories: ['データ処理'],
 		categoryColor: 'border-l-chart-4',
 		span: 2,
-		keywords: ['AI', 'CSV', 'TSV', 'Excel', 'プロンプト'],
+		keywords: [
+			'AI',
+			'CSV',
+			'TSV',
+			'Excel',
+			'プロンプト',
+			'エクセル',
+			'スプレッドシート',
+		],
 		related: ['csv-editor', 'json-csv', 'csv-fixer'],
 		llmsFull: {
 			useCase:
@@ -570,6 +588,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'グラフ',
 			'表',
 			'編集',
+			'エクセル',
 		],
 		related: ['csv-fixer', 'json-csv', 'phone-formatter'],
 		llmsFull: {
@@ -605,7 +624,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'Wrench',
 		categories: ['データ処理'],
 		categoryColor: 'border-l-chart-4',
-		keywords: ['CSV', '文字化け', 'Shift_JIS', 'BOM'],
+		keywords: ['CSV', '文字化け', 'Shift_JIS', 'BOM', 'エクセル'],
 		related: ['csv-editor', 'json-csv', 'mojibake'],
 		llmsFull: {
 			useCase:
@@ -701,7 +720,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'Repeat',
 		categories: ['データ処理'],
 		categoryColor: 'border-l-chart-4',
-		keywords: ['JSON', 'CSV', '変換', 'BOM', 'Excel', 'フラット化'],
+		keywords: ['JSON', 'CSV', '変換', 'BOM', 'Excel', 'フラット化', 'エクセル'],
 		related: ['csv-editor', 'json-formatter', 'yaml-json-toml'],
 		llmsFull: {
 			useCase: 'JSONオブジェクト配列とCSVテーブルデータの双方向相互変換',
@@ -811,6 +830,9 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'CRC32',
 			'改ざん',
 			'bcrypt',
+			'SHA-1',
+			'SHA-512',
+			'HMAC',
 		],
 		related: ['color', 'jwt-decoder', 'sql-formatter'],
 		llmsFull: {
@@ -829,7 +851,15 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'ImageMinus',
 		categories: ['AI', '画像'],
 		categoryColor: 'border-l-chart-5',
-		keywords: ['背景削除', '透過', 'AI', '画像', 'アップロード不要'],
+		keywords: [
+			'背景削除',
+			'透過',
+			'AI',
+			'画像',
+			'アップロード不要',
+			'背景透明',
+			'背景を消す',
+		],
 		related: [
 			'upscale',
 			'image-mosaic',
@@ -864,6 +894,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'2x',
 			'4x',
 			'アップロード不要',
+			'拡大',
 		],
 		related: ['bg-remove', 'image-compress', 'image-convert'],
 		llmsFull: {
@@ -968,6 +999,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'目標サイズ',
 			'JPEG',
 			'PNG',
+			'縮小',
 		],
 		related: [
 			'upscale',
@@ -1141,6 +1173,9 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'画像をPDFに',
 			'アップロードしない',
 			'安全',
+			'合体',
+			'くっつける',
+			'つなげる',
 		],
 		related: ['pdf-split', 'image-convert', 'image-compress'],
 		llmsFull: {
@@ -1332,6 +1367,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'スクリーンショット 文字',
 			'アップロードしない',
 			'安全',
+			'文字認識',
 		],
 		related: ['pdf-to-image', 'pdf-to-text', 'image-edit', 'char-count'],
 		llmsFull: {
@@ -1373,7 +1409,17 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'Palette',
 		categories: ['開発ツール'],
 		categoryColor: 'border-l-chart-1',
-		keywords: ['カラーコード', 'HEX', 'RGB', 'HSL', 'CMYK', '色', '変換'],
+		keywords: [
+			'カラーコード',
+			'HEX',
+			'RGB',
+			'HSL',
+			'CMYK',
+			'色',
+			'変換',
+			'color',
+			'カラー',
+		],
 		related: ['hash', 'markdown', 'favicon'],
 		llmsFull: {
 			useCase: 'Webカラー表現（HEX, RGB, HSL, CMYK）の相互計算変換',
@@ -1695,6 +1741,8 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'チーム分け',
 			'順番決め',
 			'席順',
+			'抽選',
+			'くじ引き',
 		],
 		related: ['dummy-data', 'char-count', 'text-diff'],
 		llmsFull: {
