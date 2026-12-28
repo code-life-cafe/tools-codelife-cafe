@@ -1,6 +1,7 @@
 import { MoveDiagonal2 } from 'lucide-react';
 import type * as React from 'react';
 
+import { useRestoredValue } from '@/lib/hooks/useRestoredValue';
 import { cn } from '@/lib/utils';
 
 type TextareaResize = 'none' | 'vertical';
@@ -15,10 +16,13 @@ function Textarea({
 	className,
 	resize,
 	disabled,
+	ref,
 	...props
 }: React.ComponentProps<'textarea'> & { resize?: TextareaResize }) {
+	const textareaRef = useRestoredValue(ref, props.value, !props.readOnly);
 	const textareaEl = (
 		<textarea
+			ref={textareaRef}
 			data-slot="textarea"
 			data-resize={resize}
 			disabled={disabled}
