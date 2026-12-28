@@ -61,6 +61,25 @@ test('/mojibake/: 戻ったとき、残った入力の復元の候補が出る',
 	await expect(candidate).toHaveValue('こんにちは');
 });
 
+test('/json-formatter/: 戻ったとき、保存したインデントで整形される', async ({
+	page,
+}) => {
+	await page.goto('/json-formatter/');
+	const input = page.locator('main textarea:not([readonly])').first();
+	await page.getByRole('combobox', { name: 'インデント' }).click();
+	await page.getByRole('option', { name: '4スペース' }).click();
+	await input.fill('{"a":1}');
+	const output = () => page.locator('main pre').innerText();
+	await expect.poll(output).toMatch(/ {4}"a": 1/);
+
+	await leaveAndGoBack(page);
+	await expect(input).toHaveValue('{"a":1}');
+	await expect(
+		page.getByRole('combobox', { name: 'インデント' }),
+	).toContainText('4スペース');
+	await expect.poll(output).toMatch(/ {4}"a": 1/);
+});
+
 test('React の準備が終わる前に打った文字も、結果に反映される', async ({
 	page,
 }) => {
