@@ -107,9 +107,18 @@ function decodeXmlAttribute(value: string): string {
 	);
 }
 
-/** 表示用リテラル、色・条件・ロケールを除き、日付/時刻トークンを検出する。 */
-function isDateFormat(code: string): boolean {
+type DateFormatKind = 'none' | 'date' | 'time';
+
+/**
+ * 表示用リテラル、色・条件・ロケールを除き、日付/時刻トークンを検出する。
+ * 年・日のトークンがなく、時・秒（または経過時間）を持つ書式は 'time'（時刻だけ）とする。
+ * 「m」は月と分のどちらにもなるが、時・秒と一緒なら分、単独なら月として扱う。
+ */
+function classifyDateFormat(code: string): DateFormatKind {
 	let quoted = false;
+	let hasDatePart = false;
+	let hasTimePart = false;
+	let hasMonthOrMinute = false;
 	for (let i = 0; i < code.length; i++) {
 		const char = code[i];
 		if (char === '\\') {
@@ -122,15 +131,88 @@ function isDateFormat(code: string): boolean {
 			i++;
 		} else if (char === '[') {
 			const end = code.indexOf(']', i + 1);
-			if (end === -1) return false;
+			if (end === -1) break;
 			// [h]/[mm]/[ss]は経過時間なので、他の角括弧指定と区別する。
-			if (/^(h+|m+|s+)$/i.test(code.slice(i + 1, end))) return true;
+			if (/^(h+|m+|s+)$/i.test(code.slice(i + 1, end))) hasTimePart = true;
 			i = end;
-		} else if (/[ymdhs]/i.test(char)) {
-			return true;
+		} else if (/[yd]/i.test(char)) {
+			hasDatePart = true;
+		} else if (/[hs]/i.test(char)) {
+			hasTimePart = true;
+		} else if (/m/i.test(char)) {
+			hasMonthOrMinute = true;
 		}
 	}
-	return false;
+	if (hasDatePart) return 'date';
+	if (hasTimePart) return 'time';
+	return hasMonthOrMinute ? 'date' : 'none';
+}
+
+/**
+ * 組み込みの書式番号を日付・時刻に分類する。
+ * 27〜36・50〜58 は日本語環境の組み込み書式（ECMA-376 Part 1, 18.8.30）で、
+ * 32・33（h"時"mm"分" など）だけが時刻、ほかは日付。
+ */
+function classifyBuiltInFormat(numFmtId: number): DateFormatKind {
+	if (
+		(numFmtId >= 18 && numFmtId <= 21) ||
+		(numFmtId >= 45 && numFmtId <= 47) ||
+		numFmtId === 32 ||
+		numFmtId === 33
+	)
+		return 'time';
+	if (
+		(numFmtId >= 14 && numFmtId <= 22) ||
+		(numFmtId >= 27 && numFmtId <= 36) ||
+		(numFmtId >= 50 && numFmtId <= 58)
+	)
+		return 'date';
+	return 'none';
+}
+
+/** 1日未満のシリアル値（時刻だけの値）を HH:MM:SS にする。 */
+function formatTimeOfDay(serial: number): string {
+	// 23:59:59.5 以上は、Excel の表示と同じく 00:00:00 に繰り上げる。
+	const totalSeconds = Math.round(serial * 86400) % 86400;
+	const hh = Math.floor(totalSeconds / 3600);
+	const mm = Math.floor((totalSeconds % 3600) / 60);
+	const ss = totalSeconds % 60;
+	return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
+/**
+ * ふりがな（rPh）を取り除く。日本語入力で打ったセルには Excel がふりがなを保存していて、
+ * その中にも t 要素があるため、残したままだと本文に読みがなが混ざる。
+ * 閉じタグのない rPh が並んだ入力でも時間が2乗にならないよう、indexOf で1回だけ走査する。
+ */
+export function stripPhoneticRuns(xml: string): string {
+	let from = xml.indexOf('<rPh');
+	if (from === -1) return xml;
+	let out = '';
+	let copied = 0;
+	while (from !== -1) {
+		const next = xml[from + 4];
+		const isRPhTag =
+			next === '>' || next === '/' || (next !== undefined && /\s/.test(next));
+		if (!isRPhTag) {
+			from = xml.indexOf('<rPh', from + 4);
+			continue;
+		}
+		const tagEnd = xml.indexOf('>', from);
+		if (tagEnd === -1) break;
+		let end: number;
+		if (xml[tagEnd - 1] === '/') {
+			end = tagEnd + 1;
+		} else {
+			const close = xml.indexOf('</rPh>', tagEnd);
+			if (close === -1) break;
+			end = close + 6;
+		}
+		out += xml.slice(copied, from);
+		copied = end;
+		from = xml.indexOf('<rPh', end);
+	}
+	return out + xml.slice(copied);
 }
 
 function createFallbackXmlTree(xml: string): SimpleXmlNode {
@@ -395,7 +477,7 @@ export async function parseXlsx(
 	const sharedStrings: string[] = [];
 	const sstXml = entries.get('xl/sharedStrings.xml');
 	if (sstXml) {
-		const sstDoc = parseXmlString(sstXml);
+		const sstDoc = parseXmlString(stripPhoneticRuns(sstXml));
 		const siNodes = sstDoc.querySelectorAll('si');
 		for (const si of siNodes) {
 			const tNodes = si.querySelectorAll('t');
@@ -405,18 +487,16 @@ export async function parseXlsx(
 	}
 
 	// Styles 解析 (xl/styles.xml) - 日付判定
-	const dateStylesSet = new Set<number>();
+	const dateStyles = new Map<number, 'date' | 'time'>();
 	const stylesXml = entries.get('xl/styles.xml');
 	if (stylesXml) {
 		const stylesDoc = parseXmlString(stylesXml);
-		const customDateFmts = new Set<number>();
+		const customDateFmts = new Map<number, DateFormatKind>();
 		const numFmtNodes = stylesDoc.querySelectorAll('numFmt');
 		for (const nf of numFmtNodes) {
 			const id = Number(nf.getAttribute('numFmtId'));
 			const code = nf.getAttribute('formatCode') ?? '';
-			if (isDateFormat(code)) {
-				customDateFmts.add(id);
-			}
+			customDateFmts.set(id, classifyDateFormat(code));
 		}
 
 		const cellXfsNode = stylesDoc.querySelector('cellXfs');
@@ -424,12 +504,9 @@ export async function parseXlsx(
 		let styleIdx = 0;
 		for (const xf of xfNodes) {
 			const numFmtId = Number(xf.getAttribute('numFmtId') ?? 0);
-			const isBuiltInDate =
-				(numFmtId >= 14 && numFmtId <= 22) ||
-				(numFmtId >= 45 && numFmtId <= 47);
-			if (isBuiltInDate || customDateFmts.has(numFmtId)) {
-				dateStylesSet.add(styleIdx);
-			}
+			const custom = customDateFmts.get(numFmtId) ?? 'none';
+			const kind = custom !== 'none' ? custom : classifyBuiltInFormat(numFmtId);
+			if (kind !== 'none') dateStyles.set(styleIdx, kind);
 			styleIdx++;
 		}
 	}
@@ -447,7 +524,7 @@ export async function parseXlsx(
 			continue;
 		}
 
-		const sheetDoc = parseXmlString(sheetXml);
+		const sheetDoc = parseXmlString(stripPhoneticRuns(sheetXml));
 		const cNodes = sheetDoc.querySelectorAll('c');
 
 		let maxRow = 0;
@@ -491,7 +568,16 @@ export async function parseXlsx(
 				// 数値または日付
 				if (rawVal !== '') {
 					const num = Number(rawVal);
-					if (!Number.isNaN(num) && dateStylesSet.has(styleIdx)) {
+					const dateKind = dateStyles.get(styleIdx);
+					if (
+						!Number.isNaN(num) &&
+						dateKind === 'time' &&
+						num >= 0 &&
+						num < 1
+					) {
+						// 時刻だけの書式で、値も1日未満なら、日付（1899-12-31）を付けない。
+						cellVal = formatTimeOfDay(num);
+					} else if (!Number.isNaN(num) && dateKind !== undefined) {
 						cellVal = formatDateISO(excelSerialToDate(num, is1904));
 					} else {
 						cellVal = rawVal;

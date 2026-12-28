@@ -84,6 +84,9 @@ test('SWページ一覧は実在するindex.htmlのみを含み、資産と親�
 		]);
 		assert.ok(output.includes('/_astro/worker.js'));
 		assert.equal(output.includes('__HASH__'), false);
+		// #1099: キャッシュの名前は公開をまたいで変えない。ビルドの違いは BUILD_ID で表す
+		assert.match(output, /const CACHE_NAME = 'cl-tools-offline-v2';/);
+		assert.match(output, /const BUILD_ID = '[0-9a-f]{8}';/);
 		await writeFile(
 			join(root, 'dist/cipher/caesar-hiragana/index.html'),
 			'<html>updated nested page</html>',
@@ -92,8 +95,8 @@ test('SWページ一覧は実在するindex.htmlのみを含み、資産と親�
 		assert.equal(updatedResult.status, 0, updatedResult.stderr);
 		const updated = await readFile(join(root, 'dist/sw.js'), 'utf8');
 		assert.notEqual(
-			updated.match(/const CACHE_NAME = '([^']+)'/)?.[1],
-			output.match(/const CACHE_NAME = '([^']+)'/)?.[1],
+			updated.match(/const BUILD_ID = '([^']+)'/)?.[1],
+			output.match(/const BUILD_ID = '([^']+)'/)?.[1],
 		);
 	} finally {
 		assert.equal(dirname(resolve(root)), resolve(tmpdir()));
@@ -156,15 +159,127 @@ test('#631: 全地域の郵便番号チャンクを保存対象に含め、デ�
 			false,
 		);
 		assert.equal(new Set(assets).size, assets.length);
+		// #1099: 固定URLの郵便番号データは、内容のハッシュを持つ
+		const revisionsOf = (sw: string): Record<string, string> =>
+			JSON.parse(/const REVISIONS = (\{[\s\S]*?\});/.exec(sw)?.[1] ?? 'null');
+		const before = revisionsOf(output);
+		assert.match(before['/data/zipcode/10.json'], /^[0-9a-f]{8}$/);
 		await writeFile(
 			join(root, 'dist/data/zipcode/10.json'),
 			JSON.stringify([['1000001', '東京都', '千代田区', '千代田']]),
 		);
 		const updated = await generate();
 		assert.notEqual(
-			updated.match(/const CACHE_NAME = '([^']+)'/)?.[1],
-			output.match(/const CACHE_NAME = '([^']+)'/)?.[1],
+			updated.match(/const BUILD_ID = '([^']+)'/)?.[1],
+			output.match(/const BUILD_ID = '([^']+)'/)?.[1],
 		);
+		// 変えたファイルのハッシュだけが変わる
+		const after = revisionsOf(updated);
+		assert.notEqual(
+			after['/data/zipcode/10.json'],
+			before['/data/zipcode/10.json'],
+		);
+		assert.deepEqual(
+			{ ...after, '/data/zipcode/10.json': '' },
+			{ ...before, '/data/zipcode/10.json': '' },
+		);
+	} finally {
+		assert.equal(dirname(resolve(root)), resolve(tmpdir()));
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('#1099: 固定URLのファイルに内容のハッシュを、保存対象の合計の大きさを入れる', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'generate-sw-revisions-'));
+	try {
+		for (const name of [
+			'public',
+			'dist/hash',
+			'dist/_astro',
+			'dist/data/zipcode',
+		])
+			await mkdir(join(root, name), { recursive: true });
+		const files: Record<string, string> = {
+			'dist/index.html': '<html>home</html>',
+			'dist/hash/index.html': '<html>hash</html>',
+			// 名前に内容のハッシュがある。URL が同じなら中身も同じ
+			'dist/_astro/app.DkX3_a-9.js': 'export{}',
+			'dist/_astro/pdf.worker-BgH7xQ2z.mjs': 'worker',
+			// 名前にハッシュがないものは、内容のハッシュを持たせる
+			'dist/_astro/plain.js': 'plain',
+			'dist/data/zipcode/10.json': '[]',
+		};
+		for (const [name, content] of Object.entries(files))
+			await writeFile(join(root, name), content);
+		await writeFile(
+			join(root, 'public/sw.js'),
+			await readFile(new URL('../../public/sw.js', import.meta.url)),
+		);
+		const generate = async () => {
+			const result = spawnSync(
+				process.execPath,
+				[
+					fileURLToPath(
+						new URL('../../scripts/generate-sw.mjs', import.meta.url),
+					),
+				],
+				{ cwd: root, encoding: 'utf8' },
+			);
+			assert.equal(result.status, 0, result.stderr);
+			return readFile(join(root, 'dist/sw.js'), 'utf8');
+		};
+		const read = (sw: string) => ({
+			build: sw.match(/const BUILD_ID = '([^']+)'/)?.[1],
+			revisions: JSON.parse(
+				/const REVISIONS = (\{[\s\S]*?\});/.exec(sw)?.[1] ?? 'null',
+			) as Record<string, string>,
+			bytes: Number(sw.match(/const PRECACHE_BYTES = (\d+);/)?.[1]),
+			assets: JSON.parse(
+				/const ALL_ASSETS = (\[[\s\S]*?\]);/.exec(sw)?.[1] ?? 'null',
+			) as string[],
+		});
+		const first = read(await generate());
+		assert.deepEqual(Object.keys(first.revisions).sort(), [
+			'/',
+			'/_astro/plain.js',
+			'/data/zipcode/10.json',
+			'/hash/',
+		]);
+		for (const revision of Object.values(first.revisions))
+			assert.match(revision, /^[0-9a-f]{8}$/);
+		// 文字起こしの ONNX Runtime（R2 から配信。dist/ にはない）の大きさも合計に入る
+		const { RUNTIME_ARTIFACT, listAllowedRuntimePaths } = await import(
+			'../../src/lib/transcribe/model-manifest.ts'
+		);
+		const runtimeBytes = RUNTIME_ARTIFACT.files.reduce(
+			(sum, file) => sum + file.bytes,
+			0,
+		);
+		assert.equal(
+			first.bytes,
+			Object.values(files).reduce(
+				(sum, content) => sum + Buffer.byteLength(content),
+				0,
+			) + runtimeBytes,
+		);
+		for (const path of listAllowedRuntimePaths()) {
+			assert.ok(first.assets.includes(path));
+			assert.equal(path in first.revisions, false);
+		}
+
+		// ページの中身が変わると、そのページのハッシュとビルドの識別子だけが変わる
+		await writeFile(join(root, 'dist/hash/index.html'), '<html>hash v2</html>');
+		const second = read(await generate());
+		assert.notEqual(second.build, first.build);
+		assert.notEqual(second.revisions['/hash/'], first.revisions['/hash/']);
+		assert.equal(second.revisions['/'], first.revisions['/']);
+
+		// 名前にハッシュのあるファイルが入れ替わると、ビルドの識別子が変わる
+		await rm(join(root, 'dist/_astro/app.DkX3_a-9.js'));
+		await writeFile(join(root, 'dist/_astro/app.Zz9_yX-1.js'), 'export{}');
+		const third = read(await generate());
+		assert.notEqual(third.build, second.build);
+		assert.deepEqual(third.revisions, second.revisions);
 	} finally {
 		assert.equal(dirname(resolve(root)), resolve(tmpdir()));
 		await rm(root, { recursive: true, force: true });
