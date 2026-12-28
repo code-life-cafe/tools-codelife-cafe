@@ -161,7 +161,9 @@ test('romajiToKana: 長音・ローマ字入力のつづり・カタカナ出力
 
 test('romajiToKana: かなにできない文字は残す', () => {
 	// かなの直後でない - は長音にしない
-	assert.equal(romajiToKana('TEL 03-1234-5678'), 'てL 03-1234-5678');
+	// #1089: 大文字を含む語は、全体をかなにできないときはそのまま残す（以前は「てL」になっていた）
+	assert.equal(romajiToKana('TEL 03-1234-5678'), 'TEL 03-1234-5678');
+	assert.equal(romajiToKana('tel 03-1234-5678'), 'てl 03-1234-5678');
 	assert.equal(romajiToKana('123-456 漢字、！'), '123-456 漢字、！');
 	assert.equal(romajiToKana('q c'), 'q c');
 	// 既存のかなはそのまま（カタカナ出力でも入力のひらがなは変えない）
@@ -252,4 +254,23 @@ test('sanitizeKanaSettings: 不正な値は既定値に戻す', () => {
 			halfWidth: true,
 		},
 	);
+});
+
+test('romajiToKana: 大文字を含む語は、全体をかなにできるときだけ変換する（#1089）', () => {
+	// 略語・英語はそのまま残す（以前は あBC・んHK・いPほね になっていた）
+	assert.equal(romajiToKana('ABC'), 'ABC');
+	assert.equal(romajiToKana('NHK'), 'NHK');
+	assert.equal(romajiToKana('iPhone'), 'iPhone');
+	assert.equal(romajiToKana('OK'), 'OK');
+	// 全体をかなにできる語は、大文字でも変換する
+	assert.equal(romajiToKana('KONNICHIWA'), 'こんにちわ');
+	assert.equal(romajiToKana('Yamada Tarou'), 'やまだ たろう');
+	assert.equal(romajiToKana('TŌKYŌ', 'katakana'), 'トーキョー');
+	assert.equal(romajiToKana("Kan'i"), 'かんい');
+	// 語ごとに決める
+	assert.equal(romajiToKana('NHK no bangumi'), 'NHK の ばんぐみ');
+	assert.equal(romajiToKana('JR higashi'), 'JR ひがし');
+	// 小文字だけの語は、これまでどおり変換できるところまで変換する（入力の途中を含む）
+	assert.equal(romajiToKana('kak'), 'かk');
+	assert.equal(romajiToKana('abc'), 'あbc');
 });

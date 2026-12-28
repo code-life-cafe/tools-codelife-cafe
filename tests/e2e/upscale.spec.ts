@@ -333,6 +333,29 @@ test.describe('画像アップスケール', () => {
 		await expect.poll(liveUrls).toEqual([]);
 	});
 
+	test('推論の部品（WASM）を読み込めないときは、英語の生のエラーではなく日本語で対処を出す（#1089）', async ({
+		page,
+	}) => {
+		// 404 のページ（HTML）が返る状況を再現する
+		await page.context().route('**/vendor/onnx-wasm/**', (route) =>
+			route.fulfill({
+				status: 404,
+				contentType: 'text/html',
+				body: '<!DOCTYPE html><title>404</title>',
+			}),
+		);
+		await uploadGeneratedImage(page, 64, 64);
+		const runButton = page.locator('[data-testid="upscale-run"]');
+		await runButton.click();
+		const alert = page.getByRole('alert');
+		await expect(alert).toContainText(
+			'処理に必要な部品を読み込めませんでした。通信の状態を確かめて、もう一度お試しください。',
+			{ timeout: RESULT_TIMEOUT },
+		);
+		await expect(alert).not.toContainText(/WebAssembly|Aborted|RuntimeError/);
+		await expect(runButton).toBeEnabled();
+	});
+
 	test('Workerを読み込めないと日本語エラーを出し、再実行でWorkerを作り直す（#880 候補1）', async ({
 		page,
 	}) => {

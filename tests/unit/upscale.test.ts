@@ -242,3 +242,55 @@ test('verifyModelIntegrity: integrity のない同梱モデルは確認しない
 	await verifyModelIntegrity(new ArrayBuffer(0), {});
 	assert.equal(MODELS.fast.integrity, undefined);
 });
+
+test('describeUpscaleError: 英語の生のエラーを出さず、何をすればよいかが分かる文にする（#1089）', async () => {
+	const {
+		describeUpscaleError,
+		UPSCALE_DECODE_ERROR,
+		UPSCALE_LOAD_ERROR,
+		UPSCALE_MEMORY_ERROR,
+		UPSCALE_UNKNOWN_ERROR,
+	} = await import('../../src/lib/tools/upscale-core.ts');
+	// WASM が 404 の HTML だったときに実際に出た文
+	assert.equal(
+		describeUpscaleError(
+			new Error(
+				'RuntimeError: Aborted(CompileError: WebAssembly.instantiate(): expected magic word 00 61 73 6d, found 3c 21 44 4f @+0). Build with -sASSERTIONS for more info.',
+			),
+		),
+		UPSCALE_LOAD_ERROR,
+	);
+	for (const message of [
+		'Failed to fetch',
+		'NetworkError when attempting to fetch resource.',
+		'no available backend found. ERR: [wasm] TypeError: Failed to fetch dynamically imported module',
+	]) {
+		assert.equal(
+			describeUpscaleError(new TypeError(message)),
+			UPSCALE_LOAD_ERROR,
+		);
+	}
+	assert.equal(
+		describeUpscaleError(new RangeError('Array buffer allocation failed')),
+		UPSCALE_MEMORY_ERROR,
+	);
+	assert.equal(
+		describeUpscaleError(new Error('The source image could not be decoded.')),
+		UPSCALE_DECODE_ERROR,
+	);
+	assert.equal(describeUpscaleError(new Error('boom')), UPSCALE_UNKNOWN_ERROR);
+	assert.equal(describeUpscaleError(undefined), UPSCALE_UNKNOWN_ERROR);
+	// このツールが作った日本語の文はそのまま
+	assert.equal(
+		describeUpscaleError(new Error('モデルの取得に失敗しました（503）')),
+		'モデルの取得に失敗しました（503）',
+	);
+	for (const text of [
+		UPSCALE_LOAD_ERROR,
+		UPSCALE_MEMORY_ERROR,
+		UPSCALE_DECODE_ERROR,
+		UPSCALE_UNKNOWN_ERROR,
+	]) {
+		assert.doesNotMatch(text, /[A-Za-z]{4,}/);
+	}
+});
