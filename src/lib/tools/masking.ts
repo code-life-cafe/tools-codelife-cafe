@@ -88,10 +88,13 @@ const NOT_A_GIVEN_NAME =
 const KANA_NAME_END = /^([ぁ-ん]{0,5}?)(?:さん|さま|くん|ちゃん|です|でし)/;
 // 名のあとに付く敬称・役職。名に含めない。
 const TITLE_SUFFIX =
-	/(?:先生|部長|課長|係長|社長|会長|店長|主任|教授|選手|議員|様|氏|君|殿|宛)$/;
-// 姓と同じ字の地名・施設名・社名。直後がこれらなら氏名として扱わない（石川県、山口市、山下公園など）。
-const PLACE_OR_ORGANIZATION =
-	/^(?:県|郡|区|駅|線|港|湾|空港|公園|温泉|神社|高校|大学|中学|小学|病院|支店|本店|営業所|工業|産業|電機|電気|建設|商店|商事|工務|製作所|株式|(?:市|町|村|川|山|島|橋|寺|城|通)(?:$|役所|役場|立|内|長|議|民|営|駅|線))/;
+	/(?:先生|部長|課長|係長|社長|会長|店長|主任|教授|選手|議員|議長|県知事|知事|市長|町長|村長|区長|市議|県議|都議|府議|道議|区議|町議|村議|様|氏|君|殿|宛)$/;
+// 姓と同じ字の地名・施設名。直後がこれらなら氏名として扱わない（石川県、山口市、山下公園など）。
+const PLACE =
+	/^(?:県|郡|区|駅|線|港|湾|空港|公園|温泉|神社|高校|大学|中学|小学|病院|支店|本店|営業所|(?:市|町|村|川|山|島|橋|寺|城|通)(?:$|役所|役場|立|内|議|民|営|駅|線))/;
+// 姓を含む屋号・社名（佐藤商店、田中建設）。姓だけを伏せる。
+const ORGANIZATION =
+	/^(?:工業|産業|電機|電気|建設|商店|商事|工務|製作所|株式|有限|合同)/;
 // ふつうの語でもある姓。前後がはっきり名の形のときだけ氏名として扱う。
 // notBefore: 熟語の途中とみなす直前の字（森林、竹林、青森）。notAfter: 熟語とみなす直後の字（林業、清水寺）。
 // strict: 1字の姓。助詞が続くだけ（林の中、森に行く）では氏名として扱わない。
@@ -162,9 +165,13 @@ function replaceEmails(
 	const parts: string[] = [];
 	let last = 0;
 	let cursor = 0;
+	let half = text.indexOf('@');
+	let full = text.indexOf('＠');
 	while (cursor < text.length) {
-		const half = text.indexOf('@', cursor);
-		const full = text.indexOf('＠', cursor);
+		// 見つけた位置は控えておき、通り過ぎたときだけ探し直す（毎回2本とも探すと、
+		// 片方の記号が本文にないときに、記号の数 × 文字数の時間がかかる）。
+		if (half !== -1 && half < cursor) half = text.indexOf('@', cursor);
+		if (full !== -1 && full < cursor) full = text.indexOf('＠', cursor);
 		const at = half === -1 ? full : full === -1 ? half : Math.min(half, full);
 		if (at === -1) break;
 		cursor = at + 1;
@@ -219,7 +226,8 @@ function stripTitle(value: string): string {
  *
  * 辞書を持たない簡易な判定で、漏れと誤検出の両方が残る。ここで決めていること:
  * - 敬称・役職（さん、様、部長 …）は伏せず、その前までを氏名とする
- * - 直後が地名・施設名・社名を表す語（県、市、駅、公園 …）なら氏名として扱わない
+ * - 直後が地名・施設名を表す語（県、市、駅、公園 …）なら氏名として扱わない
+ * - 直後が屋号・社名を表す語（商店、建設 …）なら、姓だけを伏せる
  * - 1字のかな（は、の、を …）は助詞とみなし、姓だけを伏せる
  * - ふつうの語でもある姓（林、森、小川、清水）は、敬称か「です」が続くとき、または
  *   名が1〜3字の漢字か、助詞で始まらない2〜4字のかなのときだけ氏名として扱う。
@@ -239,9 +247,12 @@ function findSurnameNameEnd(
 
 	const kanjiRun = /^[一-龯々]+/.exec(rest)?.[0] ?? '';
 	if (kanjiRun) {
-		if (PLACE_OR_ORGANIZATION.test(kanjiRun)) return null;
-		if (ambiguous?.notAfter?.test(kanjiRun)) return null;
 		const given = stripTitle(kanjiRun);
+		// 役職だけが続く（田中市長、佐藤部長）。姓だけを伏せる
+		if (given === '') return after;
+		if (PLACE.test(kanjiRun)) return null;
+		if (ORGANIZATION.test(kanjiRun)) return ambiguous ? null : after;
+		if (ambiguous?.notAfter?.test(kanjiRun)) return null;
 		if (ambiguous && given.length > 3) return null;
 		return after + Math.min(given.length, 3);
 	}
@@ -267,7 +278,8 @@ function findSurnameNameEnd(
 		const token = spaced[1] ?? spaced[2];
 		if (
 			!NOT_A_GIVEN_NAME.test(token) &&
-			!PLACE_OR_ORGANIZATION.test(token) &&
+			!PLACE.test(token) &&
+			!ORGANIZATION.test(token) &&
 			!ambiguous?.notAfter?.test(token)
 		) {
 			const given = spaced[1] ? stripTitle(token) : token;
@@ -400,7 +412,11 @@ export function maskText(text: string, options: MaskOptions): MaskResult {
 			const groups = [...match.matchAll(/[0-9０-９]+/g)];
 			if (groups.length >= 3) {
 				const from = groups[1].index ?? 0;
-				const last = groups[groups.length - 1].index ?? match.length;
+				// 最後のまとまりが長いとき（+81-90-12345678）は、末尾の4桁だけを残す
+				const last = Math.max(
+					groups[groups.length - 1].index ?? match.length,
+					match.length - 4,
+				);
 				return (
 					match.slice(0, from) +
 					maskDigits(match.slice(from, last)) +

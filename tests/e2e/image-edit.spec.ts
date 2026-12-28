@@ -299,23 +299,48 @@ test.describe('画像クロップ・回転・反転', () => {
 		buffer: Buffer.from(await makeAlphaSource(page, 'image/png'), 'base64'),
 	});
 
-	test('透過PNGを右90°回転・反転しても、透明・半透明のままになる（#1102）', async ({
-		page,
-	}) => {
-		await input(page).setInputFiles(await alphaPng(page));
-		await page.getByRole('button', { name: '右に90°回転' }).click();
-		await page.getByRole('button', { name: '垂直反転' }).click();
+	for (const output of ['PNG', 'WebP'] as const) {
+		test(`透過PNGを右90°回転・反転して ${output} に保存しても、透明・半透明のままになる（#1102）`, async ({
+			page,
+		}) => {
+			await input(page).setInputFiles(await alphaPng(page));
+			await selectOutput(page, output);
+			await page.getByRole('button', { name: '右に90°回転' }).click();
+			await page.getByRole('button', { name: '垂直反転' }).click();
 
-		// 右90°回転で、透明な左半分は上半分へ。垂直反転で下半分へ移る
-		const { buf } = await readDownload(page);
-		const result = await readPixels(page, buf, 'image/png', {
-			top: [10, 5],
-			bottom: [10, 30],
+			// 右90°回転で、透明な左半分は上半分へ。垂直反転で下半分へ移る
+			const { buf } = await readDownload(page);
+			const result = await readPixels(
+				page,
+				buf,
+				`image/${output.toLowerCase()}`,
+				{ top: [10, 5], bottom: [10, 30] },
+			);
+			expect([result.width, result.height]).toEqual([20, 40]);
+			expectHalfRed(result.pixels.top);
+			expectTransparent(result.pixels.bottom);
 		});
-		expect([result.width, result.height]).toEqual([20, 40]);
-		expectHalfRed(result.pixels.top);
-		expectTransparent(result.pixels.bottom);
-	});
+
+		test(`透過PNGを 1:1 でクロップして ${output} に保存しても、透明・半透明のままになる（#1102）`, async ({
+			page,
+		}) => {
+			await input(page).setInputFiles(await alphaPng(page));
+			await selectOutput(page, output);
+			await page.getByRole('combobox', { name: 'アスペクト比' }).click();
+			await page.getByRole('option', { name: '1:1（正方形）' }).click();
+
+			const { buf } = await readDownload(page);
+			const result = await readPixels(
+				page,
+				buf,
+				`image/${output.toLowerCase()}`,
+				{ left: [1, 1], right: [-2, -2] },
+			);
+			expect(result.width).toBe(result.height);
+			expectTransparent(result.pixels.left);
+			expectHalfRed(result.pixels.right);
+		});
+	}
 
 	test('透過PNGを任意の角度で回しても、余白と透明な部分は透明のままになる（#1102）', async ({
 		page,
@@ -333,29 +358,16 @@ test.describe('画像クロップ・回転・反転', () => {
 			topRight: [-1, 0],
 			bottomLeft: [0, -1],
 			bottomRight: [-1, -1],
+			// 元の画像の (30, 10)（半透明の赤）と (10, 10)（透明）が、30°回したあとに来る位置
+			halfRed: [31, 24],
+			clear: [14, 14],
 		});
 		// 30°回した 40×20 の外接矩形
 		expect([result.width, result.height]).toEqual([45, 38]);
-		for (const corner of Object.values(result.pixels)) {
-			expectTransparent(corner);
-		}
-	});
-
-	test('透過PNGを 1:1 でクロップしても、透明・半透明のままになる（#1102）', async ({
-		page,
-	}) => {
-		await input(page).setInputFiles(await alphaPng(page));
-		await page.getByRole('combobox', { name: 'アスペクト比' }).click();
-		await page.getByRole('option', { name: '1:1（正方形）' }).click();
-
-		const { buf } = await readDownload(page);
-		const result = await readPixels(page, buf, 'image/png', {
-			left: [1, 1],
-			right: [-2, -2],
-		});
-		expect(result.width).toBe(result.height);
-		expectTransparent(result.pixels.left);
-		expectHalfRed(result.pixels.right);
+		const { halfRed, clear, ...corners } = result.pixels;
+		for (const corner of Object.values(corners)) expectTransparent(corner);
+		expectHalfRed(halfRed);
+		expectTransparent(clear);
 	});
 
 	test('JPEG に保存するときは、これまでどおり背景色で合成する（#1102）', async ({
