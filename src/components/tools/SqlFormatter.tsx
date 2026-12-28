@@ -32,6 +32,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { reportAssetLoadFailure } from '@/lib/asset-load-error';
 import { downloadBlob } from '@/lib/download';
 import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
@@ -114,15 +115,16 @@ export default function SqlFormatter() {
 
 	// 整形ライブラリは最初に整形が必要になった時点（自動整形で入力あり・整形ボタン）で読み込む
 	const [formatSql, setFormatSql] = useState<FormatSqlFn | null>(null);
-	const [loadFailed, setLoadFailed] = useState(false);
+	// 読み込めなかったときに出す文言（サイトの更新で古い部品が消えた、オフライン、など。#1100）
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const ensureFormatSql = useCallback(async (): Promise<FormatSqlFn | null> => {
 		try {
 			const fn = await loadFormatSql();
 			setFormatSql(() => fn);
-			setLoadFailed(false);
+			setLoadError(null);
 			return fn;
 		} catch {
-			setLoadFailed(true);
+			setLoadError(reportAssetLoadFailure());
 			return null;
 		}
 	}, []);
@@ -130,7 +132,7 @@ export default function SqlFormatter() {
 	useEffect(() => {
 		if (needsFormatter && !formatSql) void ensureFormatSql();
 	}, [needsFormatter, formatSql, ensureFormatSql]);
-	const formatterLoading = needsFormatter && !formatSql && !loadFailed;
+	const formatterLoading = needsFormatter && !formatSql && !loadError;
 
 	const { output, error } = useMemo((): {
 		output: string;
@@ -139,19 +141,14 @@ export default function SqlFormatter() {
 		const opts: SqlFormatOptions = { dialect, indent, uppercase, compress };
 		if (autoFormat) {
 			if (!input.trim()) return { output: '' };
-			if (loadFailed)
-				return {
-					output: '',
-					error:
-						'整形機能を読み込めませんでした。通信状態を確認して、もう一度入力してください。',
-				};
+			if (loadError) return { output: '', error: loadError };
 			if (!formatSql) return { output: '' };
 			return formatSql(input, opts);
 		}
 		return { output: manualOutput, error: manualError };
 	}, [
 		formatSql,
-		loadFailed,
+		loadError,
 		input,
 		dialect,
 		indent,
@@ -167,9 +164,7 @@ export default function SqlFormatter() {
 		const format = await ensureFormatSql();
 		if (!format) {
 			setManualOutput('');
-			setManualError(
-				'整形機能を読み込めませんでした。通信状態を確認して、もう一度お試しください。',
-			);
+			setManualError(reportAssetLoadFailure());
 			return;
 		}
 		const res = format(input, opts);
@@ -206,7 +201,7 @@ export default function SqlFormatter() {
 
 	// 読み込みの失敗は入力の誤りではないので、入力欄には印を付けない。
 	// 手動整形のエラーは直前に実行した入力のものなので、書き換え中の入力欄には付けない。
-	const inputInvalid = autoFormat && !!error && !loadFailed;
+	const inputInvalid = autoFormat && !!error && !loadError;
 	// パーサーの詳細は数万字になることがあるので、読み上げと入力欄の説明は先頭の2行だけにする
 	const errorSummary = error?.split('\n').slice(0, 2).join('\n') ?? '';
 
@@ -525,7 +520,7 @@ export default function SqlFormatter() {
 							onChange={(e) => {
 								setInput(e.target.value);
 								// 読み込みに失敗していたら、入力し直した時点で再試行する
-								if (loadFailed && autoFormat) void ensureFormatSql();
+								if (loadError && autoFormat) void ensureFormatSql();
 							}}
 							onFocus={prefetchFormatSql}
 							onScroll={handleScroll}

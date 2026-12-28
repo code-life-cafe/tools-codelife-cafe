@@ -1,6 +1,10 @@
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
+import {
+	isWorkerLoadError,
+	reportAssetLoadFailure,
+} from '@/lib/asset-load-error';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import type {
 	AnalyzeOptions,
@@ -120,11 +124,17 @@ export function WordCloudPage() {
 				}
 			};
 
-			worker.onerror = () => {
+			worker.onerror = (event) => {
 				if (currentRunId !== runIdRef.current) return;
 				setFrequencies([]);
 				setPlacedWords([]);
-				setError('解析処理中に予測せぬエラーが発生しました。');
+				// 解析の部品そのものを読み込めなかったとき（サイトの更新で古いファイルが消えた、など）は、
+				// 再読み込みを案内する（#1100）
+				setError(
+					isWorkerLoadError(event)
+						? reportAssetLoadFailure()
+						: '解析処理中に予測せぬエラーが発生しました。',
+				);
 				setIsAnalyzing(false);
 			};
 

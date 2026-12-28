@@ -17,6 +17,10 @@ import {
 	tabsPanelProps,
 } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import {
+	isAssetLoadError,
+	reportAssetLoadFailure,
+} from '@/lib/asset-load-error';
 import { downloadBlob } from '@/lib/download';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { buildStandaloneHtml, renderMarkdown } from '@/lib/tools/markdown';
@@ -94,6 +98,11 @@ export function MarkdownPreviewPage() {
 				.catch((err: unknown) => {
 					if (cancelled) return;
 					setHtml('');
+					// 変換の部品を読み込めなかったときは、ブラウザの英語のエラーではなく案内を出す（#1100）
+					if (isAssetLoadError(err)) {
+						setError(reportAssetLoadFailure());
+						return;
+					}
 					setError(err instanceof Error ? err.message : String(err));
 				});
 		}, DEBOUNCE_MS);
