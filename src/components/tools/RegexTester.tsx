@@ -217,7 +217,7 @@ export default function RegexTester() {
 					<div>
 						<div className="flex flex-wrap items-center justify-between gap-2 mb-2">
 							<Label className="text-sm font-medium">正規表現パターン</Label>
-							<div className="flex items-center gap-2">
+							<div className="flex max-w-full flex-wrap items-center gap-2">
 								<ShareSettingsButton
 									getShareUrl={getShareUrl}
 									size="sm"
@@ -235,7 +235,7 @@ export default function RegexTester() {
 								>
 									<SelectTrigger
 										aria-label="よく使うパターンから選ぶ"
-										className="w-[180px] h-8 text-xs rounded-xl"
+										className="w-[180px] max-w-full min-w-0 h-8 text-xs rounded-xl"
 									>
 										<SelectValue placeholder="よく使うパターン" />
 									</SelectTrigger>
@@ -315,7 +315,7 @@ export default function RegexTester() {
 								/>
 								<Label
 									htmlFor={`flag-${flag}`}
-									className="text-sm cursor-pointer whitespace-nowrap"
+									className="text-sm cursor-pointer leading-snug sm:leading-none sm:whitespace-nowrap"
 								>
 									<span className="font-mono bg-muted px-1 py-0.5 rounded mr-1">
 										{flag}
@@ -509,7 +509,10 @@ export default function RegexTester() {
 					defaultValue="matches"
 				>
 					<AccordionItem value="matches" className="border-none">
-						<AccordionTrigger className="hover:no-underline py-2">
+						<AccordionTrigger
+							headingLevel={2}
+							className="hover:no-underline py-2"
+						>
 							<div className="flex items-center gap-2">
 								<span className="text-sm font-medium">マッチ詳細</span>
 								<Badge

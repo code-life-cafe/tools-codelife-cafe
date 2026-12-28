@@ -28,8 +28,8 @@ export const kanaConverterMcpTool = defineMcpTool<
 	toolId: 'kana-converter',
 	name: 'convert_kana',
 	description: describeLocalTool(
-		'Convert between hiragana, katakana and romaji. Kanji readings are not handled; characters that cannot be converted are kept as they are.',
-		'ひらがな・カタカナ・ローマ字を相互に変換する。漢字の読みは扱わず、変換できない文字はそのまま残す。',
+		'Convert between hiragana, katakana and romaji. Kanji readings are not handled; characters that cannot be converted are kept as they are. In romaji-to-kana, a word containing an upper-case letter is converted only when the whole word can be written in kana (NHK, iPhone and the like are kept as they are).',
+		'ひらがな・カタカナ・ローマ字を相互に変換する。漢字の読みは扱わず、変換できない文字はそのまま残す。ローマ字→かなでは、大文字を含む語は、語の全体をかなにできるときだけ変換する（NHK・iPhone などはそのまま残す）。',
 	),
 	params: {
 		text: {

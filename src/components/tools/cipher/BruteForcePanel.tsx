@@ -58,13 +58,13 @@ export function BruteForcePanel({
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="flex items-center gap-2">
 					<Unlock className="h-5 w-5 text-primary" />
-					<h3 className="font-medium">ブルートフォース（全パターン表示）</h3>
+					<h2 className="font-medium">ブルートフォース（全パターン表示）</h2>
 				</div>
 				<CollapsibleTrigger asChild>
 					<Button
 						variant="outline"
 						size="sm"
-						className="h-auto whitespace-normal text-left"
+						className="h-auto max-w-full whitespace-normal text-left"
 					>
 						鍵がわからないとき：全候補を見る
 						<ChevronDown

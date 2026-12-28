@@ -43,9 +43,9 @@ export function RecipeManager({
 	return (
 		<div className="space-y-8">
 			<section>
-				<h3 className="mb-3 text-sm font-semibold text-muted-foreground">
+				<h2 className="mb-3 text-sm font-semibold text-muted-foreground">
 					プリセット
-				</h3>
+				</h2>
 				<div className="grid grid-cols-1 md:grid-cols-2 gap-3">
 					{presets.map((recipe) => (
 						<div
@@ -55,7 +55,7 @@ export function RecipeManager({
 							<p className="text-xs text-muted-foreground">
 								{METHOD_LABELS[recipe.method]}
 							</p>
-							<h4 className="font-semibold">{recipe.name}</h4>
+							<h3 className="font-semibold">{recipe.name}</h3>
 							<p className="mt-1 text-sm text-muted-foreground">
 								{recipe.dose_g}g → {recipe.total_water_ml}g
 							</p>
@@ -75,9 +75,9 @@ export function RecipeManager({
 
 			<section>
 				<div className="mb-3 flex items-center justify-between">
-					<h3 className="text-sm font-semibold text-muted-foreground">
+					<h2 className="text-sm font-semibold text-muted-foreground">
 						マイレシピ
-					</h3>
+					</h2>
 					<Button size="sm" onClick={() => setEditorState({ mode: 'new' })}>
 						<Plus className="h-4 w-4" />
 						新しいレシピを作る

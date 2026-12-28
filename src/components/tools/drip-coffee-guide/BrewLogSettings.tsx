@@ -112,9 +112,9 @@ export function BrewLogSettings({
 	return (
 		<div className="space-y-8">
 			<section className="space-y-3">
-				<h3 className="text-sm font-semibold text-muted-foreground">
+				<h2 className="text-sm font-semibold text-muted-foreground">
 					バックアップ
-				</h3>
+				</h2>
 				<div className="flex flex-col sm:flex-row gap-3">
 					<Button variant="outline" onClick={handleExport}>
 						<Download className="h-4 w-4" />
@@ -146,7 +146,7 @@ export function BrewLogSettings({
 			</section>
 
 			<section className="space-y-4">
-				<h3 className="text-sm font-semibold text-muted-foreground">効果音</h3>
+				<h2 className="text-sm font-semibold text-muted-foreground">効果音</h2>
 				<div className="space-y-4 rounded-lg border border-border p-4">
 					<div className="flex items-center gap-3">
 						<Switch
