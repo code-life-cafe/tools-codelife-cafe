@@ -326,5 +326,8 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 			server.close((error) => (error ? reject(error) : accept()));
 			server.closeAllConnections();
 		});
+		// ビルドの写しを残さない（数百の JS があり、型チェックなどの対象に入ってしまう）
+		for (const name of ['build-b', 'build-c'])
+			await rm(testInfo.outputPath(name), { recursive: true, force: true });
 	}
 });
