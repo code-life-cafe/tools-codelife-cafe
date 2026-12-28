@@ -550,3 +550,28 @@ test.describe('保存の文字コードとファイル名（#1105）', () => {
 		expect(saved.bytes.subarray(3).toString('utf-8')).toBe('氏名\r\n山田');
 	});
 });
+
+for (const width of [320, 390]) {
+	test(`保存の文字コードの欄は、${width}px 幅でも横にはみ出さない（#1105）`, async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width, height: 800 });
+		await createToolPage('csv-editor').goto();
+		await page.getByRole('textbox').first().fill('名前,金額\n山田,100');
+		await page.getByRole('button', { name: 'パースして編集へ' }).click();
+		// いちばん長い選択肢（BOM付き・Excel向け）が表示されている状態
+		const select = page.getByRole('combobox', { name: '保存の文字コード' });
+		await expect(select).toHaveText('UTF-8（BOM付き・Excel向け）');
+		await expect(
+			page.getByText('保存の文字コード', { exact: true }),
+		).toBeVisible();
+		const box = await select.boundingBox();
+		if (!box) throw new Error('保存の文字コードの欄が表示されていません');
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(width);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBeLessThanOrEqual(width);
+	});
+}

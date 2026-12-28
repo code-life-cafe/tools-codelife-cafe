@@ -643,7 +643,7 @@ export default function CsvEditor() {
 								<Braces className="h-4 w-4 mr-1 sm:mr-2" />
 								<span>JSONを保存</span>
 							</Button>
-							<div className="flex items-center gap-2 w-full sm:w-auto">
+							<div className="flex items-center gap-2 w-full min-w-0 sm:w-auto">
 								<Label
 									htmlFor="csv-save-encoding"
 									className="text-xs text-muted-foreground whitespace-nowrap"
@@ -658,7 +658,7 @@ export default function CsvEditor() {
 								>
 									<SelectTrigger
 										id="csv-save-encoding"
-										className="h-8 flex-1 sm:w-[230px] sm:flex-none rounded-lg bg-background"
+										className="h-8 min-w-0 flex-1 sm:w-[230px] sm:flex-none rounded-lg bg-background [&>span]:truncate"
 									>
 										<SelectValue />
 									</SelectTrigger>
