@@ -791,6 +791,29 @@ for (const format of ['tiff', 'webp'] as const) {
 		assert.equal(parseExif(buildJpegWithExif(tiff)).hasExif, true);
 		assert.throws(() => stripMetadata(bytes, format), /再エンコード/);
 	});
+
+	// 回転情報を残す指定は JPEG だけのもの。ほかの形式で、指定があるからと中身を返さない（#1089）
+	test(`stripMetadata: ${format} は、回転情報を残す指定（keepOrientation）があっても形式エラーにする`, () => {
+		const tiff = buildTiff('II', [ifdEntry('II', 0x0112, 3, 1, 6)]);
+		const bytes = new Uint8Array(
+			format === 'tiff'
+				? tiff
+				: [
+						...asciiBytes('RIFF'),
+						...u32le(12 + tiff.length),
+						...asciiBytes('WEBPEXIF'),
+						...u32le(tiff.length),
+						...tiff,
+					],
+		);
+		assert.equal(parseExif(bytes).orientation, 6);
+		for (const keepOrientation of [6, 1, null, undefined]) {
+			assert.throws(
+				() => stripMetadata(bytes, format, { keepOrientation }),
+				/再エンコード/,
+			);
+		}
+	});
 }
 
 // ---------------------------------------------------------------------------

@@ -183,3 +183,59 @@ test('/cron-checker/: 6フィールドの「* * * * * *」は、解説も「毎�
 		'毎分実行',
 	);
 });
+
+// 入力欄（textarea）は末尾の改行のあとに空の行を描くが、色付けを重ねる div は描かない。
+// 重ね書きが1行低いと、末尾までスクロールしたときに色の帯が1行ずれる
+test.describe('色付けの重ね書きが、改行で終わる文章でも入力欄からずれない（#1089）', () => {
+	for (const target of [
+		{
+			slug: 'masking',
+			textarea: '#masking-input-textarea',
+			overlay: '#mask-highlight-overlay',
+			line: 'taro@example.com 090-1234-5678',
+		},
+		{
+			slug: 'regex-tester',
+			textarea: '#regex-test-string-textarea',
+			overlay: '#highlight-overlay',
+			line: '郵便番号: 100-0001',
+		},
+	]) {
+		test(`/${target.slug}/`, async ({ page, createToolPage }) => {
+			await createToolPage(target.slug).goto();
+			const body = Array.from(
+				{ length: 40 },
+				(_, i) => `${i + 1}: ${target.line}`,
+			).join('\n');
+
+			// 改行なし（比較の基準）、改行1つ、改行2つ
+			for (const tail of ['', '\n', '\n\n']) {
+				await page.locator(target.textarea).fill(body + tail);
+				// 末尾までスクロールし、同じ読み取りの中で、入力欄と重ね書きの位置を比べる。
+				// 重ね書きは入力より後に描かれることがあるので、中身がそろうまで待つ
+				await expect
+					.poll(() =>
+						page.evaluate(
+							([textareaSelector, overlaySelector]) => {
+								const textarea = document.querySelector(
+									textareaSelector,
+								) as HTMLTextAreaElement;
+								const overlay = document.querySelector(
+									overlaySelector,
+								) as HTMLElement;
+								textarea.scrollTop = textarea.scrollHeight;
+								textarea.dispatchEvent(new Event('scroll'));
+								return {
+									drawn: overlay.textContent === textarea.value,
+									scrolled: textarea.scrollTop > 0,
+									gap: Math.round(textarea.scrollTop - overlay.scrollTop),
+								};
+							},
+							[target.textarea, target.overlay],
+						),
+					)
+					.toEqual({ drawn: true, scrolled: true, gap: 0 });
+			}
+		});
+	}
+});
