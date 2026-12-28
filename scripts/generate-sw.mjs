@@ -3,7 +3,10 @@
 import { createHash } from 'crypto';
 import { readdir, readFile, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { listAllowedRuntimePaths } from '../src/lib/transcribe/model-manifest.ts';
+import {
+	listAllowedRuntimePaths,
+	RUNTIME_ARTIFACT,
+} from '../src/lib/transcribe/model-manifest.ts';
 
 const DIST = './dist';
 
@@ -75,36 +78,62 @@ const assetURLs = [
 	...zipcodeFiles.map((f) => `/data/zipcode/${f}`),
 ];
 
-// 固定URLの郵便番号データも、内容変更時に古いキャッシュが失効するようハッシュに含める。
-const zipcodeContents = await Promise.all(
-	zipcodeFiles.map(
-		async (file) =>
-			`${file}\n${await readFile(join(DIST, 'data/zipcode', file), 'utf8')}`,
-	),
+const pageFile = (url) =>
+	url === '/'
+		? join(DIST, 'index.html')
+		: join(DIST, url.replace(/^\//, '').replace(/\/$/, ''), 'index.html');
+const distFile = (url) => join(DIST, url.replace(/^\//, ''));
+const contentHash = (data) =>
+	createHash('md5').update(data).digest('hex').slice(0, 8);
+
+// URL が変わらないまま中身が変わるファイルは、内容のハッシュを REVISIONS に入れる。
+// Service Worker は、公開のあと、ハッシュが変わったものだけをキャッシュから消して取り直す
+// （Issue #1099）。対象はページの HTML と郵便番号データ。`/_astro/` はファイル名に内容の
+// ハッシュが入り、ONNX Runtime は URL に版が入るので、URL が同じなら中身も同じとして扱う。
+// ハッシュのない名前の `/_astro/` のファイルが出てきたら、内容のハッシュを入れる。
+const HASHED_ASTRO_NAME = /[.-][A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+const revisions = {};
+let precacheBytes = 0;
+for (const url of pageURLs) {
+	try {
+		const data = await readFile(pageFile(url));
+		revisions[url] = contentHash(data);
+		precacheBytes += data.length;
+	} catch {
+		revisions[url] = contentHash(url);
+	}
+}
+for (const file of assetFiles) {
+	const url = `/_astro/${file}`;
+	if (HASHED_ASTRO_NAME.test(file)) {
+		precacheBytes += (await stat(distFile(url))).size;
+	} else {
+		const data = await readFile(distFile(url));
+		revisions[url] = contentHash(data);
+		precacheBytes += data.length;
+	}
+}
+for (const file of zipcodeFiles) {
+	const url = `/data/zipcode/${file}`;
+	const data = await readFile(distFile(url));
+	revisions[url] = contentHash(data);
+	precacheBytes += data.length;
+}
+// ONNX Runtime は R2 から配信し dist/ にはないので、大きさはマニフェストから取る。
+for (const file of RUNTIME_ARTIFACT.files) precacheBytes += file.bytes;
+
+// 保存対象の一覧と内容から、ビルドの識別子を計算する
+const hash = contentHash(
+	[...pageURLs, ...assetURLs]
+		.map((url) => `${url}\n${revisions[url] ?? ''}`)
+		.sort()
+		.join('\n'),
 );
-// ページHTML・郵便番号データ内容 + アセットURLからキャッシュバージョンハッシュを計算
-const pageContents = await Promise.all(
-	pageURLs.map(async (url) => {
-		const filePath =
-			url === '/'
-				? join(DIST, 'index.html')
-				: join(DIST, url.replace(/^\//, '').replace(/\/$/, ''), 'index.html');
-		try {
-			return await readFile(filePath, 'utf8');
-		} catch {
-			return url;
-		}
-	}),
-);
-const hash = createHash('md5')
-	.update([...pageContents, ...zipcodeContents, ...assetURLs].sort().join('\n'))
-	.digest('hex')
-	.slice(0, 8);
 
 // テンプレートのプレースホルダーを置換して dist/sw.js を上書き
 const template = await readFile('./public/sw.js', 'utf8');
 const output = template
-	.replace(/(['"])cl-tools-__HASH__\1/, `'cl-tools-${hash}'`)
+	.replace(/(['"])__HASH__\1/, `'${hash}'`)
 	.replace(
 		/\[\s*\/\*\s*__ALL_PAGES__\s*\*\/\s*\]/,
 		JSON.stringify(pageURLs, null, 2),
@@ -112,13 +141,20 @@ const output = template
 	.replace(
 		/\[\s*\/\*\s*__ALL_ASSETS__\s*\*\/\s*\]/,
 		JSON.stringify(assetURLs, null, 2),
-	);
+	)
+	.replace(
+		/\{\s*\/\*\s*__REVISIONS__\s*\*\/\s*\}/,
+		JSON.stringify(revisions, null, 2),
+	)
+	.replace(/\/\*\s*__PRECACHE_BYTES__\s*\*\/\s*0/, String(precacheBytes));
 
 // プレースホルダーが残っている場合はテンプレートの構造が変わっている
 if (
 	output.includes('__HASH__') ||
 	output.includes('__ALL_PAGES__') ||
-	output.includes('__ALL_ASSETS__')
+	output.includes('__ALL_ASSETS__') ||
+	output.includes('__REVISIONS__') ||
+	output.includes('__PRECACHE_BYTES__')
 ) {
 	throw new Error(
 		'[generate-sw] Template replacement failed: placeholder still present in output. ' +
@@ -128,7 +164,7 @@ if (
 
 await writeFile(join(DIST, 'sw.js'), output, 'utf8');
 
-console.log(`[generate-sw] CACHE_NAME: cl-tools-${hash}`);
+console.log(`[generate-sw] BUILD_ID: ${hash}`);
 console.log(
-	`[generate-sw] pages: ${pageURLs.length}, assets: ${assetURLs.length}`,
+	`[generate-sw] pages: ${pageURLs.length}, assets: ${assetURLs.length}, bytes: ${precacheBytes}`,
 );
