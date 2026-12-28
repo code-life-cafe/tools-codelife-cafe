@@ -77,6 +77,18 @@ const MAX_WAIT = 24 * HOUR;
 /** 同じ失敗を複数のタブが記録しても、1回と数えるための幅 */
 const SAME_FAILURE_WINDOW = 60 * 1000;
 
+/**
+ * 一括ダウンロードの完了の知らせを、失敗の記録にどう反映するか。
+ * オフラインのあいだの失敗は、端末や配信の問題ではないので数えない（通信が戻ったら取り直す）。
+ */
+export function fillOutcome(
+	failed: number,
+	online: boolean,
+): 'success' | 'failure' | 'ignore' {
+	if (failed === 0) return 'success';
+	return online ? 'failure' : 'ignore';
+}
+
 export function parseRetryRecord(raw: string | null): RetryRecord | null {
 	if (!raw) return null;
 	try {

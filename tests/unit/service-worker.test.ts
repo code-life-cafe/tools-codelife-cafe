@@ -662,3 +662,32 @@ test('#1118: 状態の問い合わせに番号があれば、答えにそのま�
 	assert.equal(numbered.isComplete, true);
 	assert.equal((await status(sw)).id, undefined);
 });
+
+test('#1118: 容量不足で印を先に書けなくても、前のキャッシュを消したあとに書く', async () => {
+	const legacy = new FakeCache();
+	for (const path of urlsOf(buildA)) legacy.set(path, `legacy:${path}`);
+	// 前のキャッシュが残っているあいだは、何も書けない
+	class Full extends FakeCache {
+		storage: Map<string, FakeCache>;
+		constructor(storage: Map<string, FakeCache>) {
+			super();
+			this.storage = storage;
+		}
+		async put(target: string | { url: string }, response: Response) {
+			if (this.storage.has('cl-tools-9412b1ad'))
+				throw new DOMException('full', 'QuotaExceededError');
+			return super.put(target, response);
+		}
+	}
+	const storage = new Map<string, FakeCache>([['cl-tools-9412b1ad', legacy]]);
+	storage.set(CACHE_NAME, new Full(storage));
+	const sw = await bootServiceWorker({
+		build: buildB,
+		storage,
+		fetch: serve(buildB),
+	});
+	await sw.dispatch('activate');
+	assert.deepEqual([...storage.keys()], [CACHE_NAME]);
+	assert.equal(storage.get(CACHE_NAME)?.text(WANTED_URL), '1');
+	assert.equal((await status(sw)).wanted, true);
+});

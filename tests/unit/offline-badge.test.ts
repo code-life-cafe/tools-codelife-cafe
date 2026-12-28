@@ -4,6 +4,7 @@ import {
 	autoRetryAllowed,
 	type BadgeFlags,
 	decideOnStatus,
+	fillOutcome,
 	nextRetryRecord,
 	type PrecacheStatus,
 	parseRetryRecord,
@@ -120,6 +121,14 @@ test('#1118: 失敗のあとの自動の取り直しは、1時間から倍に空
 		assert.equal(autoRetryAllowed(record, record.at + hours * HOUR - 1), false);
 		assert.equal(autoRetryAllowed(record, record.at + hours * HOUR), true);
 	}
+});
+
+test('#1118: オフラインのあいだの失敗は、失敗の記録に数えない', () => {
+	assert.equal(fillOutcome(0, true), 'success');
+	assert.equal(fillOutcome(0, false), 'success');
+	assert.equal(fillOutcome(3, true), 'failure');
+	assert.equal(fillOutcome(-1, true), 'failure');
+	assert.equal(fillOutcome(3, false), 'ignore');
 });
 
 test('#1118: 同じ失敗を複数のタブが記録しても、1回と数える', () => {

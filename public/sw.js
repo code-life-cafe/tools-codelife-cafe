@@ -91,9 +91,16 @@ async function fetchAndCache(cache, url) {
 
 // 前の方式のキャッシュから、URL が同じなら中身も同じファイルだけを引き継いで、消す。
 // 前のキャッシュが一括ダウンロード済みに見えたら、印を書く。引き継ぎや削除の途中で
-// 止められても印を失わないよう、先に書く。
+// 止められても印を失わないよう、先に書く。容量不足で書けなかったら、前のキャッシュを
+// 消して空いたあとに、もう一度書く。
 async function migrateLegacyCaches(cache) {
+	const markWanted = () =>
+		cache.put(WANTED_URL, new Response('1')).then(
+			() => true,
+			() => false,
+		);
 	for (const name of await caches.keys()) {
+		let unmarked = false;
 		// OCR・文字起こしなど、別用途のキャッシュは保持する。
 		if (!name.startsWith('cl-tools-') || name === CACHE_NAME) continue;
 		try {
@@ -104,7 +111,7 @@ async function migrateLegacyCaches(cache) {
 				PRECACHE_URLS.length > 0 &&
 				present.length >= PRECACHE_URLS.length * LEGACY_COMPLETE_RATIO
 			) {
-				await cache.put(WANTED_URL, new Response('1'));
+				unmarked = !(await markWanted());
 			}
 			const current = await cachedPaths(cache);
 			for (const url of present) {
@@ -118,6 +125,7 @@ async function migrateLegacyCaches(cache) {
 			console.error(`Failed to migrate ${name}:`, err);
 		}
 		await caches.delete(name);
+		if (unmarked) await markWanted();
 	}
 }
 

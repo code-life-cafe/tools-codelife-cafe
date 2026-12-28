@@ -11,6 +11,7 @@ import {
 	AUTO_RETRY_KEY,
 	autoRetryAllowed,
 	decideOnStatus,
+	fillOutcome,
 	nextRetryRecord,
 	parseRetryRecord,
 } from '@/lib/offline-badge';
@@ -56,9 +57,10 @@ function readRetryRecord() {
 }
 
 // 取り直しの結果を覚える。失敗が続く端末で、ページを開くたびに取り直さないため。
-function rememberFillResult(failed: boolean) {
+function rememberFillResult(outcome: 'success' | 'failure' | 'ignore') {
 	try {
-		if (failed) {
+		if (outcome === 'ignore') return;
+		if (outcome === 'failure') {
 			localStorage.setItem(
 				AUTO_RETRY_KEY,
 				JSON.stringify(nextRetryRecord(readRetryRecord(), Date.now())),
@@ -260,6 +262,9 @@ export default function OfflineBadge() {
 					resumeTriedRef.current = true;
 					requestPrecache('resume');
 				} else {
+					// 続きを頼んだダウンロードも止まった。完了の知らせは来ないので、ここで失敗に数える。
+					if (downloadingRef.current)
+						rememberFillResult(fillOutcome(-1, navigator.onLine));
 					downloadingRef.current = false;
 					disarmWatchdog();
 					setState('stale');
@@ -278,7 +283,9 @@ export default function OfflineBadge() {
 				autoUpdateTriedRef.current = true;
 				downloadingRef.current = false;
 				disarmWatchdog();
-				rememberFillResult(data.failed !== 0);
+				rememberFillResult(
+					fillOutcome(Number(data.failed ?? 0), navigator.onLine),
+				);
 				checkCacheStatus(true);
 			}
 		};
