@@ -14,6 +14,7 @@ import {
 	animatedPngUnsupportedMessage,
 	isAnimatedPng,
 } from './animated-image.ts';
+import { copyPagesIsolated } from './pdf-page-copy.ts';
 
 export type MergeInput =
 	| { kind: 'pdf'; name: string; bytes: Uint8Array }
@@ -192,7 +193,8 @@ export async function mergePdfs(
 	inputs: MergeInput[],
 	onProgress?: (done: number, total: number) => void,
 ): Promise<Uint8Array> {
-	const { PDFDocument } = await import('pdf-lib');
+	const lib = await import('pdf-lib');
+	const { PDFDocument } = lib;
 	const merged = await PDFDocument.create();
 	let done = 0;
 	for (const input of inputs) {
@@ -200,7 +202,14 @@ export async function mergePdfs(
 			const src = await PDFDocument.load(input.bytes, {
 				updateMetadata: false,
 			});
-			const pages = await merged.copyPages(src, src.getPageIndices());
+			// 文書の中のリンクが、結合したあとの同じ文書のページを指すように写す（#1120）
+			const pages = await copyPagesIsolated(
+				lib,
+				merged,
+				src,
+				src.getPageIndices(),
+				{ isolate: false },
+			);
 			for (const page of pages) {
 				merged.addPage(page);
 			}
@@ -354,6 +363,7 @@ export function splitFileName(baseName: string, pageNumbers: number[]): string {
 /**
  * 1つのPDFを範囲ごとに新規PDFへ分割する。
  * ranges の各要素は 1始まりのページ番号配列（非連続可 = ページ抽出にも使用）。
+ * 出力には、選んだページと、そのページが使うものだけを入れる（#1120）。
  */
 export async function splitPdf(
 	bytes: Uint8Array,
@@ -361,7 +371,8 @@ export async function splitPdf(
 	baseName = 'document',
 	onProgress?: (done: number, total: number) => void,
 ): Promise<SplitResult[]> {
-	const { PDFDocument } = await import('pdf-lib');
+	const lib = await import('pdf-lib');
+	const { PDFDocument } = lib;
 	const src = await PDFDocument.load(bytes, { updateMetadata: false });
 	const pageCount = src.getPageCount();
 	const results: SplitResult[] = [];
@@ -374,9 +385,12 @@ export async function splitPdf(
 			);
 		}
 		const out = await PDFDocument.create();
-		const pages = await out.copyPages(
+		const pages = await copyPagesIsolated(
+			lib,
+			out,
 			src,
 			pageNumbers.map((p) => p - 1),
+			{ isolate: true },
 		);
 		for (const page of pages) {
 			out.addPage(page);
