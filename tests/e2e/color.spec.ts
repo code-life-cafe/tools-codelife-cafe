@@ -172,4 +172,35 @@ test.describe('カラーコード変換ツール', () => {
 		const clip = await page.evaluate(() => navigator.clipboard.readText());
 		expect(clip).toBe(rgbText);
 	});
+
+	test('空白区切りの rgb()・hsl() と CSS の色名を読み、色名で読んだことを知らせる（#1087）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('color').goto();
+		const input = page.getByLabel('カラーコード入力');
+		const hex = page.getByTestId('color-result-hex-value');
+		const note = page.getByTestId('color-read-note');
+
+		await input.fill('rgb(255 0 0)');
+		await expect(hex).toHaveText('#ff0000');
+		await expect(note).toHaveText('');
+		await input.fill('rgb(255 0 0 / 50%)');
+		await expect(hex).toHaveText('#ff000080');
+		await input.fill('hsl(120deg 100% 50%)');
+		await expect(hex).toHaveText('#00ff00');
+
+		await input.fill('DodgerBlue');
+		await expect(hex).toHaveText('#1e90ff');
+		await expect(note).toHaveText('CSS の色名「dodgerblue」として読みました。');
+		await expect(note).toBeVisible();
+		await expect(page.getByTestId('color-error')).toHaveCount(0);
+
+		// 色名でない語はこれまでどおりエラー
+		await input.fill('reds');
+		await expect(page.getByTestId('color-error')).toContainText(
+			'カラーコードを認識できません',
+		);
+		await expect(note).toHaveText('');
+	});
 });

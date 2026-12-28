@@ -486,3 +486,107 @@ test('parseExpectedHash: 空・不正形式・不正文字列は拒否する', (
 		reason: 'unknown-length',
 	});
 });
+
+// --- 名前つきの値と BSD 形式（#1087） ---
+
+test('parseExpectedHash: 「sha256:」などの名前が付いた値は、名前からアルゴリズムを決める（#1087）', () => {
+	for (const [input, name] of [
+		[`sha256:${ABC_SHA256}`, 'sha256'],
+		[`SHA256:${ABC_SHA256.toUpperCase()}`, 'SHA256'],
+		[`SHA-256: ${ABC_SHA256}`, 'SHA-256'],
+		[`sha256=${ABC_SHA256}`, 'sha256'],
+		[`  sha256:${ABC_SHA256}\n`, 'sha256'],
+	] as const) {
+		assert.deepEqual(
+			parseExpectedHash(input),
+			{
+				ok: true,
+				hash: ABC_SHA256,
+				algorithm: 'sha256',
+				fileName: null,
+				declaredName: name,
+			},
+			input,
+		);
+	}
+	const md5 = '900150983cd24fb0d6963f7d28e17f72';
+	assert.deepEqual(parseExpectedHash(`md5:${md5}`), {
+		ok: true,
+		hash: md5,
+		algorithm: 'md5',
+		fileName: null,
+		declaredName: 'md5',
+	});
+});
+
+test('parseExpectedHash: 名前と桁数が食い違う値は、食い違いとして断る（#1087）', () => {
+	// SHA-256 と書いてあるのに40桁（途中で切れた値）
+	assert.deepEqual(parseExpectedHash(`sha256:${ABC_SHA256.slice(0, 40)}`), {
+		ok: false,
+		reason: 'algorithm-mismatch',
+		declaredName: 'sha256',
+		declared: 'sha256',
+		digestLength: 40,
+	});
+	// 長さだけなら SHA-256 として通る値でも、名前が違えば通さない
+	assert.deepEqual(parseExpectedHash(`sha1:${ABC_SHA256}`), {
+		ok: false,
+		reason: 'algorithm-mismatch',
+		declaredName: 'sha1',
+		declared: 'sha1',
+		digestLength: 64,
+	});
+	assert.deepEqual(parseExpectedHash(`MD5 (abc.txt) = ${ABC_SHA256}`), {
+		ok: false,
+		reason: 'algorithm-mismatch',
+		declaredName: 'MD5',
+		declared: 'md5',
+		digestLength: 64,
+	});
+	// 対応していない名前の BSD 形式
+	assert.deepEqual(parseExpectedHash(`SHA384 (abc.txt) = ${ABC_SHA256}`), {
+		ok: false,
+		reason: 'algorithm-mismatch',
+		declaredName: 'SHA384',
+		declared: null,
+		digestLength: 64,
+	});
+});
+
+test('parseExpectedHash: BSD 形式の1行（SHA256 (file) = …）を読む（#1087）', () => {
+	for (const line of [
+		`SHA256 (abc.txt) = ${ABC_SHA256}`,
+		`SHA2-256(abc.txt)= ${ABC_SHA256}`,
+		`sha256 (abc.txt) = ${ABC_SHA256.toUpperCase()}`,
+	]) {
+		const parsed = parseExpectedHash(line);
+		assert.ok(parsed.ok, line);
+		assert.equal(parsed.hash, ABC_SHA256);
+		assert.equal(parsed.algorithm, 'sha256');
+		assert.equal(parsed.fileName, 'abc.txt');
+	}
+});
+
+test('parseExpectedHash: 名前つきの形に見えても、知らない名前や値のない行は従来どおり断る（#1087）', () => {
+	for (const input of [
+		`sha384:${ABC_SHA256}`,
+		'sha256:',
+		'sha256:zz',
+		'abc: def',
+		`constructor:${ABC_SHA256}`,
+		`__proto__:${ABC_SHA256}`,
+	]) {
+		const parsed = parseExpectedHash(input);
+		assert.equal(parsed.ok, false, input);
+		assert.notEqual(
+			parsed.ok ? '' : parsed.reason,
+			'algorithm-mismatch',
+			input,
+		);
+	}
+	// GNU 形式のファイル名に「sha256:…」が入っていても、GNU 形式として読む
+	const gnu = parseExpectedHash(`${ABC_SHA256}  sha256:${ABC_SHA256}`);
+	assert.ok(gnu.ok);
+	assert.equal(gnu.fileName, `sha256:${ABC_SHA256}`);
+	assert.equal(gnu.declaredName, undefined);
+});

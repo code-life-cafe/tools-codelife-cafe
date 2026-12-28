@@ -1027,4 +1027,43 @@ test.describe('Hash Generator Tool', () => {
 		);
 		expect(overflow).toBe(0);
 	});
+
+	test('期待値に「sha256:」つきの値や BSD 形式の1行を貼っても照合でき、食い違いは知らせる（#1087）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('hash').goto();
+		await page.getByLabel('ハッシュ計算するテキスト').fill('abc');
+		await expect(page.getByTestId('hash-result-sha256')).toContainText(
+			ABC_SHA256,
+		);
+		const expectedInput = page.getByLabel('期待値との照合', { exact: false });
+		const verifyResult = page.getByTestId('hash-verify-result');
+		const extracted = page.getByTestId('hash-verify-extracted');
+
+		// GitHub のリリースや Docker の digest の形
+		await expectedInput.fill(`sha256:${ABC_SHA256}`);
+		await expect(verifyResult).toContainText('一致');
+		await expect(verifyResult).not.toContainText('不一致');
+		await expect(page.getByTestId('hash-verify-declared')).toContainText(
+			'「sha256」から決めました',
+		);
+
+		// BSD 形式
+		await expectedInput.fill(`SHA256 (abc.txt) = ${ABC_SHA256}`);
+		await expect(verifyResult).toContainText('一致');
+		await expect(extracted).toContainText('abc.txt');
+
+		// 値が違えば不一致
+		await expectedInput.fill(`sha256:${'0'.repeat(64)}`);
+		await expect(verifyResult).toContainText('不一致');
+
+		// 名前と桁数の食い違い（途中で切れた値）
+		await expectedInput.fill(`sha256:${ABC_SHA256.slice(0, 40)}`);
+		await expect(verifyResult).toContainText(
+			'「sha256」と書かれていますが、ハッシュ値が40桁です（SHA-256 は64桁）',
+		);
+		await expect(verifyResult).not.toContainText('一致（');
+		await expect(extracted).toHaveCount(0);
+	});
 });

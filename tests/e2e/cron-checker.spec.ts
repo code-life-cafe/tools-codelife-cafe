@@ -687,7 +687,7 @@ test.describe('cron式チェッカー: @daily などの書き方（#1087）', ()
 		// 通常の式では知らせを出さない
 		await page.getByLabel('cron式', { exact: true }).fill('0 9 * * *');
 		await expect(page.getByTestId('cron-description')).toHaveText('毎日 9:00');
-		await expect(page.getByTestId('cron-macro-note')).toHaveCount(0);
+		await expect(page.getByTestId('cron-macro-note')).toHaveText('');
 	});
 
 	test('@reboot は次回の実行日時がない旨を出す', async ({

@@ -249,3 +249,31 @@ test('空の入力では行もエラーもない', () => {
 	assert.deepEqual(report.rows, []);
 	assert.deepEqual(report.unlistedFiles, ['a.zip']);
 });
+
+test('parseChecksumList: 「sha256:値」だけの行はファイル名なし、名前と桁数が違う行は食い違いとして断る（#1087）', async () => {
+	const { parseChecksumList } = await import(
+		'../../src/lib/tools/checksum-list.ts'
+	);
+	const sha256 =
+		'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+	const parsed = parseChecksumList(
+		[
+			`sha256:${sha256}`,
+			`sha1:${sha256}`,
+			`SHA256 (a.txt) = ${sha256}`,
+			`MD5 (b.txt) = ${sha256}`,
+		].join('\n'),
+	);
+	assert.deepEqual(
+		parsed.errors.map((e) => [e.lineNumber, e.reason]),
+		[
+			[1, 'no-file-name'],
+			[2, 'algorithm-mismatch'],
+			[4, 'algorithm-mismatch'],
+		],
+	);
+	assert.deepEqual(
+		parsed.entries.map((e) => [e.lineNumber, e.listedName, e.algorithm]),
+		[[3, 'a.txt', 'sha256']],
+	);
+});

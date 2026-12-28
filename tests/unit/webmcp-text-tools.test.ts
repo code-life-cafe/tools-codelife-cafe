@@ -868,3 +868,18 @@ test('slug: NFKC正規化で結果が1MiBを超える入力はエラーにし、
 	assert.equal(typeof small.result, 'string');
 	assert.ok((small.result as string).length > 100);
 });
+
+test('営業日: 全角の数字で書いた日付と独自の休業日を、画面と同じに読む（#1087）', async () => {
+	const half = await ok(countDays, {
+		start: '2026-12-25',
+		end: '2027-01-08',
+		customHolidays: '2027-01-04\n2027-01-05',
+	});
+	const full = await ok(countDays, {
+		start: '２０２６年１２月２５日',
+		end: '２０２７／１／８',
+		customHolidays: '２０２７年１月４日\n２０２７－０１－０５',
+	});
+	assert.deepEqual(full, half);
+	assert.equal(full.businessDays, 7);
+});
