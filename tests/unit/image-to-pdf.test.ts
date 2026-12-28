@@ -33,6 +33,15 @@ import {
 	TOTAL_SIZE_EXCEEDED_MESSAGE,
 	UNSUPPORTED_TYPE_MESSAGE,
 } from '../../src/lib/tools/image-to-pdf.ts';
+import {
+	cleanJpeg,
+	EXTRA_MARKERS,
+	findInPdf,
+	imageStreams,
+	jpegWithExtras,
+	KEPT_MARKERS,
+	pageContents,
+} from '../fixtures/jpeg-extras.ts';
 
 /**
  * EXIF Orientation 2〜8 を canvas で表示するときの変換（照合用の基準）。
@@ -492,24 +501,77 @@ test('buildImagePdf: EXIF Orientation=6 のJPEGは縦横を入れ替えたペー
 	near(a4Page.height, A4[1]);
 });
 
-test('buildImagePdf: JPEGは再圧縮せず元のバイト列のまま埋め込む', async () => {
-	const jpeg = read('image-to-pdf-orient6.jpg');
+test('buildImagePdf: JPEGは再圧縮せず、画像のデータをそのまま埋め込む', async () => {
+	const base = read('image-to-pdf-orient6.jpg');
+	const jpeg = jpegWithExtras(base, { colorSegments: true });
 	const bytes = await buildImagePdf(
 		[{ name: 'photo.jpg', bytes: jpeg, mime: 'image/jpeg' }],
 		settings(),
 	);
-	const { PDFDocument, PDFRawStream, PDFName } = await import('pdf-lib');
-	const doc = await PDFDocument.load(bytes);
-	const images = doc.context
-		.enumerateIndirectObjects()
-		.map(([, obj]) => obj)
-		.filter(
-			(obj) =>
-				obj instanceof PDFRawStream &&
-				obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'),
-		) as import('pdf-lib').PDFRawStream[];
+	const images = await imageStreams(bytes);
 	assert.equal(images.length, 1);
-	assert.deepEqual(images[0].contents, jpeg);
+	// 付帯情報を除いた JPEG と同じバイト列（画像のデータは入力のまま）に、
+	// 色の再現に要る2つのセグメントだけが足されている
+	const clean = cleanJpeg(base);
+	assert.equal(images[0].length > clean.length, true);
+	assert.deepEqual(images[0].subarray(0, 2), clean.subarray(0, 2));
+	const tail = clean.subarray(2);
+	assert.deepEqual(images[0].subarray(images[0].length - tail.length), tail);
+	assert.deepEqual(await findInPdf(bytes, Object.values(KEPT_MARKERS)), [
+		KEPT_MARKERS.icc,
+	]);
+});
+
+test('buildImagePdf: 写真の付帯情報（EXIF・XMP・IPTC・コメント・画像の後ろのデータ）は、出力のどこにも入らない', async () => {
+	const base = read('image-to-pdf-orient6.jpg');
+	for (const pageSize of ['fit', 'a4'] as const) {
+		const bytes = await buildImagePdf(
+			[
+				{
+					name: 'photo.jpg',
+					bytes: jpegWithExtras(base),
+					mime: 'image/jpeg',
+				},
+			],
+			settings({ pageSize }),
+		);
+		assert.deepEqual(await findInPdf(bytes, Object.values(EXTRA_MARKERS)), []);
+		assert.deepEqual(await findInPdf(bytes, ['Exif', 'ns.adobe.com']), []);
+		// 付帯情報のない JPEG を入れたときと、画像のストリームが同じ
+		assert.deepEqual(await imageStreams(bytes), [cleanJpeg(base)]);
+	}
+});
+
+test('buildImagePdf: 付帯情報を入れなくても、Orientation 1〜8 の向きは変わらない', async () => {
+	const base = read('image-to-pdf-orient6.jpg');
+	for (let orientation = 1; orientation <= 8; orientation++) {
+		const bytes = await buildImagePdf(
+			[
+				{
+					name: 'photo.jpg',
+					bytes: jpegWithExtras(base, { orientation }),
+					mime: 'image/jpeg',
+				},
+			],
+			settings({ pageSize: 'fit', margin: 'none' }),
+		);
+		const [page] = await readPdfPages(bytes);
+		// 保存画素は 64×48
+		const size = orientedSize(64, 48, orientation);
+		near(page.width, size.width * 0.75);
+		near(page.height, size.height * 0.75);
+		const matrix = orientationMatrix(orientation, {
+			x: 0,
+			y: 0,
+			width: page.width,
+			height: page.height,
+		});
+		assert.match(
+			(await pageContents(bytes))[0],
+			new RegExp(`^q\\n${matrix.join(' ')} cm\\n`),
+			`orientation ${orientation}`,
+		);
+	}
 });
 
 /** 8bit RGB の PNG を組み立てる（フィルタ0・IDAT 1つ）。画素値が既知の入力を作るため */

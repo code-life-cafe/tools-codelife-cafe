@@ -1,9 +1,9 @@
 // image-to-pdf.ts — 画像→PDF変換のコアロジック（純粋関数中心）
 // 処理はすべてブラウザ内で完結し、サーバーへの送信は行わない。
 // pdf-lib は本モジュール内でのみ dynamic import し、他ツールのバンドルに影響させない。
-// JPEG は再圧縮せずにそのまま埋め込む。PNG は pdf-lib が画素をデコードして
+// JPEG は再圧縮しない（画像のデータはそのまま）。撮影情報などの付帯情報は、PDF に入れる前に取り除く。PNG は pdf-lib が画素をデコードして
 // 可逆圧縮（Flate）で埋め込み直す（8bit化・色プロファイルは省かれる）。
-// JPEG の EXIF Orientation は変換行列で反映する（画素を描き直さない）。
+// JPEG の EXIF Orientation は、付帯情報を取り除く前に読み、変換行列で反映する（画素を描き直さない）。
 
 import { yieldToEventLoop } from '../async.ts';
 import {
@@ -16,7 +16,7 @@ import {
 	animatedPngUnsupportedMessage,
 	isAnimatedPng,
 } from './animated-image.ts';
-import { parseExif } from './exif.ts';
+import { parseExif, stripMetadata } from './exif.ts';
 
 export type PageSizeId = 'fit' | 'a4' | 'a3' | 'b5' | 'letter';
 export type PageOrientation = 'auto' | 'portrait' | 'landscape';
@@ -237,6 +237,20 @@ export function readJpegOrientation(bytes: Uint8Array): number {
 		: 1;
 }
 
+/**
+ * PDF に入れる JPEG を用意する。向き（Orientation）を先に読み、撮影情報・位置情報・
+ * コメントなどの付帯情報と、画像の後ろに続くデータを取り除いたバイト列を返す。
+ * 画像のデータ（画素）と、色の再現に要る情報（ICC プロファイルなど）はそのまま残す。
+ * 画像として読めないファイルは Error を投げる。
+ */
+export function prepareJpegForPdf(bytes: Uint8Array): {
+	bytes: Uint8Array;
+	orientation: number;
+} {
+	const orientation = readJpegOrientation(bytes);
+	return { bytes: stripMetadata(bytes, 'jpeg').data, orientation };
+}
+
 /** Orientation を反映した見た目の幅・高さ（5〜8 は縦横が入れ替わる） */
 export function orientedSize(
 	width: number,
@@ -364,18 +378,20 @@ export async function buildImagePdf(
 			throw new Error(animatedPngUnsupportedMessage(input.name));
 		}
 		let image: Awaited<ReturnType<typeof doc.embedPng>>;
+		let orientation = 1;
 		try {
-			image =
-				input.mime === 'image/jpeg'
-					? await doc.embedJpg(input.bytes)
-					: await doc.embedPng(input.bytes);
+			if (input.mime === 'image/jpeg') {
+				const jpeg = prepareJpegForPdf(input.bytes);
+				orientation = jpeg.orientation;
+				image = await doc.embedJpg(jpeg.bytes);
+			} else {
+				image = await doc.embedPng(input.bytes);
+			}
 		} catch {
 			throw new Error(
 				`${input.name}: 画像を読み込めませんでした。ファイルが破損している可能性があります。`,
 			);
 		}
-		const orientation =
-			input.mime === 'image/jpeg' ? readJpegOrientation(input.bytes) : 1;
 		const size = orientedSize(image.width, image.height, orientation);
 		const layout = computePageLayout(size.width, size.height, settings);
 		const page = doc.addPage([layout.pageWidth, layout.pageHeight]);
