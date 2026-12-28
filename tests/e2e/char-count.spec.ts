@@ -18,6 +18,31 @@ test.describe('Character Counter', () => {
 		await expect(page.getByRole('textbox').first()).toBeVisible();
 	});
 
+	test('長い文章の末尾に続けて打っても、最後の入力まで数え終える（#1085）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const toolPage = createToolPage('char-count');
+		await toolPage.goto();
+
+		// 集計は入力より後回しにしている。打ち終えたあとの数字が、最後の入力のものになること
+		const input = page.getByRole('textbox').first();
+		await input.fill('あ'.repeat(50_000));
+		const total = page
+			.locator('p', { hasText: '文字数（空白含む）' })
+			.locator('xpath=following-sibling::p[1]');
+		await expect(total).toHaveText('50,000');
+
+		await input.press('Control+End');
+		await page.keyboard.type('abc');
+		await expect(input).toHaveValue(/あabc$/);
+		await expect(total).toHaveText('50,003');
+		const sjis = page
+			.locator('p', { hasText: 'バイト数（Shift-JIS）' })
+			.locator('xpath=following-sibling::p[1]');
+		await expect(sjis).toHaveText('100,003');
+	});
+
 	test('SEO文言（title/meta description/H1）が最新のfrontmatterと一致すること', async ({
 		page,
 		createToolPage,
