@@ -643,28 +643,36 @@ export default function CsvEditor() {
 								<Braces className="h-4 w-4 mr-1 sm:mr-2" />
 								<span>JSONを保存</span>
 							</Button>
-							<Select
-								value={saveEncoding}
-								onValueChange={(value: CsvSaveEncoding) =>
-									setSaveEncoding(value)
-								}
-							>
-								<SelectTrigger
-									aria-label="保存の文字コード"
-									className="h-8 w-full sm:w-[230px] rounded-lg bg-background"
+							<div className="flex items-center gap-2 w-full sm:w-auto">
+								<Label
+									htmlFor="csv-save-encoding"
+									className="text-xs text-muted-foreground whitespace-nowrap"
 								>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									{(
-										Object.keys(CSV_SAVE_ENCODING_LABEL) as CsvSaveEncoding[]
-									).map((value) => (
-										<SelectItem key={value} value={value}>
-											{CSV_SAVE_ENCODING_LABEL[value]}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
+									保存の文字コード
+								</Label>
+								<Select
+									value={saveEncoding}
+									onValueChange={(value: CsvSaveEncoding) =>
+										setSaveEncoding(value)
+									}
+								>
+									<SelectTrigger
+										id="csv-save-encoding"
+										className="h-8 flex-1 sm:w-[230px] sm:flex-none rounded-lg bg-background"
+									>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{(
+											Object.keys(CSV_SAVE_ENCODING_LABEL) as CsvSaveEncoding[]
+										).map((value) => (
+											<SelectItem key={value} value={value}>
+												{CSV_SAVE_ENCODING_LABEL[value]}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
 							<Button
 								ref={saveButtonRef}
 								variant="default"
