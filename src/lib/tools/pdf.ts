@@ -14,6 +14,11 @@ import {
 	animatedPngUnsupportedMessage,
 	isAnimatedPng,
 } from './animated-image.ts';
+import {
+	orientationMatrix,
+	orientedSize,
+	prepareJpegForPdf,
+} from './image-to-pdf.ts';
 import { copyPagesIsolated } from './pdf-page-copy.ts';
 
 export type MergeInput =
@@ -220,20 +225,35 @@ export async function mergePdfs(
 				throw new Error(animatedPngUnsupportedMessage(input.name));
 			}
 			let image: Awaited<ReturnType<typeof merged.embedPng>>;
+			let orientation = 1;
 			try {
-				image =
-					input.mime === 'image/jpeg'
-						? await merged.embedJpg(input.bytes)
-						: await merged.embedPng(input.bytes);
+				if (input.mime === 'image/jpeg') {
+					// 撮影情報などの付帯情報は入れず、写真の向きは反映する（#1123）
+					const jpeg = prepareJpegForPdf(input.bytes);
+					orientation = jpeg.orientation;
+					image = await merged.embedJpg(jpeg.bytes);
+				} else {
+					image = await merged.embedPng(input.bytes);
+				}
 			} catch {
 				throw new Error(
 					`${input.name}: 画像を読み込めませんでした。ファイルが破損している可能性があります。`,
 				);
 			}
-			const width = image.width * PX_TO_PT;
-			const height = image.height * PX_TO_PT;
+			const size = orientedSize(image.width, image.height, orientation);
+			const width = size.width * PX_TO_PT;
+			const height = size.height * PX_TO_PT;
 			const page = merged.addPage([width, height]);
-			page.drawImage(image, { x: 0, y: 0, width, height });
+			// 画素は描き直さず、変換行列で向きを合わせる
+			const name = page.node.newXObject('Image', image.ref);
+			page.pushOperators(
+				lib.pushGraphicsState(),
+				lib.concatTransformationMatrix(
+					...orientationMatrix(orientation, { x: 0, y: 0, width, height }),
+				),
+				lib.drawObject(name),
+				lib.popGraphicsState(),
+			);
 		}
 		done++;
 		onProgress?.(done, inputs.length);
