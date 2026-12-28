@@ -44,6 +44,16 @@ const ALLOWED = new Map<string, { version: string; file: RuntimeFile }>([
 	),
 ]);
 
+// If-None-Match は、W/ の有無を区別しない弱い比較で照合する（RFC 9110 §13.1.2）。
+// Cloudflare は、圧縮して返すときに ETag を W/"…" に変える。その値で確認し直した利用者にも 304 を返す。
+function matchesEtag(header: string | null, etag: string): boolean {
+	if (header === null) return false;
+	if (header.trim() === '*') return true;
+	const opaque = (tag: string) => tag.trim().replace(/^W\//, '');
+	const current = opaque(etag);
+	return header.split(',').some((tag) => opaque(tag) === current);
+}
+
 function failure(status: number): Response {
 	return new Response(status === 404 ? 'Not Found' : 'Runtime unavailable', {
 		status,
@@ -82,13 +92,15 @@ export const onRequest = async ({
 			? 'application/wasm'
 			: 'text/javascript; charset=utf-8',
 		'Content-Length': String(object.size),
-		'Cache-Control': 'public, max-age=31536000, immutable, no-transform',
+		// no-transform は付けない。付けると、Cloudflare が応答を圧縮しない（#1086）。
+		// 圧縮は配信側が行い、そのときは Content-Length が外れ、ETag が W/"…" になる。
+		'Cache-Control': 'public, max-age=31536000, immutable',
 		ETag: object.httpEtag,
 		'X-Content-Type-Options': 'nosniff',
 		'Cross-Origin-Resource-Policy': 'same-origin',
 		'Accept-Ranges': 'none',
 	});
-	if (request.headers.get('If-None-Match') === object.httpEtag) {
+	if (matchesEtag(request.headers.get('If-None-Match'), object.httpEtag)) {
 		headers.delete('Content-Length');
 		return new Response(null, { status: 304, headers });
 	}
