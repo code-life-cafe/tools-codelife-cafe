@@ -525,6 +525,9 @@ test('minifyJs: コメントの前後・先頭・改行の直前の空白の扱�
 
 // --- #1078: 正規表現リテラルの中の記号 ---
 
+// テンプレート文字列の差し込みの始まり（文字列の中に直接書くと lint が警告する）
+const INTERPOLATION = ['$', '{'].join('');
+
 function runBody(body: string): unknown {
 	return runInNewContext(`(function(){${body}\n})()`);
 }
@@ -606,7 +609,10 @@ for (const [name, body, lines] of DIVISION_CASES) {
 
 test('#1078 入れ子のテンプレート文字列の中身を変えず、実行結果も変わらない', () => {
 	const body =
-		'var n=2;var s=`a${`b${n+1}` + "}" + `;{` }c;  d`;var x="p;q";return s+x';
+		'var n=2;var s=`a«`b«n+1}` + "}" + `;{` }c;  d`;var x="p;q";return s+x'.replaceAll(
+			'«',
+			INTERPOLATION,
+		);
 	const expected = runBody(body);
 	assert.equal(expected, 'ab3};{c;  dp;q');
 	assert.deepEqual(runBody(beautifyJs(body)), expected);
@@ -617,7 +623,9 @@ test('#1078 入れ子のテンプレート文字列の中身を変えず、実�
 test('#1078 閉じていない正規表現・行をまたぐスラッシュは正規表現として扱わない', () => {
 	// 行の中に閉じる / がなければ割り算として読む（後ろの行を飲み込まない）
 	assert.equal(beautifyJs('a=(/b;c()\nd="e;f"'), 'a=(/b;\nc()\nd="e;f"');
-	assert.equal(minifyJs('a = ( / b  // c\nd  =  1'), 'a = ( / b\nd = 1');
+	assert.equal(minifyJs('a = ( / b  ; c\nd  =  1'), 'a = ( / b ; c\nd = 1');
+	// 閉じない文字クラスのあとは、その行では正規表現を探さない
+	assert.equal(beautifyJs('a=(/[b;c=(/d;/e\nf'), 'a=(/[b;\nc=(/d;\n/e\nf');
 });
 
 test('#1078 正規表現らしい並びが大量にあっても、時間が入力の長さの2乗にならない', () => {
@@ -628,7 +636,9 @@ test('#1078 正規表現らしい並びが大量にあっても、時間が入�
 		return performance.now() - start;
 	};
 	// 閉じない文字クラス、正規表現の連続、入れ子のテンプレート
-	for (const unit of ['(/[', 'x=/"/;', '`${', '`${`a`}`+']) {
+	for (const unit of ['(/[', 'x=/"/;', '`«', '`«`a`}`+'].map((unit) =>
+		unit.replaceAll('«', INTERPOLATION),
+	)) {
 		// 字下げが積み重なって結果が膨らむ場合は、上限で打ち切られて失敗する
 		const beautify = (code: string) => beautifyJs(code, code.length * 4);
 		for (const fn of [beautify, minifyJs]) {
