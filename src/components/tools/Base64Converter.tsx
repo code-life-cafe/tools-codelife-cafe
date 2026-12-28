@@ -47,6 +47,8 @@ export default function Base64Converter() {
 
 	// Text Tab State
 	const [textInput, setTextInput] = useState('');
+	const textInputRef = useRef<HTMLTextAreaElement>(null);
+	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [direction, setDirection] = useState<'encode' | 'decode'>('encode');
 
 	// File Tab State
@@ -235,6 +237,7 @@ export default function Base64Converter() {
 								)}
 							</div>
 							<Textarea
+								ref={textInputRef}
 								id="base64-text-input"
 								value={textInput}
 								onChange={(e) => setTextInput(e.target.value)}
@@ -272,7 +275,11 @@ export default function Base64Converter() {
 									<Button
 										variant="outline"
 										size="sm"
-										onClick={() => setTextInput('')}
+										onClick={() => {
+											setTextInput('');
+											// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+											textInputRef.current?.focus();
+										}}
 										disabled={!textInput}
 									>
 										<Trash2 className="h-4 w-4 mr-1" />
@@ -361,6 +368,7 @@ export default function Base64Converter() {
 									</div>
 								)}
 								<input
+									ref={fileInputRef}
 									id="base64-file-input"
 									type="file"
 									className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -402,6 +410,8 @@ export default function Base64Converter() {
 											setFileRawDataUrl('');
 											setFileName('');
 											setFileError(null);
+											// 押すとボタンが無効になりフォーカスが失われるため、ファイル選択へ移す（#1074）
+											fileInputRef.current?.focus();
 										}}
 										disabled={!fileOutput}
 									>

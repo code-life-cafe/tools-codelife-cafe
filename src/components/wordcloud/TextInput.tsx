@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { type ChangeEvent, useState } from 'react';
+import { type ChangeEvent, useRef, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -19,6 +19,7 @@ export function TextInput({
 	disabled,
 }: TextInputProps) {
 	const [fileError, setFileError] = useState<string | null>(null);
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	// 形式・サイズ（500,000文字のUTF-8最大バイト数に相当する2MB）は FileDropzone が読込前に検証する
 	const handleFileSelect = (file: File) => {
@@ -57,6 +58,8 @@ export function TextInput({
 							onClick={() => {
 								setFileError(null);
 								onClear();
+								// 押すとボタンが消えてフォーカスが失われるため、入力欄へ移す（#1074）
+								inputRef.current?.focus();
 							}}
 							disabled={disabled}
 							className="h-8 px-2 text-xs text-muted-foreground"
@@ -69,6 +72,7 @@ export function TextInput({
 			</div>
 
 			<Textarea
+				ref={inputRef}
 				id="wordcloud-text-input"
 				value={text}
 				onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>

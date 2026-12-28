@@ -1,5 +1,5 @@
 import { Download, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -99,6 +99,7 @@ export default function LogTimeAnalyzer() {
 	}, []);
 
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [format, setFormat] = useState<TimeFormat>('iso');
 	const [showAllInvalid, setShowAllInvalid] = useState(false);
 
@@ -156,7 +157,11 @@ export default function LogTimeAnalyzer() {
 					<Button
 						variant="ghost"
 						size="sm"
-						onClick={() => setInput('')}
+						onClick={() => {
+							setInput('');
+							// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+							inputRef.current?.focus();
+						}}
 						disabled={input === ''}
 					>
 						<Trash2 className="mr-1 h-4 w-4" />
@@ -164,6 +169,7 @@ export default function LogTimeAnalyzer() {
 					</Button>
 				</div>
 				<Textarea
+					ref={inputRef}
 					id="log-time-input"
 					value={input}
 					onChange={(e) => {

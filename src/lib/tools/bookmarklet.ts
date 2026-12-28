@@ -138,9 +138,15 @@ function trimEndSpaces(text: string): string {
 	return end === text.length ? text : text.slice(0, end);
 }
 
+const LINE_BREAK = /[\r\n\u2028\u2029]/;
+
 /**
  * 簡易整形: 文字列外の `;`・`{`・`}` の後（`}` は前後）に改行を挿入し、
  * `{` の深さに応じてインデントする。複雑な構文（forの`;`区切り等）では不十分な場合がある。
+ *
+ * 元のコードの改行は残す。空白に置き換えると、行コメントが後ろの行を飲み込み、
+ * セミコロンを省略した行がつながって、コードの意味が変わる（#1073）。
+ * 文字列とコメントの中身は変えない。
  *
  * `{` が連続する入力では字下げが積み重なり、結果が入力の長さの2乗になる。
  * `maxLength` を渡すと、途中の長さがそれを超えた時点で `BeautifyTooLargeError` を投げる。
@@ -154,6 +160,7 @@ export function beautifyJs(
 	let current = '';
 	// 出力の最後の1文字（先頭では空）。current を毎回読むと長い1行で2乗時間になる
 	let last = '';
+	// chunks を改行でつないだときの長さ（最後の改行を含む）
 	let length = 0;
 	let depth = 0;
 	let quote: "'" | '"' | '`' | null = null;
@@ -162,15 +169,16 @@ export function beautifyJs(
 		current += text;
 		last = text[text.length - 1];
 	};
-	const breakLine = (nextDepth: number) => {
-		const chunk = trimEndSpaces(current);
+	const pushChunk = (chunk: string) => {
+		// 文字列やコメントを含む断片は空にならないので、ここで捨てるのは整形で不要になった空行だけ
+		if (chunk.trim() === '') return;
 		chunks.push(chunk);
-		// 空行は最後に取り除くので数えない
-		if (chunk.trim() !== '') length += chunk.length + 1;
-		// 引用符の中の空行や行末の空白も最後に取り除かれるが、ここでは数えている。
-		// 多く数える分は入力の長さ以下なので、その分の余裕を見て途中で打ち切る
-		if (length > maxLength + code.length) throw new BeautifyTooLargeError();
-		current = INDENT_UNIT.repeat(Math.max(nextDepth, 0));
+		length += chunk.length + 1;
+		if (length - 1 > maxLength) throw new BeautifyTooLargeError();
+	};
+	const breakLine = () => {
+		pushChunk(trimEndSpaces(current));
+		current = INDENT_UNIT.repeat(depth);
 		last = '\n';
 	};
 
@@ -178,12 +186,13 @@ export function beautifyJs(
 		const ch = code[i];
 		const next = code[i + 1];
 
+		// 文字列の外の `\` は正規表現の中のエスケープ。`\/\//` をコメントと取り違えない
+		if (ch === '\\' && next !== undefined) {
+			append(ch + next);
+			i++;
+			continue;
+		}
 		if (quote) {
-			if (ch === '\\' && next !== undefined) {
-				append(ch + next);
-				i++;
-				continue;
-			}
 			append(ch);
 			if (ch === quote) quote = null;
 			continue;
@@ -193,22 +202,38 @@ export function beautifyJs(
 			append(ch);
 			continue;
 		}
+		if (ch === '/' && (next === '/' || next === '*')) {
+			let end = i + 2;
+			if (next === '/') {
+				while (end < code.length && !LINE_BREAK.test(code[end])) end++;
+			} else {
+				const close = code.indexOf('*/', end);
+				end = close === -1 ? code.length : close + 2;
+			}
+			append(code.slice(i, end));
+			i = end - 1;
+			continue;
+		}
 		if (ch === '{') {
 			append(ch);
 			depth++;
-			breakLine(depth);
+			breakLine();
 			continue;
 		}
 		if (ch === '}') {
 			depth = Math.max(depth - 1, 0);
-			breakLine(depth);
+			breakLine();
 			append(ch);
-			breakLine(depth);
+			breakLine();
 			continue;
 		}
 		if (ch === ';') {
 			append(ch);
-			breakLine(depth);
+			breakLine();
+			continue;
+		}
+		if (LINE_BREAK.test(ch)) {
+			breakLine();
 			continue;
 		}
 		if (/\s/.test(ch)) {
@@ -219,17 +244,9 @@ export function beautifyJs(
 		}
 		append(ch);
 	}
-	chunks.push(current);
-
-	// 途中の数え方は空行などを多めに数えるので、最後は実際の長さで判定する
-	const result = chunks
-		.join('\n')
-		.split('\n')
-		.map(trimEndSpaces)
-		.filter((line) => line.trim().length > 0)
-		.join('\n');
-	if (result.length > maxLength) throw new BeautifyTooLargeError();
-	return result;
+	// 引用符が閉じていないときは、末尾の空白も文字列の中身なのでそのまま残す
+	pushChunk(quote ? current : trimEndSpaces(current));
+	return chunks.join('\n');
 }
 
 /**

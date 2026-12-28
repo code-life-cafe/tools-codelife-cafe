@@ -1,5 +1,5 @@
 import { Download, Shuffle, Trash2, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,7 @@ export default function RandomSort() {
 	}, []);
 
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [groupCountText, setGroupCountText] = useState('2');
 	const [output, setOutput] = useState<Output | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -97,6 +98,8 @@ export default function RandomSort() {
 		setOutput(null);
 		setError(null);
 		setNotice(null);
+		// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+		inputRef.current?.focus();
 	};
 
 	const handleSave = () => {
@@ -125,6 +128,7 @@ export default function RandomSort() {
 					</Button>
 				</div>
 				<Textarea
+					ref={inputRef}
 					id="random-sort-input"
 					value={input}
 					onChange={(e) => {

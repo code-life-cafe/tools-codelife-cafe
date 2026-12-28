@@ -1,5 +1,5 @@
 import { ArrowLeftRight, FileJson, Trash2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -95,6 +95,7 @@ export default function JsonDiff() {
 		sanitizeJsonDiffSettings,
 	);
 	const [before, setBefore] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [after, setAfter] = useState('');
 
 	const result = useMemo(
@@ -160,6 +161,8 @@ export default function JsonDiff() {
 					onClick={() => {
 						setBefore('');
 						setAfter('');
+						// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+						inputRef.current?.focus();
 					}}
 				>
 					<Trash2 className="h-4 w-4 mr-1" />
@@ -173,6 +176,7 @@ export default function JsonDiff() {
 						変更前のJSON
 					</Label>
 					<Textarea
+						ref={inputRef}
 						id={beforeId}
 						value={before}
 						onChange={(e) => setBefore(e.target.value)}

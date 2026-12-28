@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -100,6 +100,7 @@ export default function KanaConverter() {
 		sanitizeKanaSettings,
 	);
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	const output = input ? convertKana(input, settings) : '';
 
@@ -178,6 +179,7 @@ export default function KanaConverter() {
 					入力テキスト
 				</Label>
 				<Textarea
+					ref={inputRef}
 					id={inputId}
 					value={input}
 					onChange={(e) => setInput(e.target.value)}
@@ -201,7 +203,11 @@ export default function KanaConverter() {
 							type="button"
 							variant="outline"
 							size="sm"
-							onClick={() => setInput('')}
+							onClick={() => {
+								setInput('');
+								// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+								inputRef.current?.focus();
+							}}
 							disabled={!input}
 						>
 							<Trash2 className="h-4 w-4 mr-1" />

@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { CipherAlgorithm } from '@/lib/cipher';
@@ -30,9 +31,11 @@ export function InputPanel({
 	onChange,
 	onClear,
 }: InputPanelProps) {
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	return (
 		<div className="relative flex flex-col h-full min-h-[200px]">
 			<Textarea
+				ref={inputRef}
 				resize="vertical"
 				className="flex-1 font-mono p-4 text-base"
 				placeholder={placeholder ?? placeholders[algorithm]}
@@ -45,7 +48,11 @@ export function InputPanel({
 					variant="ghost"
 					size="icon"
 					className="absolute top-2 right-2 h-8 w-8 text-muted-foreground"
-					onClick={onClear}
+					onClick={() => {
+						onClear();
+						// 押すとボタンが消えてフォーカスが失われるため、入力欄へ移す（#1074）
+						inputRef.current?.focus();
+					}}
 					title="クリア"
 				>
 					<X className="h-4 w-4" />

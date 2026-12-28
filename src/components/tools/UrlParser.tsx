@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -40,6 +40,7 @@ export default function UrlParser() {
 	}, []);
 
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [rows, setRows] = useState<ParamRow[]>([]);
 
 	const parsed = useMemo(() => parseUrl(input), [input]);
@@ -58,6 +59,8 @@ export default function UrlParser() {
 	const handleClear = () => {
 		setInput('');
 		setRows([]);
+		// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+		inputRef.current?.focus();
 	};
 
 	const hasInput = input.trim() !== '';
@@ -80,6 +83,7 @@ export default function UrlParser() {
 					</Button>
 				</div>
 				<Textarea
+					ref={inputRef}
 					id="url-parser-input"
 					value={input}
 					onChange={(e) => handleInput(e.target.value)}

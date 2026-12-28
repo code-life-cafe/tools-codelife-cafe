@@ -95,6 +95,7 @@ export function FileDropzone({
 }: FileDropzoneProps) {
 	const [isDragOver, setIsDragOver] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement>(null);
+	const selectButtonRef = useRef<HTMLButtonElement>(null);
 
 	const handleFile = useCallback(
 		(file: File) => {
@@ -173,6 +174,7 @@ export function FileDropzone({
 	return (
 		<div className={className}>
 			<button
+				ref={selectButtonRef}
 				type="button"
 				// disabled 属性だとファイル選択直後の処理中にフォーカスが body へ落ちるため、aria-disabled で伝える（#884）
 				aria-disabled={disabled || undefined}
@@ -224,7 +226,11 @@ export function FileDropzone({
 							variant="ghost"
 							size="icon"
 							className="ml-auto h-6 w-6 shrink-0"
-							onClick={onClear}
+							onClick={() => {
+								onClear();
+								// 押すとボタンが消えてフォーカスが失われるため、選択ボタンへ移す（#1074）
+								selectButtonRef.current?.focus();
+							}}
 							aria-label="選択をクリア"
 						>
 							<X className="h-4 w-4" />

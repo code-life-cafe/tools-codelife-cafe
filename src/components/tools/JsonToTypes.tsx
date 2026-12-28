@@ -1,5 +1,5 @@
 import { FileJson, Trash2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,6 +55,7 @@ export default function JsonToTypes() {
 		sanitizeJsonToTypesSettings,
 	);
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	const result = useMemo(
 		() => convertJsonToTypes(input, settings.format, settings.rootName),
@@ -91,7 +92,11 @@ export default function JsonToTypes() {
 					variant="outline"
 					size="sm"
 					disabled={input === ''}
-					onClick={() => setInput('')}
+					onClick={() => {
+						setInput('');
+						// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+						inputRef.current?.focus();
+					}}
 				>
 					<Trash2 className="h-4 w-4 mr-1" />
 					クリア
@@ -103,6 +108,7 @@ export default function JsonToTypes() {
 					JSON
 				</Label>
 				<Textarea
+					ref={inputRef}
 					id={inputId}
 					value={input}
 					onChange={(e) => setInput(e.target.value)}

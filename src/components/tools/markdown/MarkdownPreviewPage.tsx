@@ -1,5 +1,13 @@
 import { Download, Eye, FileCode, Sparkles, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useId, useState } from 'react';
+import {
+	type Ref,
+	useCallback,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import {
@@ -61,6 +69,7 @@ function greet(name) {
 export function MarkdownPreviewPage() {
 	const { trackRunDebounced } = useToolAnalytics('markdown');
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [html, setHtml] = useState('');
 	const [error, setError] = useState<string | null>(null);
 	const [mobileTab, setMobileTab] = useState<'editor' | 'preview'>('editor');
@@ -98,6 +107,10 @@ export function MarkdownPreviewPage() {
 		setInput('');
 		setHtml('');
 		setError(null);
+		// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）。
+		// 狭い画面でプレビューを見ているときは入力欄が隠れているので、先にタブを戻す。
+		flushSync(() => setMobileTab('editor'));
+		inputRef.current?.focus();
 	}, []);
 
 	const handleSample = useCallback(() => {
@@ -198,7 +211,7 @@ export function MarkdownPreviewPage() {
 					<span className="hidden md:inline text-sm font-semibold">
 						Markdown入力
 					</span>
-					<MarkdownEditor value={input} onChange={setInput} />
+					<MarkdownEditor ref={inputRef} value={input} onChange={setInput} />
 				</div>
 				<div
 					{...tabsPanelProps(mobileTabsId, 'preview')}
@@ -218,14 +231,17 @@ export function MarkdownPreviewPage() {
 }
 
 function MarkdownEditor({
+	ref,
 	value,
 	onChange,
 }: {
+	ref: Ref<HTMLTextAreaElement>;
 	value: string;
 	onChange: (value: string) => void;
 }) {
 	return (
 		<Textarea
+			ref={ref}
 			value={value}
 			onChange={(e) => onChange(e.target.value)}
 			placeholder="# 見出し&#10;&#10;Markdownを入力すると右側にプレビューが表示されます。"
