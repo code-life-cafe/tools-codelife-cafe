@@ -28,7 +28,11 @@ export default function ModeToggle({ mode, onModeChange }: ModeToggleProps) {
 
 	const handleChange = (newMode: 'single' | 'bulk') => {
 		onModeChange(newMode);
-		localStorage.setItem(STORAGE_KEY, newMode);
+		try {
+			localStorage.setItem(STORAGE_KEY, newMode);
+		} catch {
+			// 保存できないブラウザでも、このページ内の切り替えは動かす（#1098）
+		}
 	};
 
 	return (

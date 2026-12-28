@@ -24,7 +24,7 @@ export const SESSION_STORAGE_KEY =
 /** 保存データのJSONが壊れている場合（呼び出し元は既存データを消さずエラー表示する）。 */
 export class CorruptedStoreError extends Error {}
 
-/** localStorage への書き込みが失敗した場合（容量不足等）。 */
+/** localStorage への書き込みが失敗した場合（容量不足、サイトデータの保存のブロック等）。 */
 export class QuotaExceededStoreError extends Error {}
 
 function nowIso(): string {
@@ -45,7 +45,7 @@ function persist(store: BrewLogStore): void {
 		localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
 	} catch {
 		throw new QuotaExceededStoreError(
-			'保存に失敗しました。ブラウザの保存容量が不足している可能性があります。',
+			'保存に失敗しました。ブラウザの保存容量が不足しているか、サイトデータの保存がブロックされている可能性があります。',
 		);
 	}
 }
@@ -53,21 +53,48 @@ function persist(store: BrewLogStore): void {
 /** 破損データの復旧導線用に、加工前の生JSON文字列を返す。 */
 export function getRawStoreString(): string | null {
 	if (typeof window === 'undefined') return null;
-	return localStorage.getItem(STORAGE_KEY);
+	return readRaw();
+}
+
+/**
+ * 保存済みの生JSON文字列を読む。未保存なら null。
+ * Cookie とサイトデータの保存をブロックしたブラウザでは、localStorage に触れただけで例外が出る（#1098）。
+ * 読めないときも、未保存と同じ null を返す。
+ */
+function readRaw(): string | null {
+	try {
+		return localStorage.getItem(STORAGE_KEY);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * ストアがこのブラウザに保存されているか。loadStore() のあとで false なら、
+ * 保存領域を使えない（ブロックされている、容量が足りない）ので、記録は残らない。
+ */
+export function isStorePersisted(): boolean {
+	if (typeof window === 'undefined') return false;
+	return readRaw() !== null;
 }
 
 /**
  * ストアを読み込む。未保存なら初期値（プリセットのみ）で初期化して永続化する。
+ * 保存領域を使えないときは、永続化せずに初期値を返す（保存の可否は isStorePersisted() で分かる）。
  * 保存済みで後から追加されたプリセットが無い場合は、不足分だけを補完して永続化する。
  * 破損JSONは初期化せず CorruptedStoreError を投げる。
  */
 export function loadStore(): BrewLogStore {
 	if (typeof window === 'undefined') return initialStore();
 
-	const raw = localStorage.getItem(STORAGE_KEY);
+	const raw = readRaw();
 	if (!raw) {
 		const store = initialStore();
-		persist(store);
+		try {
+			persist(store);
+		} catch {
+			// 保存できなくても、プリセットだけでガイドは使えるようにする
+		}
 		return store;
 	}
 
@@ -325,5 +352,9 @@ export function loadSession(): BrewSession | null {
 
 export function clearSession(): void {
 	if (typeof window === 'undefined') return;
-	sessionStorage.removeItem(SESSION_STORAGE_KEY);
+	try {
+		sessionStorage.removeItem(SESSION_STORAGE_KEY);
+	} catch {
+		// 保存領域を使えないブラウザでは、消すものがない
+	}
 }
