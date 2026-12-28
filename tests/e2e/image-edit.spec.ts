@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { expect, test } from './fixtures/base';
 
 const FIX = (name: string) =>
@@ -199,6 +200,236 @@ test.describe('画像クロップ・回転・反転', () => {
 			});
 		});
 	}
+
+	// #1102: 透過のある PNG・WebP を PNG・WebP で保存しても、透明・半透明の画素を白く塗らない。
+	// 元の画像は 40×20。左半分は透明（アルファ 0）、右半分は半透明の赤（アルファ 128 前後）。
+	const makeAlphaSource = (page: Page, mime: 'image/png' | 'image/webp') =>
+		page.evaluate(async (type) => {
+			const c = document.createElement('canvas');
+			c.width = 40;
+			c.height = 20;
+			const ctx = c.getContext('2d');
+			if (!ctx) throw new Error('no ctx');
+			ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+			ctx.fillRect(20, 0, 20, 20);
+			// WebP は可逆（品質 1）で作り、アルファ値を保つ
+			return c.toDataURL(type, 1).split(',')[1];
+		}, mime);
+
+	/** 保存した画像を読み、指定した位置の RGBA と寸法を返す */
+	const readPixels = (
+		page: Page,
+		buf: Buffer,
+		mime: string,
+		points: Record<string, [number, number]>,
+	) =>
+		page.evaluate(
+			async ({ b64, type, at }) => {
+				const blob = await (await fetch(`data:${type};base64,${b64}`)).blob();
+				const bmp = await createImageBitmap(blob, {
+					premultiplyAlpha: 'none',
+				});
+				const c = document.createElement('canvas');
+				c.width = bmp.width;
+				c.height = bmp.height;
+				const ctx = c.getContext('2d');
+				if (!ctx) throw new Error('no ctx');
+				ctx.drawImage(bmp, 0, 0);
+				const pixels: Record<string, number[]> = {};
+				for (const [name, [x, y]] of Object.entries(at)) {
+					pixels[name] = [
+						...ctx.getImageData(
+							x < 0 ? bmp.width + x : x,
+							y < 0 ? bmp.height + y : y,
+							1,
+							1,
+						).data,
+					];
+				}
+				return { width: bmp.width, height: bmp.height, pixels };
+			},
+			{ b64: buf.toString('base64'), type: mime, at: points },
+		);
+
+	const expectTransparent = (rgba: number[]) => expect(rgba[3]).toBe(0);
+	const expectHalfRed = (rgba: number[]) => {
+		expect(rgba[3]).toBeGreaterThan(110);
+		expect(rgba[3]).toBeLessThan(145);
+		expect(rgba[0]).toBeGreaterThan(200);
+		expect(rgba[1]).toBeLessThan(40);
+	};
+	const selectOutput = async (page: Page, label: 'PNG' | 'JPEG' | 'WebP') => {
+		await page.getByRole('combobox', { name: '出力形式' }).click();
+		await page.getByRole('option', { name: label, exact: true }).click();
+	};
+
+	for (const sourceMime of ['image/png', 'image/webp'] as const) {
+		for (const output of ['PNG', 'WebP'] as const) {
+			test(`透過のある ${sourceMime} を編集なしで ${output} に保存しても、透明・半透明のままになる（#1102）`, async ({
+				page,
+			}) => {
+				const source = await makeAlphaSource(page, sourceMime);
+				await input(page).setInputFiles({
+					name: `alpha.${sourceMime.split('/')[1]}`,
+					mimeType: sourceMime,
+					buffer: Buffer.from(source, 'base64'),
+				});
+				await selectOutput(page, output);
+				await expect(page.getByTestId('alpha-note')).toBeVisible();
+				await expect(page.getByLabel('背景色')).toHaveCount(0);
+
+				const { name, buf } = await readDownload(page);
+				expect(name).toBe(`alpha_edited.${output.toLowerCase()}`);
+				const result = await readPixels(
+					page,
+					buf,
+					`image/${output.toLowerCase()}`,
+					{ left: [5, 10], right: [30, 10] },
+				);
+				expect([result.width, result.height]).toEqual([40, 20]);
+				expectTransparent(result.pixels.left);
+				expectHalfRed(result.pixels.right);
+			});
+		}
+	}
+
+	const alphaPng = async (page: Page) => ({
+		name: 'alpha.png',
+		mimeType: 'image/png',
+		buffer: Buffer.from(await makeAlphaSource(page, 'image/png'), 'base64'),
+	});
+
+	for (const output of ['PNG', 'WebP'] as const) {
+		test(`透過PNGを右90°回転・反転して ${output} に保存しても、透明・半透明のままになる（#1102）`, async ({
+			page,
+		}) => {
+			await input(page).setInputFiles(await alphaPng(page));
+			await selectOutput(page, output);
+			await page.getByRole('button', { name: '右に90°回転' }).click();
+			await page.getByRole('button', { name: '垂直反転' }).click();
+
+			// 右90°回転で、透明な左半分は上半分へ。垂直反転で下半分へ移る
+			const { buf } = await readDownload(page);
+			const result = await readPixels(
+				page,
+				buf,
+				`image/${output.toLowerCase()}`,
+				{ top: [10, 5], bottom: [10, 30] },
+			);
+			expect([result.width, result.height]).toEqual([20, 40]);
+			expectHalfRed(result.pixels.top);
+			expectTransparent(result.pixels.bottom);
+		});
+
+		test(`透過PNGを 1:1 でクロップして ${output} に保存しても、透明・半透明のままになる（#1102）`, async ({
+			page,
+		}) => {
+			await input(page).setInputFiles(await alphaPng(page));
+			await selectOutput(page, output);
+			await page.getByRole('combobox', { name: 'アスペクト比' }).click();
+			await page.getByRole('option', { name: '1:1（正方形）' }).click();
+
+			const { buf } = await readDownload(page);
+			const result = await readPixels(
+				page,
+				buf,
+				`image/${output.toLowerCase()}`,
+				{ left: [1, 1], right: [-2, -2] },
+			);
+			expect(result.width).toBe(result.height);
+			expectTransparent(result.pixels.left);
+			expectHalfRed(result.pixels.right);
+		});
+	}
+
+	for (const [sourceMime, output] of [
+		['image/png', 'PNG'],
+		['image/png', 'WebP'],
+		['image/webp', 'WebP'],
+		['image/webp', 'PNG'],
+	] as const) {
+		test(`透過のある ${sourceMime} を任意の角度で回して ${output} に保存しても、余白と透明な部分は透明のままになる（#1102）`, async ({
+			page,
+		}) => {
+			await input(page).setInputFiles({
+				name: `alpha.${sourceMime.split('/')[1]}`,
+				mimeType: sourceMime,
+				buffer: Buffer.from(await makeAlphaSource(page, sourceMime), 'base64'),
+			});
+			await selectOutput(page, output);
+			const slider = page.getByRole('slider', { name: '回転角度' });
+			await slider.focus();
+			for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight');
+			await expect(page.getByText('30°', { exact: true })).toBeVisible();
+			await expect(page.getByTestId('alpha-note')).toBeVisible();
+
+			const { buf } = await readDownload(page);
+			const result = await readPixels(
+				page,
+				buf,
+				`image/${output.toLowerCase()}`,
+				{
+					topLeft: [0, 0],
+					topRight: [-1, 0],
+					bottomLeft: [0, -1],
+					bottomRight: [-1, -1],
+					// 元の画像の (30, 10)（半透明の赤）と (10, 10)（透明）が、30°回したあとに来る位置
+					halfRed: [31, 24],
+					clear: [14, 14],
+				},
+			);
+			// 30°回した 40×20 の外接矩形
+			expect([result.width, result.height]).toEqual([45, 38]);
+			const { halfRed, clear, ...corners } = result.pixels;
+			for (const corner of Object.values(corners)) expectTransparent(corner);
+			expectHalfRed(halfRed);
+			expectTransparent(clear);
+		});
+	}
+
+	test('JPEG に保存するときは、これまでどおり背景色で合成する（#1102）', async ({
+		page,
+	}) => {
+		await input(page).setInputFiles(await alphaPng(page));
+		await selectOutput(page, 'JPEG');
+		await expect(page.getByLabel('背景色')).toBeVisible();
+		await expect(page.getByTestId('alpha-note')).toHaveCount(0);
+		await page.getByLabel('背景色').fill('#0000ff');
+
+		const { name, buf } = await readDownload(page);
+		expect(name).toBe('alpha_edited.jpg');
+		const result = await readPixels(page, buf, 'image/jpeg', {
+			left: [5, 10],
+		});
+		const [r, g, b, a] = result.pixels.left;
+		expect(a).toBe(255);
+		expect(r).toBeLessThan(30);
+		expect(g).toBeLessThan(30);
+		expect(b).toBeGreaterThan(225);
+	});
+
+	test('複数枚の一括 ZIP でも、透過PNGは透明のままになる（#1102）', async ({
+		page,
+	}) => {
+		const alpha = await alphaPng(page);
+		await input(page).setInputFiles([alpha, { ...alpha, name: 'second.png' }]);
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: '2枚をZIPでダウンロード' }).click();
+		const download = await downloadPromise;
+		const zip = unzipSync(fs.readFileSync(await download.path()));
+		expect(Object.keys(zip).sort()).toEqual([
+			'alpha_edited.png',
+			'second_edited.png',
+		]);
+		for (const data of Object.values(zip)) {
+			const result = await readPixels(page, Buffer.from(data), 'image/png', {
+				left: [5, 10],
+				right: [30, 10],
+			});
+			expectTransparent(result.pixels.left);
+			expectHalfRed(result.pixels.right);
+		}
+	});
 
 	test('複数画像 → edited.zip（PK署名＋エントリ数）', async ({ page }) => {
 		await input(page).setInputFiles([PNG, WEBP]);
