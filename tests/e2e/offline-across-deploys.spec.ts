@@ -1,0 +1,330 @@
+import { spawnSync } from 'node:child_process';
+import {
+	copyFile,
+	link,
+	mkdir,
+	readdir,
+	readFile,
+	rm,
+	stat,
+	writeFile,
+} from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, join, resolve, sep } from 'node:path';
+import type { Page } from '@playwright/test';
+import { listAllowedRuntimePaths } from '../../src/lib/transcribe/model-manifest.ts';
+import { expect, test, waitForClientLoadIslands } from './fixtures/base.ts';
+
+// Issue #1099: オフラインモードを有効にしたあとで公開（デプロイ）があっても、保存したファイルが
+// 消えず、変わったファイルだけを取り直すことを、Service Worker を有効にして確かめる。
+// dist/ を「公開前のビルド」とし、その写しの一部を書き換えて sw.js を作り直したものを
+// 「公開後のビルド」として、同じオリジンで切り替えて配る。
+
+const CACHE_NAME = 'cl-tools-offline-v2';
+const NEW_ASSET = '/_astro/deploy-marker.AbCd1234.js';
+
+/** dist/ の写しを作る。中身を書き換えないファイルはハードリンクにして、容量と時間を使わない */
+async function cloneBuild(source: string, target: string) {
+	await mkdir(target, { recursive: true });
+	for (const entry of await readdir(source, { withFileTypes: true })) {
+		const from = join(source, entry.name);
+		const to = join(target, entry.name);
+		if (entry.isDirectory()) {
+			// OGP 画像は保存対象でも表示の対象でもない
+			if (source.endsWith('dist') && entry.name === 'og') continue;
+			await cloneBuild(from, to);
+		} else {
+			try {
+				await link(from, to);
+			} catch {
+				await copyFile(from, to);
+			}
+		}
+	}
+}
+
+/** ハードリンクを切ってから書く（元の dist/ を書き換えない） */
+async function replaceFile(path: string, content: string) {
+	await rm(path, { force: true });
+	await writeFile(path, content);
+}
+
+/** 写しの一部を書き換えて、公開後のビルドにする。sw.js は本物のスクリプトで作り直す */
+async function makeNextBuild(root: string, marker: string) {
+	const dist = join(root, 'dist');
+	await cloneBuild(resolve('dist'), dist);
+	await mkdir(join(root, 'public'), { recursive: true });
+	await copyFile(resolve('public/sw.js'), join(root, 'public/sw.js'));
+
+	const hashPage = join(dist, 'hash/index.html');
+	await replaceFile(
+		hashPage,
+		(await readFile(hashPage, 'utf8')).replace(
+			'</head>',
+			`<meta name="deploy-marker" content="${marker}"></head>`,
+		),
+	);
+	const chunk = join(dist, 'data/zipcode/10.json');
+	await replaceFile(
+		chunk,
+		(await readFile(chunk, 'utf8')).replace(
+			'["1000001","東京都","千代田区","千代田"]',
+			`["1000001","東京都","千代田区","千代田${marker}"]`,
+		),
+	);
+	await writeFile(join(dist, NEW_ASSET), `export const marker = '${marker}';`);
+	await rm(join(dist, 'sw.js'), { force: true });
+	const result = spawnSync(
+		process.execPath,
+		[resolve('scripts/generate-sw.mjs')],
+		{ cwd: root, encoding: 'utf8' },
+	);
+	if (result.status !== 0) throw new Error(result.stderr);
+	return dist;
+}
+
+function listOf(sw: string, name: string): string[] {
+	return JSON.parse(
+		sw.match(new RegExp(`const ${name} = (\\[[\\s\\S]*?\\]);`))?.[1] ?? 'null',
+	);
+}
+
+async function waitForController(page: Page) {
+	await page.evaluate(async () => {
+		await navigator.serviceWorker.ready;
+		if (!navigator.serviceWorker.controller)
+			await new Promise<void>((accept) => {
+				navigator.serviceWorker.addEventListener(
+					'controllerchange',
+					() => accept(),
+					{ once: true },
+				);
+			});
+	});
+}
+
+/** キャッシュを最後に照合したビルド（Service Worker が書く） */
+function cachedBuild(page: Page) {
+	return page.evaluate(async (name) => {
+		const cache = await caches.open(name);
+		const state = await cache.match('/__sw/precache-state');
+		return state ? ((await state.json()).build as string) : null;
+	}, CACHE_NAME);
+}
+
+function buildIdOf(sw: string) {
+	return sw.match(/const BUILD_ID = '([^']+)'/)?.[1] ?? null;
+}
+
+test('#1099: 一括保存のあとで公開があっても、変わったファイルだけを取り直してオフラインで使える', async ({
+	browser,
+}, testInfo) => {
+	test.setTimeout(240_000);
+	const builds = {
+		a: resolve('dist'),
+		b: await makeNextBuild(testInfo.outputPath('build-b'), 'B'),
+		c: await makeNextBuild(testInfo.outputPath('build-c'), 'C'),
+	};
+	const swOf = {
+		a: await readFile(join(builds.a, 'sw.js'), 'utf8'),
+		b: await readFile(join(builds.b, 'sw.js'), 'utf8'),
+		c: await readFile(join(builds.c, 'sw.js'), 'utf8'),
+	};
+	expect(new Set(Object.values(swOf).map(buildIdOf)).size).toBe(3);
+
+	let current: keyof typeof builds = 'a';
+	// 公開後のビルドで変わったファイルの取得を失敗させる（取り直しの失敗を模す）
+	let failChanged = false;
+	let requests: string[] = [];
+	const runtime = new Set(listAllowedRuntimePaths());
+	const server = createServer(async (request, response) => {
+		try {
+			const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+			requests.push(path);
+			if (failChanged && path === '/hash/') {
+				response.writeHead(503).end();
+				return;
+			}
+			const root = runtime.has(path) ? resolve('public') : builds[current];
+			let file = resolve(root, `.${decodeURIComponent(path)}`);
+			if (!file.startsWith(`${root}${sep}`) && file !== root) {
+				response.writeHead(403).end();
+				return;
+			}
+			if ((await stat(file)).isDirectory()) file = resolve(file, 'index.html');
+			const mime: Record<string, string> = {
+				'.html': 'text/html; charset=utf-8',
+				'.js': 'text/javascript',
+				'.mjs': 'text/javascript',
+				'.css': 'text/css',
+				'.wasm': 'application/wasm',
+				'.json': 'application/json',
+				'.webmanifest': 'application/manifest+json',
+			};
+			response.writeHead(200, {
+				'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
+				'Cache-Control': 'no-store',
+			});
+			response.end(await readFile(file));
+		} catch {
+			response.writeHead(404).end();
+		}
+	});
+	await new Promise<void>((accept) => server.listen(0, '127.0.0.1', accept));
+	const address = server.address();
+	if (!address || typeof address === 'string') throw new Error('No local port');
+	const origin = `http://127.0.0.1:${address.port}`;
+	const context = await browser.newContext({
+		...testInfo.project.use,
+		baseURL: origin,
+		serviceWorkers: 'allow',
+		extraHTTPHeaders: { 'X-CLC-Synthetic': '1' },
+	});
+	const ready = (page: Page) =>
+		page.getByRole('button', { name: 'オフライン対応済み' });
+	try {
+		await context.route('**/*', (route) => {
+			const url = new URL(route.request().url());
+			if (url.origin !== origin) return route.abort();
+			if (url.pathname === '/api/event' || url.pathname.startsWith('/cdn-cgi/'))
+				return route.fulfill({ status: 204 });
+			return route.continue();
+		});
+		const page = await context.newPage();
+		const pages = listOf(swOf.a, 'ALL_PAGES');
+		const assets = listOf(swOf.a, 'ALL_ASSETS');
+
+		await test.step('有効化の前に保存の大きさが分かり、一括保存できる', async () => {
+			await page.goto('/');
+			await waitForClientLoadIslands(page);
+			await waitForController(page);
+			await page.reload();
+			await waitForClientLoadIslands(page);
+			await page
+				.getByRole('button', { name: 'オフラインモードを有効化' })
+				.click();
+			const panel = page.getByRole('dialog');
+			await expect(panel).toContainText(
+				new RegExp(`約${pages.length + assets.length}アセット、約\\d+MB`),
+			);
+			await expect(panel).toContainText(/端末に約\d+MBを保存します/);
+			await panel
+				.getByRole('button', {
+					name: 'オフラインモードを有効化（一括ダウンロード）',
+				})
+				.click();
+			await expect(ready(page)).toBeVisible({ timeout: 90_000 });
+			expect(await cachedBuild(page)).toBe(buildIdOf(swOf.a));
+		});
+
+		await test.step('公開のあとオンラインで1回開くと、変わったファイルだけを取り直す', async () => {
+			current = 'b';
+			requests = [];
+			await page.goto('/json-formatter/');
+			await waitForClientLoadIslands(page);
+			await expect.poll(() => cachedBuild(page)).toBe(buildIdOf(swOf.b));
+			await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+			// 取り直しが済むまで待つ（表示が前の Service Worker の答えのままでないこと）
+			await expect
+				.poll(() =>
+					page.evaluate(
+						async ([name, url]) =>
+							Boolean(await (await caches.open(name)).match(url)),
+						[CACHE_NAME, NEW_ASSET],
+					),
+				)
+				.toBe(true);
+			await expect(ready(page)).toBeVisible();
+
+			const precached = new Set([...pages, ...assets, NEW_ASSET]);
+			const fetched = [...new Set(requests)].filter((path) =>
+				precached.has(path),
+			);
+			// install が入れ直す最低限のページ、開いたページ、中身が変わった3つだけ
+			expect(fetched.sort()).toEqual(
+				[
+					'/',
+					'/offline/',
+					'/json-formatter/',
+					'/hash/',
+					'/data/zipcode/10.json',
+					NEW_ASSET,
+				].sort(),
+			);
+			expect(requests.some((path) => path.startsWith('/vendor/'))).toBe(false);
+		});
+
+		await test.step('公開のあと、開いていないツールもオフラインで開ける', async () => {
+			await context.setOffline(true);
+			await page.goto('/hash/');
+			await expect(page.locator('meta[name="deploy-marker"]')).toHaveAttribute(
+				'content',
+				'B',
+			);
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+				'ハッシュ値計算・確認ツール',
+			);
+			await page.goto('/image-convert/');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+				'画像形式変換',
+			);
+			await page.goto('/zipcode/');
+			await waitForClientLoadIslands(page);
+			await page
+				.getByRole('textbox', { name: '検索する郵便番号' })
+				.fill('1000001');
+			await expect(
+				page.getByText('東京都千代田区千代田B', { exact: true }),
+			).toBeVisible();
+			await context.setOffline(false);
+		});
+
+		await test.step('取り直しに失敗したら「対応済み」と表示せず、ボタンで取り直せる', async () => {
+			current = 'c';
+			failChanged = true;
+			requests = [];
+			await page.goto('/json-formatter/');
+			await waitForClientLoadIslands(page);
+			await expect.poll(() => cachedBuild(page)).toBe(buildIdOf(swOf.c));
+			const stale = page.getByRole('button', {
+				name: 'オフライン保存の更新が必要',
+			});
+			await expect(stale).toBeVisible({ timeout: 60_000 });
+			await expect(ready(page)).toHaveCount(0);
+			// 次のページでも、不完全なあいだは「対応済み」にならない
+			await page.goto('/base64/');
+			await waitForClientLoadIslands(page);
+			await expect(stale).toBeVisible({ timeout: 60_000 });
+			await expect(ready(page)).toHaveCount(0);
+
+			failChanged = false;
+			await stale.click();
+			const panel = page.getByRole('dialog');
+			await expect(panel).toContainText('オフライン保存の更新が必要です');
+			await panel
+				.getByRole('button', { name: '足りないファイルをダウンロード' })
+				.click();
+			await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+
+			await context.setOffline(true);
+			await page.goto('/hash/');
+			await expect(page.locator('meta[name="deploy-marker"]')).toHaveAttribute(
+				'content',
+				'C',
+			);
+		});
+
+		// 保存したキャッシュは1つだけで、前のビルドごとのキャッシュを残していない
+		expect(
+			(await page.evaluate(() => caches.keys())).filter((name) =>
+				name.startsWith('cl-tools-'),
+			),
+		).toEqual([CACHE_NAME]);
+	} finally {
+		await context.close();
+		await new Promise<void>((accept, reject) => {
+			server.close((error) => (error ? reject(error) : accept()));
+			server.closeAllConnections();
+		});
+	}
+});
