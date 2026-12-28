@@ -279,3 +279,51 @@ test('hasPdfSignature: %PDF- で始まらないバイト列は false', () => {
 	assert.ok(!hasPdfSignature(new Uint8Array([0x50, 0x4b, 0x03, 0x04])));
 	assert.ok(!hasPdfSignature(new Uint8Array([])));
 });
+
+test('parsePageRanges: 数字のあいだの空白は区切りとして読む（#1117）', () => {
+	// 取り除くと「12」になり、エラーも出ずに別のページを処理してしまう
+	const pair = parsePageRanges('1 2', 30);
+	assert.ok(pair.ok);
+	assert.deepEqual(pair.ranges, [[1], [2]]);
+	assert.equal(pair.normalizedInput, '1,2');
+
+	const mixed = parsePageRanges('1-2 4', 30);
+	assert.ok(mixed.ok);
+	assert.deepEqual(mixed.ranges, [[1, 2], [4]]);
+
+	const three = parsePageRanges('1 3 5', 200);
+	assert.ok(three.ok);
+	assert.deepEqual(three.ranges, [[1], [3], [5]]);
+
+	// 全角の空白・タブ・改行・全角の数字でも同じ
+	for (const input of ['1　2', '1\t2', '1\n2', '１ ２', '1  2']) {
+		const result = parsePageRanges(input, 30);
+		assert.ok(result.ok, input);
+		assert.deepEqual(result.ranges, [[1], [2]], input);
+	}
+
+	// 「1 0」は 10ページ目ではなく、1ページ目と 0（エラー）
+	const zero = parsePageRanges('1 0', 30);
+	assert.equal(zero.ok, false);
+});
+
+test('parsePageRanges: 記号の前後の空白は、これまでどおり無視する（#1117）', () => {
+	const range = parsePageRanges('2 - 4', 10);
+	assert.ok(range.ok);
+	assert.deepEqual(range.ranges, [[2, 3, 4]]);
+
+	const list = parsePageRanges(' 1 , 3 ', 10);
+	assert.ok(list.ok);
+	assert.deepEqual(list.ranges, [[1], [3]]);
+
+	const open = parsePageRanges('8 -', 10);
+	assert.ok(open.ok);
+	assert.deepEqual(open.ranges, [[8, 9, 10]]);
+
+	const both = parsePageRanges('1 - 2 4 -5', 10);
+	assert.ok(both.ok);
+	assert.deepEqual(both.ranges, [
+		[1, 2],
+		[4, 5],
+	]);
+});

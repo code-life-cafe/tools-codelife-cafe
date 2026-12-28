@@ -10,6 +10,10 @@ import {
 	BYTES_PER_MB,
 	FILE_SIZE_LIMITS_MB,
 } from '../constants.ts';
+import {
+	animatedPngUnsupportedMessage,
+	isAnimatedPng,
+} from './animated-image.ts';
 
 export type MergeInput =
 	| { kind: 'pdf'; name: string; bytes: Uint8Array }
@@ -201,10 +205,22 @@ export async function mergePdfs(
 				merged.addPage(page);
 			}
 		} else {
-			const image =
-				input.mime === 'image/jpeg'
-					? await merged.embedJpg(input.bytes)
-					: await merged.embedPng(input.bytes);
+			// pdf-lib の英語のエラー（Animated PNGs are not supported など）を、
+			// そのまま画面に出さない（#1117）。
+			if (input.mime === 'image/png' && isAnimatedPng(input.bytes)) {
+				throw new Error(animatedPngUnsupportedMessage(input.name));
+			}
+			let image: Awaited<ReturnType<typeof merged.embedPng>>;
+			try {
+				image =
+					input.mime === 'image/jpeg'
+						? await merged.embedJpg(input.bytes)
+						: await merged.embedPng(input.bytes);
+			} catch {
+				throw new Error(
+					`${input.name}: 画像を読み込めませんでした。ファイルが破損している可能性があります。`,
+				);
+			}
 			const width = image.width * PX_TO_PT;
 			const height = image.height * PX_TO_PT;
 			const page = merged.addPage([width, height]);
@@ -223,11 +239,15 @@ export async function mergePdfs(
  * 不正トークンは正規化後文字列内の位置つきでエラーを返す。
  */
 export function parsePageRanges(input: string, pageCount: number): ParseResult {
-	// 全角→半角の正規化: 数字・カンマ・ハイフン類。空白（全角含む）は除去
+	// 全角→半角の正規化: 数字・カンマ・ハイフン類。
+	// 数字と数字のあいだの空白（全角含む）は区切りとして読む（「1 2」は1ページ目と2ページ目。
+	// 取り除くと「12」になり、別のページを黙って処理してしまう。#1117）。
+	// 記号の前後の空白（「2 - 4」「1, 3」）は、これまでどおり取り除く。
 	const normalizedInput = input
 		.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
 		.replace(/[，、]/g, ',')
 		.replace(/[－ー―‐−〜~]/g, '-')
+		.replace(/(\d)[\s　]+(?=\d)/g, '$1,')
 		.replace(/[\s　]+/g, '');
 
 	const errors: Array<{ token: string; index: number; message: string }> = [];

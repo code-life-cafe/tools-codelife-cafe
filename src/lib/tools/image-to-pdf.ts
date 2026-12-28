@@ -12,6 +12,10 @@ import {
 	BYTES_PER_MB,
 	FILE_SIZE_LIMITS_MB,
 } from '../constants.ts';
+import {
+	animatedPngUnsupportedMessage,
+	isAnimatedPng,
+} from './animated-image.ts';
 import { parseExif } from './exif.ts';
 
 export type PageSizeId = 'fit' | 'a4' | 'a3' | 'b5' | 'letter';
@@ -355,6 +359,10 @@ export async function buildImagePdf(
 	const doc = await PDFDocument.create();
 	let done = 0;
 	for (const input of inputs) {
+		// 動く PNG は壊れているわけではないので、原因に合った文を出す（#1117）
+		if (input.mime === 'image/png' && isAnimatedPng(input.bytes)) {
+			throw new Error(animatedPngUnsupportedMessage(input.name));
+		}
 		let image: Awaited<ReturnType<typeof doc.embedPng>>;
 		try {
 			image =
