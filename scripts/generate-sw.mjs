@@ -91,7 +91,13 @@ const contentHash = (data) =>
 // （Issue #1099）。対象はページの HTML と郵便番号データ。`/_astro/` はファイル名に内容の
 // ハッシュが入り、ONNX Runtime は URL に版が入るので、URL が同じなら中身も同じとして扱う。
 // ハッシュのない名前の `/_astro/` のファイルが出てきたら、内容のハッシュを入れる。
-const HASHED_ASTRO_NAME = /[.-][A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+// 末尾の8文字が英小文字と区切りだけのもの（`chunk-settings.js` など）は、ハッシュか単語かを
+// 見分けられないので、内容のハッシュを入れる側に倒す（本物のハッシュだった場合も害はない）。
+const HASHED_ASTRO_NAME = /[.-]([A-Za-z0-9_-]{8})\.[a-z0-9]+$/;
+const hasHashedName = (file) => {
+	const match = HASHED_ASTRO_NAME.exec(file);
+	return match !== null && !/^[a-z_-]+$/.test(match[1]);
+};
 const revisions = {};
 let precacheBytes = 0;
 for (const url of pageURLs) {
@@ -105,7 +111,7 @@ for (const url of pageURLs) {
 }
 for (const file of assetFiles) {
 	const url = `/_astro/${file}`;
-	if (HASHED_ASTRO_NAME.test(file)) {
+	if (hasHashedName(file)) {
 		precacheBytes += (await stat(distFile(url))).size;
 	} else {
 		const data = await readFile(distFile(url));

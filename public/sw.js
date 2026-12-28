@@ -90,9 +90,9 @@ async function fetchAndCache(cache, url) {
 }
 
 // 前の方式のキャッシュから、URL が同じなら中身も同じファイルだけを引き継いで、消す。
-// 引き継げる前のキャッシュが一括ダウンロード済みに見えたら true を返す。
+// 前のキャッシュが一括ダウンロード済みに見えたら、印を書く。引き継ぎや削除の途中で
+// 止められても印を失わないよう、先に書く。
 async function migrateLegacyCaches(cache) {
-	let wanted = false;
 	for (const name of await caches.keys()) {
 		// OCR・文字起こしなど、別用途のキャッシュは保持する。
 		if (!name.startsWith('cl-tools-') || name === CACHE_NAME) continue;
@@ -104,7 +104,7 @@ async function migrateLegacyCaches(cache) {
 				PRECACHE_URLS.length > 0 &&
 				present.length >= PRECACHE_URLS.length * LEGACY_COMPLETE_RATIO
 			) {
-				wanted = true;
+				await cache.put(WANTED_URL, new Response('1'));
 			}
 			const current = await cachedPaths(cache);
 			for (const url of present) {
@@ -119,7 +119,6 @@ async function migrateLegacyCaches(cache) {
 		}
 		await caches.delete(name);
 	}
-	return wanted;
 }
 
 // キャッシュの中身を、このビルドの一覧に合わせる。変わっていないファイルは残し、
@@ -127,8 +126,7 @@ async function migrateLegacyCaches(cache) {
 // 途中で止まっても、状態を最後に書くので、次の起動でやり直せる。
 async function reconcile() {
 	const cache = await caches.open(CACHE_NAME);
-	const wantedByLegacy = await migrateLegacyCaches(cache);
-	if (wantedByLegacy) await cache.put(WANTED_URL, new Response('1'));
+	await migrateLegacyCaches(cache);
 
 	const stored = await cache.match(STATE_URL);
 	const state = stored ? await stored.json().catch(() => null) : null;
@@ -288,6 +286,8 @@ self.addEventListener('message', (event) => {
 						// 一括ダウンロードが進行中か（別のタブが始めたものを含む）
 						filling: filling !== null,
 						cacheName: CACHE_NAME,
+						// どの問い合わせへの答えかをページが見分けるための番号（あれば、そのまま返す）
+						...(event.data.id === undefined ? {} : { id: event.data.id }),
 					});
 				}
 			})(),
@@ -316,7 +316,13 @@ self.addEventListener('fetch', (event) => {
 			openCache().then(async (cache) => {
 				const cached = await cache.match(reqUrl, { ignoreVary: true });
 				if (cached) return cached;
-				const response = await fetch(event.request);
+				// 中身が変わりうる URL は、一括ダウンロードと同じく配信元に確認し直す。
+				const response = await fetch(
+					event.request,
+					REVISION_OF.has(url.pathname + url.search)
+						? { cache: 'no-cache' }
+						: undefined,
+				);
 				if (response.ok) {
 					const clone = response.clone();
 					stripRedirect(clone)
