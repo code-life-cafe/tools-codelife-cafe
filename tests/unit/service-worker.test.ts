@@ -608,3 +608,57 @@ test('#1099: 管理用のキーは、ページとして返さない', async () =
 		assert.equal((await sw.request(path)).responded, false);
 	}
 });
+
+test('#1118: 前の方式のキャッシュを消す途中で止められても、一括ダウンロード済みの印を失わない', async () => {
+	const legacy = new FakeCache();
+	for (const path of urlsOf(buildA)) legacy.set(path, `legacy:${path}`);
+	// 前のキャッシュを消すところで止められた場合を模す
+	class Interrupted extends Map<string, FakeCache> {
+		delete(name: string): boolean {
+			if (name !== CACHE_NAME) throw new Error('stopped');
+			return super.delete(name);
+		}
+	}
+	const storage = new Interrupted([['cl-tools-9412b1ad', legacy]]);
+	const sw = await bootServiceWorker({
+		build: buildB,
+		storage,
+		fetch: serve(buildB),
+	});
+	await sw.installAndActivate();
+	assert.equal(storage.get(CACHE_NAME)?.text(WANTED_URL), '1');
+	// 照合は終わっていない（次の起動でやり直す）
+	assert.equal(storage.get(CACHE_NAME)?.text(STATE_URL), undefined);
+});
+
+test('#1118: 実行時に取得する固定URLのファイルは、配信元に確認し直す', async () => {
+	const storage = new Map([[CACHE_NAME, reconciledCache(buildB)]]);
+	const sw = await bootServiceWorker({
+		build: buildB,
+		storage,
+		fetch: serve(buildB),
+	});
+	const data = await sw.request('/data/zipcode/10.json', 'cors');
+	assert.equal(await data.response?.text(), 'build-b:/data/zipcode/10.json');
+	// 名前にハッシュのあるファイルは、URL が同じなら中身も同じなので確認し直さない
+	await sw.request('/_astro/app.AAAAAAAA.js', 'no-cors');
+	assert.deepEqual(
+		sw.networkRequests.map((entry) => [
+			entry.url.slice(ORIGIN.length),
+			entry.cache,
+		]),
+		[
+			['/data/zipcode/10.json', 'no-cache'],
+			['/_astro/app.AAAAAAAA.js', undefined],
+		],
+	);
+});
+
+test('#1118: 状態の問い合わせに番号があれば、答えにそのまま返す', async () => {
+	const storage = await precachedWithA();
+	const sw = await bootServiceWorker({ build: buildA, storage });
+	const [numbered] = await sw.message({ type: 'CHECK_PRECACHE_STATUS', id: 7 });
+	assert.equal(numbered.id, 7);
+	assert.equal(numbered.isComplete, true);
+	assert.equal((await status(sw)).id, undefined);
+});
