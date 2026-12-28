@@ -402,6 +402,8 @@ export default function RegexTester() {
 							aria-hidden="true"
 						>
 							{highlightNodes}
+							{/* 入力欄は末尾の改行のあとに空の行を描く。同じ高さになるように1行足す（#1089） */}
+							{text.endsWith('\n') && <br />}
 						</div>
 						{/* Actual Textarea（縦リサイズは外枠が担うため無効化） */}
 						<Textarea

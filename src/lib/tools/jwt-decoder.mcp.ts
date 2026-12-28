@@ -25,7 +25,7 @@ export const jwtDecoderMcpTool = defineMcpTool<
 		jwt: {
 			type: 'string',
 			description:
-				'JWT token string. A leading "Authorization:" or "Bearer", surrounding quotes and line breaks are stripped. / JWTトークン文字列。先頭の「Authorization:」「Bearer」、前後の引用符、改行は外して読む',
+				'JWT token string. A leading "Authorization:" or "Bearer", surrounding quotes and line breaks are stripped. When other text surrounds the token (header lines after it, a curl command, a JSON value, a URL), only the JWT part is read. / JWTトークン文字列。先頭の「Authorization:」「Bearer」、前後の引用符、改行は外して読む。前後に別の文字があるとき（後ろに続くヘッダーの行、curl のコマンド、JSON の値、URL など）は、JWT の部分だけを取り出して読む',
 		},
 	},
 	returns: {
@@ -45,7 +45,7 @@ export const jwtDecoderMcpTool = defineMcpTool<
 		notices: {
 			type: 'array',
 			description:
-				'What was stripped from the pasted value before decoding (Authorization:, Bearer, quotes, line breaks). Empty when nothing was stripped. / デコードの前に外したもの（Authorization:、Bearer、引用符、改行）。何も外していなければ空',
+				'What was stripped from the pasted value before decoding (Authorization:, Bearer, quotes, line breaks, surrounding text). Empty when nothing was stripped. / デコードの前に外したもの（Authorization:、Bearer、引用符、改行、前後の文字）。何も外していなければ空',
 		},
 	},
 	annotations: { readOnlyHint: true },
