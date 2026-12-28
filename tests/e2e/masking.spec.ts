@@ -50,6 +50,44 @@ test.describe('Personal Info Masking Tool', () => {
 		await expect(page.locator('#mask-highlight-overlay mark')).toHaveCount(3);
 	});
 
+	test('長い文章の末尾で改行しても、色付けの重ね書きが入力欄と同じ位置までスクロールする（#1085）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const toolPage = createToolPage('masking');
+		await toolPage.goto();
+
+		// 色付けは入力より後回しにしている。入力欄が先にスクロールしても、重ね書きが追いつくこと
+		const input = page.locator('#masking-input-textarea');
+		const line = '山田太郎 (yamada@example.com) 090-1234-5678\n';
+		await input.fill(line.repeat(1200));
+		await input.press('Control+End');
+		const positions = () =>
+			page.evaluate(() => {
+				const textarea = document.getElementById('masking-input-textarea');
+				const overlay = document.getElementById('mask-highlight-overlay');
+				return {
+					textarea: Math.round(textarea?.scrollTop ?? -1),
+					overlay: Math.round(overlay?.scrollTop ?? -2),
+				};
+			});
+		await expect
+			.poll(async () => (await positions()).textarea)
+			.toBeGreaterThan(1000);
+
+		for (let i = 0; i < 5; i++) {
+			await page.keyboard.press('Enter');
+			await page.keyboard.type('test@example.com');
+		}
+		await expect(input).toHaveValue(/test@example\.com$/);
+		// 後回しの色付けが最後の入力まで終わるのを待つ（追加した5件のメールアドレスが帯になる）
+		await expect(page.locator('#mask-highlight-overlay mark')).toHaveCount(
+			1200 * 2 + 5,
+		);
+		const settled = await positions();
+		expect(settled.overlay).toBe(settled.textarea);
+	});
+
 	test('input and output textareas allow vertical resize with min/max height on desktop', async ({
 		page,
 		createToolPage,
