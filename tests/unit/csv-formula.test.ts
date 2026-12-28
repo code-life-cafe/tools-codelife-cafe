@@ -39,3 +39,33 @@ test('符号付きの数値・電話番号と通常の文字列は変えない',
 		assert.equal(neutralizeCsvFormula(value), value);
 	}
 });
+
+test('isCsvFormulaLike は、neutralizeCsvFormula が書き換える値とちょうど一致する', async () => {
+	const { isCsvFormulaLike } = await import(
+		'../../src/lib/tools/csv-formula.ts'
+	);
+	for (const value of [
+		'=1+1',
+		'+1+1',
+		'-1+1',
+		'@SUM(1,1)',
+		'\t=1+1',
+		'\n=1+1',
+		'＝1+1',
+		'',
+		'-100',
+		'+81 90-1234-5678',
+		'a=1+1',
+		"'=1+1",
+		' =1+1',
+	]) {
+		assert.equal(
+			isCsvFormulaLike(value),
+			neutralizeCsvFormula(value) !== value,
+			JSON.stringify(value),
+		);
+	}
+	assert.equal(isCsvFormulaLike('=1+1'), true);
+	assert.equal(isCsvFormulaLike('-100'), false);
+	assert.equal(isCsvFormulaLike(' =1+1'), false);
+});

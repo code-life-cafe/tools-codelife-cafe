@@ -148,6 +148,14 @@ export function ConvertOptionsPanel({
 							checked={withBom}
 							onCheckedChange={onWithBomChange}
 						/>
+						<OptionSwitch
+							id="opt-neutralize-formulas"
+							label="数式を無効化（= + - @ で始まるセルの先頭に ' を付ける）"
+							checked={jsonOpts.neutralizeFormulas === true}
+							onCheckedChange={(v) =>
+								onJsonOptsChange({ ...jsonOpts, neutralizeFormulas: v })
+							}
+						/>
 					</>
 				) : (
 					<>
