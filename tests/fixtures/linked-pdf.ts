@@ -19,6 +19,20 @@ export type FixtureOptions = {
 	unreadableFirstPage?: boolean;
 	/** 1ページ目は、自分の Resources を持たないフォームXObject を通して2枚目の画像を描く */
 	nestedForm?: boolean;
+	/** 1ページ目は、共有の Resources を自分の Resources として持つフォームXObject を通して1枚目の画像を描く */
+	formWithOwnResources?: boolean;
+	/** 入力欄の見た目（AP）が、共有の Resources を自分の Resources として持つ */
+	appearanceSharesResources?: boolean;
+	/**
+	 * 1ページ目の注釈に、フォームの項目やほかのページの注釈を指す項目を足す
+	 * （アクション、追加のアクション、署名の値、ほかのページの注釈への返信）。
+	 * 2ページ目の注釈には NOTE-MARKER-2 が入る。Web サイトへのリンクも1つ足す。
+	 */
+	annotationReferences?: boolean;
+	/** 1ページ目に、ほかのファイルへ移動するリンク（行き先の名前は p3）を足す */
+	remoteLink?: boolean;
+	/** 1ページ目の Annots を、配列でない形にする */
+	malformedAnnots?: boolean;
 	/** リンクの行き先を名前で持つ（dests: カタログの Dests、tree: Names の Dests） */
 	namedDestinations?: 'dests' | 'tree';
 };
@@ -69,9 +83,20 @@ export async function makeFixture(
 			),
 		);
 	}
+	const ownResourcesForm = options.formWithOwnResources
+		? context.stream('q 10 0 0 10 0 0 cm /Im1 Do Q', {
+				Type: 'XObject',
+				Subtype: 'Form',
+				BBox: [0, 0, 200, 200],
+			})
+		: undefined;
+	if (ownResourcesForm) {
+		xobjects.set(PDFName.of('Fm1'), context.register(ownResourcesForm));
+	}
 	const resources = context.register(
 		context.obj({ Font: fonts, XObject: xobjects }),
 	);
+	ownResourcesForm?.dict.set(PDFName.of('Resources'), resources);
 
 	// 名前つきの行き先（p1・p2・p3）
 	const named = options.namedDestinations;
@@ -130,9 +155,14 @@ export async function makeFixture(
 			}),
 		);
 
+	let note2: PDFRef | undefined;
+	let pendingFirstPageAnnots: ReturnType<typeof context.obj> | undefined;
 	pages.forEach((page, i) => {
 		const n = i + 1;
-		const draw = n === 1 && options.nestedForm ? '/Fm1 Do' : `/Im${n} Do`;
+		const draw =
+			n === 1 && (options.nestedForm || options.formWithOwnResources)
+				? '/Fm1 Do'
+				: `/Im${n} Do`;
 		const body = `BT /F${n} 12 Tf 20 100 Td (TEXT-MARKER-${n}) Tj ET q 10 0 0 10 0 0 cm ${draw} Q`;
 		const contents =
 			n === 1 && options.unreadableFirstPage
@@ -146,6 +176,7 @@ export async function makeFixture(
 				Type: 'XObject',
 				Subtype: 'Form',
 				BBox: [0, 0, 20, 20],
+				...(options.appearanceSharesResources ? { Resources: resources } : {}),
 			}),
 		);
 		const widget = context.register(
@@ -173,8 +204,84 @@ export async function makeFixture(
 			annots.push(link(page.ref, { Dest: destination(0, 'Fit') }));
 		}
 		annots.push(widget);
-		page.node.set(PDFName.of('Annots'), annots);
+		if (n === 1 && options.remoteLink) {
+			annots.push(
+				link(page.ref, {
+					A: {
+						S: 'GoToR',
+						F: lib.PDFString.of('other.pdf'),
+						D: lib.PDFString.of('p3'),
+					},
+				}),
+			);
+		}
+		if (options.annotationReferences) {
+			if (n === 2) {
+				note2 = context.register(
+					context.obj({
+						Type: 'Annot',
+						Subtype: 'Text',
+						Rect: [150, 150, 170, 170],
+						Contents: lib.PDFString.of('NOTE-MARKER-2'),
+					}),
+				);
+				annots.push(note2);
+			}
+			if (n === 1) pendingFirstPageAnnots = annots;
+		}
+		page.node.set(
+			PDFName.of('Annots'),
+			n === 1 && options.malformedAnnots ? context.obj({}) : annots,
+		);
 	});
+	if (pendingFirstPageAnnots && note2) {
+		const reset = { S: 'ResetForm', Fields: [fieldRef] };
+		const first = pages[0].ref;
+		const annot = (entries: Record<string, unknown>) =>
+			context.register(
+				context.obj({ Type: 'Annot', Rect: [0, 30, 50, 50], ...entries }),
+			);
+		// ボタン: アクションと追加のアクションが、フォームの項目を指す
+		pendingFirstPageAnnots.push(
+			annot({
+				Subtype: 'Widget',
+				FT: 'Btn',
+				P: first,
+				A: reset,
+				AA: { U: { S: 'Hide', T: fieldRef } },
+			}),
+		);
+		// 署名の欄: 値が、文書の全体（カタログ）を指す
+		pendingFirstPageAnnots.push(
+			annot({
+				Subtype: 'Widget',
+				FT: 'Sig',
+				P: first,
+				V: { Type: 'Sig', Reference: [{ Data: doc.catalog }] },
+			}),
+		);
+		// Web サイトへのリンク: 続きのアクションが、フォームの項目を指す
+		pendingFirstPageAnnots.push(
+			annot({
+				Subtype: 'Link',
+				P: first,
+				A: {
+					S: 'URI',
+					URI: lib.PDFString.of('https://example.com/'),
+					Next: reset,
+				},
+			}),
+		);
+		// メモ: 2ページ目のメモへの返信
+		pendingFirstPageAnnots.push(
+			annot({
+				Subtype: 'Text',
+				P: first,
+				Contents: lib.PDFString.of('NOTE-MARKER-1'),
+				IRT: note2,
+			}),
+		);
+	}
 
 	// 記事のつながり（1ページ目から2ページ目へ続く）
 	const bead1 = context.obj({ Type: 'Bead', P: pages[0].ref });

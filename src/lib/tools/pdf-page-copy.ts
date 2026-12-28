@@ -4,7 +4,8 @@
 // - 選んだページ同士のリンクは、写したあとのページを指す。
 // - 選んでいないページへのリンクは外す。
 // - 名前で行き先を持つリンク（/Dest /名前）は、ページを直接指す形に直して写す。
-// - 分割では、選んだページが使っていない画像・フォントを写さない。フォームの入力欄は見た目だけを写す。
+// - 分割では、選んだページが使っていない画像・フォントを写さない（入れ子の Resources も同じ）。
+//   フォームの入力欄は見た目と値だけを写し、アクションはリンクとして働くものだけを写す。
 //
 // 写すあいだだけ元の文書を書き換え、終わったら元に戻す（1つの元から何度も写せるようにするため）。
 
@@ -23,8 +24,8 @@ type PdfLib = typeof import('pdf-lib');
 
 export type CopyPagesOptions = {
 	/**
-	 * 一部のページだけを取り出すとき（分割）は true。選んでいないページと、
-	 * 選んだページが使わない画像・フォームの項目を、写す対象から外す。
+	 * 一部のページだけを取り出すとき（分割）は true。出力を、選んだページと、
+	 * そのページが使うものだけにする。
 	 */
 	isolate: boolean;
 };
@@ -130,43 +131,97 @@ function decodeStream(lib: PdfLib, stream: PDFStream): Uint8Array | null {
 	}
 }
 
+/** Resources を間引くあいだの控え */
+type PruneState = {
+	lib: PdfLib;
+	undo: UndoLog;
+	/** 自分の Resources を間引き終えたストリーム */
+	pruned: Set<PDFObject>;
+	/** たどれる残りの回数 */
+	budget: number;
+};
+
+/** 名前を持つ種類のうち、指す先が内容（描く命令）を持つもの */
+const CONTENT_CATEGORIES = ['XObject', 'Pattern', 'ExtGState'] as const;
+
 /**
- * ページの内容が使う名前を集める。読めないストリームがあるとき、
- * 判定できない作りのときは null（何も外さない）。
+ * Resources の項目が指す、内容を持つストリーム（フォームXObject・タイリングパターン・
+ * 透明のマスクの G）を返す。画像など、内容を持たないものは undefined。
+ */
+function contentStreamOf(
+	lib: PdfLib,
+	context: PDFDict['context'],
+	category: (typeof CONTENT_CATEGORIES)[number],
+	value: PDFObject,
+): PDFStream | undefined {
+	const { PDFDict, PDFName, PDFStream } = lib;
+	let target = context.lookup(value);
+	if (category === 'ExtGState') {
+		const mask =
+			target instanceof PDFDict
+				? target.lookup(PDFName.of('SMask'))
+				: undefined;
+		target = mask instanceof PDFDict ? mask.lookup(PDFName.of('G')) : undefined;
+	}
+	if (!(target instanceof PDFStream)) return undefined;
+	if (
+		category === 'XObject' &&
+		target.dict.lookup(PDFName.of('Subtype')) !== PDFName.of('Form')
+	) {
+		return undefined;
+	}
+	return target;
+}
+
+/**
+ * 内容が使う名前を集める。自分の Resources を持たないフォームXObject・パターン・マスクは、
+ * 同じ Resources を使うので、中身もたどって名前を足す。
+ * 読めないストリームがあるとき、判定できない作りのときは null（何も外さない）。
  */
 function collectUsedNames(
-	lib: PdfLib,
-	page: PDFPage,
+	state: PruneState,
+	contents: readonly PDFStream[],
 	resources: PDFDict,
 ): Set<string> | null {
-	const { PDFArray, PDFDict, PDFName, PDFStream } = lib;
-	const context = page.doc.context;
+	const { lib } = state;
+	const { PDFDict, PDFName } = lib;
+	const context = resources.context;
 	const names = new Set<string>();
-
-	const contents = page.node.Contents();
-	const streams: PDFStream[] = [];
-	if (contents instanceof PDFStream) {
-		streams.push(contents);
-	} else if (contents instanceof PDFArray) {
-		for (let i = 0; i < contents.size(); i++) {
-			const item = contents.lookup(i);
-			if (!(item instanceof PDFStream)) return null;
-			streams.push(item);
-		}
-	} else if (contents !== undefined) {
-		return null;
-	}
-	for (const stream of streams) {
+	for (const stream of contents) {
 		const bytes = decodeStream(lib, stream);
 		if (!bytes) return null;
 		collectNameTokens(bytes, names);
 	}
 
-	// Type3 フォントが自分の Resources を持たないときは、ページの Resources を使う。
+	const visited = new Set<PDFObject>();
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const category of CONTENT_CATEGORIES) {
+			const dict = resources.lookup(PDFName.of(category));
+			if (!(dict instanceof PDFDict)) continue;
+			for (const [key, value] of dict.entries()) {
+				if (!names.has(latin1(key.asBytes()))) continue;
+				const target = contentStreamOf(lib, context, category, value);
+				if (!target || visited.has(target)) continue;
+				visited.add(target);
+				if (target.dict.has(PDFName.of('Resources'))) continue;
+				if (--state.budget < 0) return null;
+				const bytes = decodeStream(lib, target);
+				if (!bytes) return null;
+				const before = names.size;
+				collectNameTokens(bytes, names);
+				if (names.size > before) grew = true;
+			}
+		}
+	}
+
+	// 使っている Type3 フォントが自分の Resources を持たないときは、同じ Resources を使う。
 	// 文字の形の中で使う名前までは追わないので、何も外さない。
 	const fonts = resources.lookup(PDFName.of('Font'));
 	if (fonts instanceof PDFDict) {
-		for (const [, value] of fonts.entries()) {
+		for (const [key, value] of fonts.entries()) {
+			if (!names.has(latin1(key.asBytes()))) continue;
 			const font = context.lookup(value);
 			if (
 				font instanceof PDFDict &&
@@ -177,58 +232,23 @@ function collectUsedNames(
 			}
 		}
 	}
-
-	// 自分の Resources を持たないフォームXObject・パターンは、ページの Resources を使う。
-	// 使われているものの中身もたどって、名前を足す。
-	const visited = new Set<PDFObject>();
-	let budget = MAX_NESTED_STREAMS;
-	let grew = true;
-	while (grew) {
-		grew = false;
-		for (const category of ['XObject', 'Pattern', 'ExtGState']) {
-			const dict = resources.lookup(PDFName.of(category));
-			if (!(dict instanceof PDFDict)) continue;
-			for (const [key, value] of dict.entries()) {
-				if (!names.has(latin1(key.asBytes()))) continue;
-				let target = context.lookup(value);
-				if (category === 'ExtGState') {
-					// 透明のマスク（SMask の G）は、フォームXObject と同じ扱いにする
-					const mask =
-						target instanceof PDFDict
-							? target.lookup(PDFName.of('SMask'))
-							: undefined;
-					target =
-						mask instanceof PDFDict ? mask.lookup(PDFName.of('G')) : undefined;
-				}
-				if (!(target instanceof PDFStream) || visited.has(target)) continue;
-				visited.add(target);
-				if (target.dict.has(PDFName.of('Resources'))) continue;
-				const subtype = target.dict.lookup(PDFName.of('Subtype'));
-				if (category === 'XObject' && subtype !== PDFName.of('Form')) continue;
-				if (category === 'Pattern' && target.dict.has(PDFName.of('Shading')))
-					continue;
-				if (--budget < 0) return null;
-				const bytes = decodeStream(lib, target);
-				if (!bytes) return null;
-				const before = names.size;
-				collectNameTokens(bytes, names);
-				if (names.size > before) grew = true;
-			}
-		}
-	}
 	return names;
 }
 
 /**
- * ページの Resources から、内容に名前が出てこない画像・フォームXObject・パターン・フォントなどを外した写しを作る。
+ * Resources から、内容に名前が出てこない画像・フォームXObject・パターン・フォントなどを外した写しを作る。
+ * 残したもののうち、自分の Resources を持つものは、その中も同じに間引く。
  * 外すものがないとき、判定できないときは null（元のまま写す）。
  */
-function buildPrunedResources(lib: PdfLib, page: PDFPage): PDFDict | null {
-	const { PDFDict } = lib;
-	const context = page.doc.context;
-	const resources = page.node.Resources();
-	if (!(resources instanceof PDFDict)) return null;
-	const used = collectUsedNames(lib, page, resources);
+function pruneResources(
+	state: PruneState,
+	contents: readonly PDFStream[],
+	resources: PDFDict,
+): PDFDict | null {
+	const { lib } = state;
+	const { PDFDict, PDFName } = lib;
+	const context = resources.context;
+	const used = collectUsedNames(state, contents, resources);
 	if (!used) return null;
 
 	let removed = false;
@@ -249,7 +269,87 @@ function buildPrunedResources(lib: PdfLib, page: PDFPage): PDFDict | null {
 		}
 		pruned.set(key, kept);
 	}
+
+	for (const category of CONTENT_CATEGORIES) {
+		const dict = pruned.lookup(PDFName.of(category));
+		if (!(dict instanceof PDFDict)) continue;
+		for (const [, value] of dict.entries()) {
+			const target = contentStreamOf(lib, context, category, value);
+			if (target) pruneStreamResources(state, target);
+		}
+	}
 	return removed ? pruned : null;
+}
+
+/** 内容を持つストリーム（フォームXObject など）が自分の Resources を持つとき、その中を間引く */
+function pruneStreamResources(state: PruneState, stream: PDFStream): void {
+	const { PDFDict, PDFName } = state.lib;
+	if (state.pruned.has(stream)) return;
+	state.pruned.add(stream);
+	if (--state.budget < 0) return;
+	const own = stream.dict.lookup(PDFName.of('Resources'));
+	if (!(own instanceof PDFDict)) return;
+	const pruned = pruneResources(state, [stream], own);
+	if (pruned) {
+		setEntry(state.undo, stream.dict, PDFName.of('Resources'), pruned);
+	}
+}
+
+/** ページの Resources と、注釈の見た目（AP）の Resources を間引く */
+function prunePageResources(
+	state: PruneState,
+	page: PDFPage,
+	annots: readonly PDFDict[],
+): void {
+	const { PDFArray, PDFDict, PDFName, PDFStream } = state.lib;
+	const context = page.doc.context;
+
+	const resources = lookupOrUndefined(() => page.node.Resources());
+	const contents = context.lookup(page.node.get(PDFName.of('Contents')));
+	const streams: PDFStream[] = [];
+	let readable = true;
+	if (contents instanceof PDFStream) {
+		streams.push(contents);
+	} else if (contents instanceof PDFArray) {
+		for (let i = 0; i < contents.size(); i++) {
+			const item = contents.lookup(i);
+			if (item instanceof PDFStream) streams.push(item);
+			else readable = false;
+		}
+	} else if (contents !== undefined) {
+		readable = false;
+	}
+	if (resources instanceof PDFDict && readable) {
+		const pruned = pruneResources(state, streams, resources);
+		if (pruned) {
+			setEntry(state.undo, page.node, PDFName.of('Resources'), pruned);
+		}
+	}
+
+	for (const annot of annots) {
+		const appearance = annot.lookup(PDFName.of('AP'));
+		if (!(appearance instanceof PDFDict)) continue;
+		for (const [, value] of appearance.entries()) {
+			const target = context.lookup(value);
+			if (target instanceof PDFStream) {
+				pruneStreamResources(state, target);
+			} else if (target instanceof PDFDict) {
+				for (const [, inner] of target.entries()) {
+					const stream = context.lookup(inner);
+					if (stream instanceof PDFStream) pruneStreamResources(state, stream);
+				}
+			}
+		}
+	}
+}
+
+/** pdf-lib の読み出しは、型の合わない PDF で例外を投げる。そのときは undefined として扱う */
+function lookupOrUndefined<T>(read: () => T): T | undefined {
+	try {
+		return read();
+	} catch {
+		return undefined;
+	}
 }
 
 type NamedDestinations = Map<string, PDFArray>;
@@ -343,8 +443,13 @@ function findPageDestination(
 		key: PDFName;
 		via: 'Dest' | 'A';
 	}> = [{ holder: annot, key: PDFName.of('Dest'), via: 'Dest' }];
+	// アクションは、この文書の中へ移動するもの（GoTo）だけを扱う。
+	// ほかのファイルへ移動するもの（GoToR など）の D は、この文書の行き先ではない
 	const action = context.lookup(annot.get(PDFName.of('A')));
-	if (action instanceof PDFDict) {
+	if (
+		action instanceof PDFDict &&
+		action.lookup(PDFName.of('S')) === PDFName.of('GoTo')
+	) {
 		candidates.push({ holder: action, key: PDFName.of('D'), via: 'A' });
 	}
 	for (const { holder, key, via } of candidates) {
@@ -360,6 +465,104 @@ function findPageDestination(
 	return null;
 }
 
+/** 分割のあとも残す、入力欄（Widget）の項目。見た目と、その場で読める値だけにする */
+const WIDGET_KEYS = new Set([
+	'Type',
+	'Subtype',
+	'Rect',
+	'AP',
+	'AS',
+	'F',
+	'Border',
+	'BS',
+	'MK',
+	'C',
+	'H',
+	'Contents',
+	'NM',
+	'M',
+	'OC',
+	'StructParent',
+	'FT',
+	'T',
+	'TU',
+	'TM',
+	'Ff',
+	'V',
+	'DV',
+	'DA',
+	'Q',
+	'MaxLen',
+	'Opt',
+	'A',
+]);
+
+/** 分割のあとも残すアクションの種類（リンクとして働くもの） */
+const KEPT_ACTIONS = new Set([
+	'URI',
+	'GoTo',
+	'GoToR',
+	'GoToE',
+	'Named',
+	'Launch',
+]);
+
+/** ほかの注釈を指す項目。指す先が、選んだページの注釈でなければ外す */
+const ANNOTATION_LINK_KEYS = ['Popup', 'IRT', 'Parent'];
+
+/**
+ * 分割で写す注釈を、選んだページの中で閉じたものにする。
+ * 入力欄は見た目と値だけを残し、アクションはリンクとして働くものだけを残す。
+ */
+function isolateAnnotation(
+	lib: PdfLib,
+	annot: PDFDict,
+	selectedAnnots: Set<PDFObject>,
+	undo: UndoLog,
+): void {
+	const { PDFDict, PDFName, PDFRef, PDFStream } = lib;
+	const context = annot.context;
+	const remove = (dict: PDFDict, key: string) => {
+		if (dict.has(PDFName.of(key)))
+			setEntry(undo, dict, PDFName.of(key), undefined);
+	};
+
+	if (annot.lookup(PDFName.of('Subtype')) === PDFName.of('Widget')) {
+		for (const [key] of annot.entries()) {
+			if (!WIDGET_KEYS.has(latin1(key.asBytes()))) {
+				setEntry(undo, annot, key, undefined);
+			}
+		}
+		for (const key of ['V', 'DV']) {
+			const value = context.lookup(annot.get(PDFName.of(key)));
+			if (value instanceof PDFDict || value instanceof PDFStream) {
+				remove(annot, key);
+			}
+		}
+	} else {
+		for (const key of ANNOTATION_LINK_KEYS) {
+			const value = annot.get(PDFName.of(key));
+			if (value instanceof PDFRef && !selectedAnnots.has(value)) {
+				remove(annot, key);
+			}
+		}
+	}
+
+	remove(annot, 'AA');
+	const action = context.lookup(annot.get(PDFName.of('A')));
+	if (action instanceof PDFDict) {
+		const kind = action.lookup(PDFName.of('S'));
+		if (kind instanceof PDFName && KEPT_ACTIONS.has(latin1(kind.asBytes()))) {
+			remove(action, 'Next');
+			remove(action, 'SD');
+		} else {
+			remove(annot, 'A');
+		}
+	} else if (action !== undefined) {
+		remove(annot, 'A');
+	}
+}
+
 /**
  * 選んだページを写す前の準備。リンクの付け替えの控えを返す。
  * 元の文書への書き換えは、すべて undo に積む。
@@ -369,40 +572,39 @@ function prepareSelectedPage(
 	page: PDFPage,
 	pageRefs: Set<PDFRef>,
 	selected: Set<PDFRef>,
+	selectedAnnots: Set<PDFObject>,
 	named: NamedDestinations,
 	options: CopyPagesOptions,
-	undo: UndoLog,
+	prune: PruneState,
 ): LinkFixup[] {
 	const { PDFArray, PDFDict, PDFName, PDFNull } = lib;
+	const { undo } = prune;
 	const context = page.doc.context;
 	const fixups: LinkFixup[] = [];
+	const keptAnnots: PDFDict[] = [];
 
-	// 記事のつながり（ほかのページへ続く）は、写したあとの文書では使えないので外す
+	// 記事のつながり（ページをまたぐ読み順）は、写したあとの文書には持っていかない
 	if (page.node.has(PDFName.of('B'))) {
 		setEntry(undo, page.node, PDFName.of('B'), undefined);
 	}
 
-	const annots = page.node.Annots();
+	const annots = context.lookup(page.node.get(PDFName.of('Annots')));
 	if (annots instanceof PDFArray) {
 		const kept = PDFArray.withContext(context);
 		for (let i = 0; i < annots.size(); i++) {
 			const entry = annots.get(i);
 			const annot = context.lookup(entry);
 			if (!(annot instanceof PDFDict)) {
-				kept.push(entry);
+				// 分割では、形の分からない項目は持っていかない
+				if (!options.isolate) kept.push(entry);
 				continue;
 			}
-			// 注釈から元のページへの参照は、たどるとページをもう一度写してしまう。なくてもよい項目
+			// 注釈からページへの参照は、なくてもよい項目。写したあとのページの Annots から分かる
 			if (annot.has(PDFName.of('P'))) {
 				setEntry(undo, annot, PDFName.of('P'), undefined);
 			}
-			// フォームの項目は、親をたどるとほかのページの入力欄まで写る。見た目だけを写す
-			if (
-				options.isolate &&
-				annot.lookup(PDFName.of('Subtype')) === PDFName.of('Widget') &&
-				annot.has(PDFName.of('Parent'))
-			) {
-				setEntry(undo, annot, PDFName.of('Parent'), undefined);
+			if (options.isolate) {
+				isolateAnnotation(lib, annot, selectedAnnots, undo);
 			}
 			const destination = findPageDestination(lib, annot, pageRefs, named);
 			if (destination) {
@@ -422,21 +624,21 @@ function prepareSelectedPage(
 				});
 			}
 			kept.push(entry);
+			keptAnnots.push(annot);
 		}
 		setEntry(undo, page.node, PDFName.of('Annots'), kept);
+	} else if (annots !== undefined && options.isolate) {
+		setEntry(undo, page.node, PDFName.of('Annots'), undefined);
 	}
 
-	if (options.isolate) {
-		const pruned = buildPrunedResources(lib, page);
-		if (pruned) setEntry(undo, page.node, PDFName.of('Resources'), pruned);
-	}
+	if (options.isolate) prunePageResources(prune, page, keptAnnots);
 	return fixups;
 }
 
 /**
  * src の indices（0始まり）のページを out へ写して返す（out への追加は呼び出し側）。
- * pdf-lib の copyPages は、ページからたどれるものをすべて写す。そのままだと、リンクの行き先や
- * 共有の Resources を通じて、選んでいないページの中身まで写るので、写す前に切り離す。
+ * 写す前に、選んだページを、その中で閉じたものにする（リンクの行き先・注釈・Resources）。
+ * 写し終えたら、リンクの行き先を新しいページへ付け替え、元の文書を元に戻す。
  */
 export async function copyPagesIsolated(
 	lib: PdfLib,
@@ -451,17 +653,32 @@ export async function copyPagesIsolated(
 	const selected = new Set(indices.map((index) => srcPages[index].ref));
 	const named = readNamedDestinations(lib, src);
 	const undo: UndoLog = [];
+	const prune: PruneState = {
+		lib,
+		undo,
+		pruned: new Set(),
+		budget: MAX_NESTED_STREAMS,
+	};
 	const fixupsBySource = new Map<number, LinkFixup[]>();
 
 	try {
 		if (options.isolate) {
-			// 選んでいないページは、中身のない殻にする。どこかからたどられて写っても、中身は入らない
+			// 選んでいないページは、写すあいだだけ中身のない殻にする
 			for (const page of srcPages) {
 				if (selected.has(page.ref)) continue;
 				for (const [key] of page.node.entries()) {
 					setEntry(undo, page.node, key, undefined);
 				}
 			}
+		}
+		// 選んだページの注釈（ほかの注釈を指す項目が、この中に収まっているかを見るため）
+		const selectedAnnots = new Set<PDFObject>();
+		for (const index of new Set(indices)) {
+			const annots = src.context.lookup(
+				srcPages[index].node.get(PDFName.of('Annots')),
+			);
+			if (!(annots instanceof PDFArray)) continue;
+			for (let i = 0; i < annots.size(); i++) selectedAnnots.add(annots.get(i));
 		}
 		for (const index of new Set(indices)) {
 			fixupsBySource.set(
@@ -471,9 +688,10 @@ export async function copyPagesIsolated(
 					srcPages[index],
 					pageRefs,
 					selected,
+					selectedAnnots,
 					named,
 					options,
-					undo,
+					prune,
 				),
 			);
 		}
@@ -489,7 +707,7 @@ export async function copyPagesIsolated(
 			}
 		});
 		indices.forEach((index, outIndex) => {
-			const annots = copied[outIndex].node.Annots();
+			const annots = lookupOrUndefined(() => copied[outIndex].node.Annots());
 			if (!(annots instanceof PDFArray)) return;
 			for (const fixup of fixupsBySource.get(index) ?? []) {
 				const annot = annots.lookup(fixup.annotIndex);

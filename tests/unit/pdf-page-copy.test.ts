@@ -207,3 +207,97 @@ for (const kind of ['dests', 'tree'] as const) {
 		);
 	});
 }
+
+test('分割: 自分の Resources を持つフォームXObject の中も、使う画像だけにする', async () => {
+	const [result] = await splitPdf(
+		await makeFixture({ formWithOwnResources: true }),
+		[[1]],
+	);
+	const { doc, dump, pageObjects } = await inspect(result.bytes);
+	assert.equal(pageObjects, 1);
+	assertOnlyPages(dump, [1]);
+	const form = doc
+		.getPage(0)
+		.node.Resources()
+		?.lookup(PDFName.of('XObject'), Dict)
+		.lookup(PDFName.of('Fm1'), PDFStream);
+	assert.deepEqual(
+		form?.dict
+			.lookup(PDFName.of('Resources'), Dict)
+			.lookup(PDFName.of('XObject'), Dict)
+			.keys()
+			.map((key) => key.decodeText()),
+		['Im1'],
+	);
+});
+
+test('分割: 入力欄の見た目が持つ Resources も、使うものだけにする', async () => {
+	const results = await splitPdf(
+		await makeFixture({ appearanceSharesResources: true }),
+		[[1], [3]],
+	);
+	assertOnlyPages((await inspect(results[0].bytes)).dump, [1]);
+	assertOnlyPages((await inspect(results[1].bytes)).dump, [3]);
+});
+
+test('分割: 注釈は選んだページの中で閉じる（アクションはリンクとして働くものだけ、入力欄は見た目と値だけ）', async () => {
+	const fixture = await makeFixture({ annotationReferences: true });
+	const [first, both] = await splitPdf(fixture, [[1], [1, 2]]);
+	const one = await inspect(first.bytes);
+	assert.equal(one.pageObjects, 1);
+	assertOnlyPages(one.dump, [1]);
+	assert.ok(one.dump.includes('NOTE-MARKER-1'));
+	assert.ok(!one.dump.includes('NOTE-MARKER-2'));
+	assert.ok(!one.dump.includes('ResetForm'));
+	assert.ok(!one.dump.includes('/Hide'));
+	assert.ok(!one.dump.includes('/AcroForm'));
+	// Web サイトへのリンクは残る
+	const web = linksOf(one.doc, 0).map((l) =>
+		l.lookupMaybe(PDFName.of('A'), Dict)?.lookup(PDFName.of('URI'))?.toString(),
+	);
+	assert.ok(web.includes('(https://example.com/)'));
+
+	// 返信先のメモがあるページも選んだときは、返信のつながりを保つ
+	const two = await inspect(both.bytes);
+	assert.equal(two.pageObjects, 2);
+	assertOnlyPages(two.dump, [1, 2]);
+	assert.ok(two.dump.includes('NOTE-MARKER-2'));
+	assert.ok(two.dump.includes('/IRT'));
+});
+
+test('ほかのファイルへ移動するリンクは、行き先の名前が同じでもそのまま残す', async () => {
+	const fixture = await makeFixture({
+		remoteLink: true,
+		namedDestinations: 'tree',
+	});
+	const [split] = await splitPdf(fixture, [[1]]);
+	const merged = await mergePdfs([
+		{ kind: 'pdf', name: 'a.pdf', bytes: fixture },
+		{ kind: 'pdf', name: 'b.pdf', bytes: fixture },
+	]);
+	for (const bytes of [split.bytes, merged]) {
+		const { doc } = await inspect(bytes);
+		const remote = linksOf(doc, 0)
+			.map((l) => l.lookupMaybe(PDFName.of('A'), Dict))
+			.filter((a) => a?.lookup(PDFName.of('S')) === PDFName.of('GoToR'));
+		assert.equal(remote.length, 1);
+		assert.equal(remote[0]?.lookup(PDFName.of('D'))?.toString(), '(p3)');
+		assert.equal(remote[0]?.lookup(PDFName.of('F'))?.toString(), '(other.pdf)');
+	}
+});
+
+test('Annots が配列でないページがあっても、分割・結合できる', async () => {
+	const fixture = await makeFixture({ malformedAnnots: true });
+	const results = await splitPdf(fixture, [[1], [2, 1]]);
+	const one = await inspect(results[0].bytes);
+	assert.equal(one.pageObjects, 1);
+	assert.ok(one.dump.includes('TEXT-MARKER-1'));
+	assert.ok(!one.dump.includes('MARKER-2'));
+	assert.ok(!one.dump.includes('MARKER-3'));
+	assert.equal((await inspect(results[1].bytes)).doc.getPageCount(), 2);
+	const merged = await mergePdfs([
+		{ kind: 'pdf', name: 'a.pdf', bytes: fixture },
+		{ kind: 'pdf', name: 'b.pdf', bytes: fixture },
+	]);
+	assert.equal((await inspect(merged)).doc.getPageCount(), 6);
+});
