@@ -62,15 +62,15 @@ BSD-3-Clause の条件と免責文の全文は、上記リポジトリおよび 
 - **用途**: ブラウザ内（Web Worker）での画像の超解像。画像は外部送信されません。
 - **高速（`realesr-general-x4v3.onnx`）**: [xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) の公式チェックポイントを ONNX 変換したもの。同一オリジン（`/models/`）から配信します。BSD-3-Clause（Copyright (c) 2021, Xintao Wang）。
 - **原文の配布**: 配信ディレクトリ（`/models/`）の `LICENSE-Real-ESRGAN.txt` に、上流のライセンス原文を変更せず収録しています。SHA-256 は `public/models/README.md` を参照してください。
-- **最高品質（`real-esrgan-x4plus-128.onnx`）**: 利用者のブラウザが https://huggingface.co/bukuroo/RealESRGAN-ONNX （revision `a1f365e2ef85ca5d4c66325e76bc7e26374c9642`）から直接取得します。自サイトからは配信しません。上流は同じ xinntao/Real-ESRGAN（BSD-3-Clause）。revision は `src/lib/tools/upscale-core.ts` の `MAX_MODEL_REVISION` が正本です。
+- **最高品質（`real-esrgan-x4plus-128.onnx`）**: 利用者のブラウザが https://huggingface.co/bukuroo/RealESRGAN-ONNX （revision `a1f365e2ef85ca5d4c66325e76bc7e26374c9642`）から直接取得します。自サイトからは配信しません。上流のプロジェクトは同じ xinntao/Real-ESRGAN で、上流のライセンスは BSD-3-Clause です。revision は `src/lib/tools/upscale-core.ts` の `MAX_MODEL_REVISION` が正本です。
 
 ## 背景削除の ONNX モデル（`/bg-remove`）
 
 `/bg-remove`（背景削除）は、以下の ONNX 変換済みモデルを実行時に取得します。バンドルには含まれず、Cloudflare R2（`models.tools.codelife.cafe`）経由で配信されます。モデルの指定は `src/workers/bg-remove.worker.ts` が正本です。
 
 - **用途**: ブラウザ内（Web Worker）での被写体の切り抜き。画像は外部送信されません。
-- **高速（MODNet）**: https://huggingface.co/onnx-community/modnet-webnn 。上流は [ZHKKKe/MODNet](https://github.com/ZHKKKe/MODNet)。Apache-2.0。
-- **高精度（BEN2）**: https://huggingface.co/onnx-community/BEN2-ONNX 。上流は [PramaLLC/BEN2](https://github.com/PramaLLC/BEN2)。MIT（Copyright (c) 2025 Prama LLC）。
+- **高速（MODNet）**: https://huggingface.co/onnx-community/modnet-webnn 。上流のプロジェクトは [ZHKKKe/MODNet](https://github.com/ZHKKKe/MODNet) で、上流のライセンスは Apache-2.0 です。
+- **高精度（BEN2）**: https://huggingface.co/onnx-community/BEN2-ONNX 。上流のプロジェクトは [PramaLLC/BEN2](https://github.com/PramaLLC/BEN2) で、上流のライセンスは MIT（Copyright (c) 2025 Prama LLC）です。
 
 ## ONNX Runtime Web（自サイト配信分）
 
