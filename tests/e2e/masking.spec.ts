@@ -50,6 +50,36 @@ test.describe('Personal Info Masking Tool', () => {
 		await expect(page.locator('#mask-highlight-overlay mark')).toHaveCount(3);
 	});
 
+	test('長音記号・空白・かっこで区切った番号や全角のメールも伏せ、地名は伏せない（#1108）', async ({
+		page,
+		createToolPage,
+	}) => {
+		const toolPage = createToolPage('masking');
+		await toolPage.goto();
+
+		const textareas = page.getByRole('textbox');
+		await textareas
+			.first()
+			.fill(
+				[
+					'電話 ０９０ー１２３４ー５６７８ / 03(1234)5678 / +81 90 1234 5678',
+					'〒1234567 石川県金沢市',
+					'カード 3782 822463 10005、番号 1234 5678 9012',
+					'ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ',
+				].join('\n'),
+			);
+
+		await expect(textareas.last()).toHaveValue(
+			[
+				'電話 ０９０ー****ー５６７８ / 03(****)5678 / +81 ** **** 5678',
+				'〒******* 石川県金沢市',
+				'カード **** ****** *0005、番号 **** **** ****',
+				'ｔ***＠ｅｘａｍｐｌｅ．ｃｏｍ',
+			].join('\n'),
+		);
+		await expect(page.locator('#mask-highlight-overlay mark')).toHaveCount(7);
+	});
+
 	test('長い文章の末尾で改行しても、色付けの重ね書きが入力欄と同じ位置までスクロールする（#1085）', async ({
 		page,
 		createToolPage,

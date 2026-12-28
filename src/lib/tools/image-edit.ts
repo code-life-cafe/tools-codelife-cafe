@@ -37,7 +37,7 @@ export type EditOps = {
 	flip: Flip;
 	output: OutputFormat;
 	quality: number; // 0-100（PNGは無視）
-	background: string; // 余白・JPEG合成色（既定 '#ffffff'）
+	background: string; // JPEG 出力のときの余白・透過部分の合成色（既定 '#ffffff'）
 };
 
 export type EditResult = {
@@ -174,7 +174,7 @@ export function buildEditedFilename(
 	return `${base}_edited.${ext}`;
 }
 
-/** JPEG 出力時は透過を背景色で合成する必要がある */
+/** JPEG 出力時は透過を背景色で合成する必要がある。PNG・WebP は透過のまま書き出す */
 export function needsBackgroundComposite(format: OutputFormat): boolean {
 	return format === 'jpeg';
 }
@@ -219,9 +219,12 @@ export function renderEditedCanvas(
 		throw new Error('Canvas 2D コンテキストの取得に失敗しました');
 	}
 
-	// 3. 背景色で塗りつぶし（任意角度回転の余白 or JPEG合成用）
-	ctx.fillStyle = edit.background;
-	ctx.fillRect(0, 0, outW, outH);
+	// 3. 背景色で塗るのは、透過を持てない JPEG のときだけ。PNG・WebP では塗らず、
+	//    元の透明・半透明の画素と、任意角度で回したときの余白を透明のまま残す（#1102）。
+	if (needsBackgroundComposite(edit.output)) {
+		ctx.fillStyle = edit.background;
+		ctx.fillRect(0, 0, outW, outH);
+	}
 
 	// 4. 反転 → 回転の順に変換行列を積む。Canvas の変換は後から積んだものが
 	//    先に画素へ作用するため、画素には「回転 → 反転」の順で適用される。
@@ -245,6 +248,7 @@ export function renderEditedCanvas(
 /**
  * canvas を指定形式の Blob にエンコードする。
  * JPEG 出力時は透過が既に背景色で合成済み（renderEditedCanvas で塗りつぶし済み）。
+ * PNG・WebP は透過のまま書き出す。
  */
 export function encodeEditedCanvas(
 	canvas: HTMLCanvasElement,
