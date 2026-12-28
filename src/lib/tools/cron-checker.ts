@@ -658,6 +658,13 @@ function pad2(n: number): string {
 }
 
 function describeTimePart(schedule: CronSchedule): string {
+	const base = describeMinuteAndHourPart(schedule);
+	// 秒が「*」のときは、その1分間のあいだ毎秒実行される
+	if (!schedule.hasSeconds || !schedule.seconds.isWildcard) return base;
+	return base === '毎分実行' ? '毎秒実行' : `${base}（その1分間は毎秒）`;
+}
+
+function describeMinuteAndHourPart(schedule: CronSchedule): string {
 	const secStep = schedule.hasSeconds
 		? describeStepIfAny(schedule.seconds, '秒')
 		: null;

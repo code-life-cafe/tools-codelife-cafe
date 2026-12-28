@@ -4,6 +4,7 @@
 
 import {
 	computeOutputDimensions,
+	describeUpscaleError,
 	MODELS,
 	type ProgressInfo,
 	planTiles,
@@ -323,7 +324,7 @@ self.onmessage = async (e: MessageEvent<UpscaleWorkerRequest>) => {
 		);
 		post({ type: 'result', id: req.id, width, height, data }, [data]);
 	} catch (err: unknown) {
-		const message = err instanceof Error ? err.message : String(err);
-		post({ type: 'error', id: req.id, message });
+		// 英語の生のエラー（WASM の読み込み失敗など）は、何をすればよいかが分かる文にする
+		post({ type: 'error', id: req.id, message: describeUpscaleError(err) });
 	}
 };

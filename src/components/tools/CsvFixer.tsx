@@ -206,7 +206,7 @@ export default function CsvFixer() {
 								<span className="text-primary text-xl font-bold">1</span>
 							</div>
 							<div>
-								<h3 className="font-semibold leading-none">ファイルの確認</h3>
+								<h2 className="font-semibold leading-none">ファイルの確認</h2>
 								<p className="text-xs text-muted-foreground mt-1 text-balance">
 									元のエンコーディングとプレビューを確認します。
 								</p>
@@ -246,7 +246,7 @@ export default function CsvFixer() {
 							<span className="text-primary text-xl font-bold">2</span>
 						</div>
 						<div>
-							<h3 className="font-semibold leading-none">出力とダウンロード</h3>
+							<h2 className="font-semibold leading-none">出力とダウンロード</h2>
 							<p className="text-xs text-muted-foreground mt-1">
 								希望のエンコード形式を選択してダウンロードします。
 							</p>

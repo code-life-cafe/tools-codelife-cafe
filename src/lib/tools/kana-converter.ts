@@ -555,10 +555,27 @@ const SOKUON_CONSONANTS = 'bcdfghjklmpqrstvwxyz';
  * - 同じ子音の連続（kk・tt など）と tch は促音「っ」。
  * - n は、次が母音・y でなければ「ん」。n' と nn も「ん」（nn の次が母音・y のときは「ん」＋な行）。
  * - かなの直後の「-」と、長音符号つきの母音（ō・ô など）は長音「ー」。
+ * - 大文字を含む語は、語の全体をかなにできるときだけ変換する（ABC・NHK・iPhone はそのまま残す）。
  */
 export function romajiToKana(
 	text: string,
 	target: 'hiragana' | 'katakana' = 'hiragana',
+): string {
+	if (!/[A-Z]/.test(text)) return convertRomajiRun(text, target);
+	// 大文字を含む語は、語の全体をかなにできるときだけ変換する（TOKYO → とうきょう）。
+	// かなにできない字が残る語（ABC・NHK・iPhone など）は略語や英語とみなし、そのまま残す
+	return text.replace(ROMAJI_WORD, (word) => {
+		const converted = convertRomajiRun(word, target);
+		return /[A-Z]/.test(word) && /[A-Za-z]/.test(converted) ? word : converted;
+	});
+}
+
+// 英字（長音符号つきの母音を含む）と、ローマ字の中で使う「'」「-」の並び
+const ROMAJI_WORD = /[A-Za-z\u00c0-\u017f'-]+/g;
+
+function convertRomajiRun(
+	text: string,
+	target: 'hiragana' | 'katakana',
 ): string {
 	// 長音符号つきの母音を「母音＋-」に展開してから処理する（文字数は変わるため元の文字も同時に展開）
 	let source = '';

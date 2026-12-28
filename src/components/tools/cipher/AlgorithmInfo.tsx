@@ -39,7 +39,7 @@ export function AlgorithmInfo({ algorithm }: AlgorithmInfoProps) {
 			<div className="flex items-center justify-between">
 				<div className="flex items-center gap-2">
 					<Info className="h-5 w-5 text-primary" />
-					<h3 className="font-medium">このアルゴリズムについて</h3>
+					<h2 className="font-medium">このアルゴリズムについて</h2>
 				</div>
 				<CollapsibleTrigger asChild>
 					<Button variant="ghost" size="sm" className="w-9 p-0">

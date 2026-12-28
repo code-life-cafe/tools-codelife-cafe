@@ -234,7 +234,7 @@ function RecipeCard({
 					{recipe.is_preset ? 'プリセット' : 'マイレシピ'}
 				</span>
 			</div>
-			<h4 className="mt-1 font-semibold wrap-anywhere">{recipe.name}</h4>
+			<h2 className="mt-1 font-semibold wrap-anywhere">{recipe.name}</h2>
 			<p className="mt-1 text-sm text-muted-foreground">
 				{recipe.dose_g}g → {recipe.total_water_ml}g ・{' '}
 				{formatDuration(recipe.steps[recipe.steps.length - 1]?.time_sec ?? 0)}

@@ -31,7 +31,7 @@ export function MappingTable({ caption, groups }: MappingTableProps) {
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="flex items-center gap-2">
 					<Table2 className="h-5 w-5 text-primary" aria-hidden="true" />
-					<h3 className="font-medium">対応表</h3>
+					<h2 className="font-medium">対応表</h2>
 				</div>
 				<CollapsibleTrigger asChild>
 					<Button variant="outline" size="sm">

@@ -270,3 +270,42 @@ export async function isWebGPUAvailable(): Promise<boolean> {
 		return false;
 	}
 }
+
+// --- エラーの文 ---
+
+/** 部品（WASM・モデル）を読み込めなかったときの文 */
+export const UPSCALE_LOAD_ERROR =
+	'処理に必要な部品を読み込めませんでした。通信の状態を確かめて、もう一度お試しください。';
+/** メモリが足りなかったときの文 */
+export const UPSCALE_MEMORY_ERROR =
+	'メモリが足りず、処理できませんでした。ほかのタブやアプリを閉じるか、小さい画像・低い倍率でお試しください。';
+/** 画像を開けなかったときの文 */
+export const UPSCALE_DECODE_ERROR =
+	'画像を読み込めませんでした。ファイルが壊れていないかを確かめるか、別の画像でお試しください。';
+/** 原因を分けられないときの文 */
+export const UPSCALE_UNKNOWN_ERROR =
+	'処理の途中で失敗しました。ページを読み込み直して、もう一度お試しください。';
+
+/**
+ * Worker の中で起きた失敗を、画面に出す日本語の文にする。
+ * このツールが作った日本語の文はそのまま返し、ライブラリやブラウザの英語の文（WASM の読み込み失敗など）は、
+ * 何をすればよいかが分かる文に置き換える。
+ */
+export function describeUpscaleError(error: unknown): string {
+	const raw = error instanceof Error ? error.message : String(error ?? '');
+	if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(raw)) return raw;
+	if (/\bmemory\b|allocat|bad_alloc|\bOOM\b/i.test(raw)) {
+		return UPSCALE_MEMORY_ERROR;
+	}
+	if (
+		/WebAssembly|wasm|Aborted|CompileError|Failed to fetch|NetworkError|network|fetch|import|load failed|no available backend/i.test(
+			raw,
+		)
+	) {
+		return UPSCALE_LOAD_ERROR;
+	}
+	if (/decode|could not be decoded|InvalidStateError/i.test(raw)) {
+		return UPSCALE_DECODE_ERROR;
+	}
+	return UPSCALE_UNKNOWN_ERROR;
+}

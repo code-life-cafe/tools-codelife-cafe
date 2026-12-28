@@ -485,9 +485,9 @@ export function BrewGuide({
 						<p className="text-xs sm:text-sm font-bold text-accent tracking-wide">
 							STEP {stepIndex + 1} / {steps.length}
 						</p>
-						<h3 className="mt-0.5 text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-foreground wrap-anywhere">
+						<h2 className="mt-0.5 text-xl sm:text-2xl lg:text-3xl font-black tracking-tight text-foreground wrap-anywhere">
 							{currentStep?.label}
-						</h3>
+						</h2>
 					</div>
 
 					{/* 円形タイマー */}
@@ -630,9 +630,9 @@ export function BrewGuide({
 					className="md:col-span-5 flex flex-col p-3 sm:p-5 lg:p-6 bg-muted/20 border-t md:border-t-0 md:border-l border-border min-h-0 md:overflow-y-auto"
 				>
 					<div className="flex items-center justify-between mb-2 sm:mb-3 shrink-0 px-0.5">
-						<h4 className="text-xs font-bold text-muted-foreground tracking-wider uppercase">
+						<h3 className="text-xs font-bold text-muted-foreground tracking-wider uppercase">
 							ステップ一覧
-						</h4>
+						</h3>
 						<span className="text-xs text-muted-foreground font-mono font-medium">
 							目標合計: {totalWaterMl}g
 						</span>
