@@ -92,15 +92,18 @@ export function JwtDecoder() {
 				</Alert>
 			)}
 
-			{result.notices.length > 0 && (
-				<p
-					className="text-sm text-muted-foreground"
-					data-testid="jwt-notices"
-					role="status"
-				>
-					{result.notices.join(' ')}
-				</p>
-			)}
+			{/* あとから差し込むと読み上げられないことがあるため、常に描画する */}
+			<p
+				className={
+					result.notices.length > 0
+						? 'text-sm text-muted-foreground'
+						: 'sr-only'
+				}
+				data-testid="jwt-notices"
+				role="status"
+			>
+				{result.notices.join(' ')}
+			</p>
 
 			{result.warnings.length > 0 && (
 				<Alert>

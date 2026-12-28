@@ -95,7 +95,8 @@ test('カラー: 透明度・3桁HEX・#なし・全角を受け付ける', asyn
 
 test('カラー: 読み取れない指定・範囲外・長すぎる入力はエラーにする', async () => {
 	for (const value of [
-		'red',
+		// #1087 で CSS の色名（red など）を読めるようにしたので、色名でない語に替えた
+		'reds',
 		'',
 		'#12',
 		'rgb(256, 0, 0)',
@@ -542,4 +543,16 @@ test('URL解析: 長いスキームのエラー文を300文字に切り詰める
 	});
 	assert.match(message, /^a+…$/);
 	assert.equal(Array.from(message).length, 301);
+});
+
+test('convert_color: 空白区切りの書き方と CSS の色名を、画面と同じに読む（#1087）', async () => {
+	const modern = await ok(color, { color: 'rgb(255 0 0 / 50%)' });
+	assert.equal(modern.inputFormat, 'rgb');
+	assert.equal(modern.hex, '#ff000080');
+	const named = await ok(color, { color: 'DodgerBlue' });
+	assert.equal(named.inputFormat, 'name');
+	assert.equal(named.hex, '#1e90ff');
+	assert.equal(named.rgb, 'rgb(30, 144, 255)');
+	const failed = (await color.run({ color: 'reds' })) as { ok: boolean };
+	assert.equal(failed.ok, false);
 });

@@ -419,6 +419,18 @@ export default function BusinessDays() {
 						夏季休業や創立記念日など、会社ごとの休みを入力します（例:
 						2026-08-13）。この設定はブラウザ内にだけ保存されます。
 					</p>
+					{custom.days.size > 0 && (
+						<p
+							className="mt-1 text-sm text-muted-foreground"
+							data-testid="custom-holidays-read"
+						>
+							{`読み取った休業日: ${custom.days.size}件（${[...custom.days]
+								.sort((a, b) => a - b)
+								.slice(0, 3)
+								.map(formatJapaneseDate)
+								.join('、')}${custom.days.size > 3 ? ' ほか' : ''}）`}
+						</p>
+					)}
 					{custom.invalidLines.length > 0 && (
 						<p role="alert" className="mt-1 text-sm text-destructive">
 							日付として読めない行があります:{' '}

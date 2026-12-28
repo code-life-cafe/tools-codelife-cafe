@@ -280,4 +280,24 @@ test.describe('営業日計算', () => {
 			).toBe(true);
 		}
 	});
+
+	test('独自の休業日を全角の数字で書いても読み、読み取った日付を表示する（#1087）', async ({
+		page,
+	}) => {
+		await page.getByLabel('開始日', { exact: true }).fill('2026-12-25');
+		await page.getByLabel('終了日').fill('2027-01-05');
+		const result = page.getByTestId('business-days-result');
+		await expect(result).toContainText('6営業日');
+
+		await page
+			.getByLabel('独自の休業日（1行に1つ）')
+			.fill('２０２６年１２月２８日\n２０２６／１２／３０');
+		await expect(result).toContainText('4営業日');
+		await expect(page.getByTestId('custom-holidays-read')).toContainText(
+			'読み取った休業日: 2件（2026年12月28日',
+		);
+		await expect(page.getByText('日付として読めない行があります')).toHaveCount(
+			0,
+		);
+	});
 });

@@ -248,6 +248,12 @@ function importAwsCron(inner: string): ScheduleImportResult {
 		);
 	}
 
+	if (minute.startsWith('@')) {
+		return fail(
+			`EventBridgeのcron式は「${minute}」のような「@」で始まる書き方に対応していません（cron(0 0 * * ? *) のように6フィールドで指定してください）。`,
+		);
+	}
+
 	let sourceExpr: string;
 	try {
 		sourceExpr = `${minute} ${hour} ${domQ ? '*' : dom} ${month} ${dowQ ? '*' : convertAwsDowField(dow)}`;
@@ -469,6 +475,12 @@ function importGithubActions(text: string): ScheduleImportResult {
 		);
 	}
 	const expr = crons[0];
+	const [firstField, ...restFields] = expr.trim().split(/\s+/);
+	if (firstField.startsWith('@') && restFields.length > 0) {
+		return fail(
+			`GitHub Actionsのscheduleは「${firstField}」のような「@」で始まる書き方に対応していません（「0 0 * * *」のように5フィールドで指定してください）。`,
+		);
+	}
 	let schedule: CronSchedule;
 	try {
 		schedule = parseCronExpression(expr);

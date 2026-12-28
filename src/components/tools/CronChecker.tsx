@@ -294,15 +294,18 @@ export default function CronChecker() {
 				</Alert>
 			)}
 
-			{schedule?.macro && (
-				<p
-					className="text-sm text-muted-foreground"
-					data-testid="cron-macro-note"
-					role="status"
-				>
-					{`「${schedule.macro.name}」は「${schedule.macro.expanded}」と同じ意味として読みました。`}
-				</p>
-			)}
+			{/* あとから差し込むと読み上げられないことがあるため、常に描画する */}
+			<p
+				className={
+					schedule?.macro ? 'text-sm text-muted-foreground' : 'sr-only'
+				}
+				data-testid="cron-macro-note"
+				role="status"
+			>
+				{schedule?.macro
+					? `「${schedule.macro.name}」は「${schedule.macro.expanded}」と同じ意味として読みました。`
+					: ''}
+			</p>
 
 			{schedule && description && (
 				<div className="space-y-6" data-testid="cron-checker-result">

@@ -662,6 +662,15 @@ test('shiftUtcCronToJst: @daily などは読み替えた5フィールドで換�
 });
 
 test('EventBridgeの cron() の中の @daily はエラーのまま（#1087）', () => {
-	const message = err('cron(@daily * * ? * *)');
+	const message = err('cron(@daily * ? * * *)');
 	assert.doesNotMatch(message, /undefined/);
+});
+
+test('「@」で始まる書き方は、読み込み元の形式が対応していない旨を返す（#1087）', () => {
+	const aws = err('cron(@daily * ? * * *)');
+	assert.match(aws, /EventBridge/);
+	assert.match(aws, /対応していません/);
+	const github = err("on:\n  schedule:\n    - cron: '@daily /usr/bin/x'");
+	assert.match(github, /GitHub Actions/);
+	assert.match(github, /対応していません/);
 });

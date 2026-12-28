@@ -1,6 +1,8 @@
 import {
+	BSD_CHECKSUM_LINE,
 	compareHash,
 	detectAlgorithmByLength,
+	HASH_ALGORITHM_NAMES,
 	type HashAlgorithm,
 	type HashResults,
 	normalizeHash,
@@ -49,24 +51,7 @@ export const CHECKSUM_LINE_ERROR_MESSAGES: Record<
 	'invalid-line': 'チェックサム行の形式が正しくありません',
 };
 
-// BSD形式（sha256sum --tag、shasum --tag、md5 コマンド、openssl dgst）:
-// 「SHA256 (ファイル名) = ハッシュ値」。openssl は「SHA2-256(ファイル名)= ...」のように空白を省く
-const BSD_CHECKSUM_LINE = /^([A-Za-z0-9-]+) ?\((.+)\) ?= ?([0-9a-fA-F]+)\s*$/;
-
 const GNU_LIKE_PREFIX = /^\\?([0-9a-fA-F]+)(?: {2}| \*)\S/;
-
-const BSD_ALGORITHM_NAMES: Record<string, HashAlgorithm> = {
-	MD5: 'md5',
-	SHA1: 'sha1',
-	'SHA-1': 'sha1',
-	SHA256: 'sha256',
-	'SHA-256': 'sha256',
-	'SHA2-256': 'sha256',
-	SHA512: 'sha512',
-	'SHA-512': 'sha512',
-	'SHA2-512': 'sha512',
-	CRC32: 'crc32',
-};
 
 /** パス区切り（/ と \）の後ろにある名前だけを返す。末尾が区切りなら元の文字列を返す */
 export function checksumBaseName(listedName: string): string {
@@ -84,7 +69,7 @@ function parseBsdLine(line: string): LineResult | null {
 	const match = BSD_CHECKSUM_LINE.exec(line);
 	if (!match) return null;
 	const [, name, listedName, digest] = match;
-	const named = BSD_ALGORITHM_NAMES[name.toUpperCase()];
+	const named = HASH_ALGORITHM_NAMES[name.toUpperCase()];
 	const byLength = detectAlgorithmByLength(digest);
 	if (!byLength) return { ok: false, reason: 'unknown-length' };
 	// 未知のアルゴリズム名（SHA384など）や、名前と長さの食い違いは照合しない
@@ -114,6 +99,9 @@ function parseLine(line: string): LineResult {
 	if (!parsed.ok) {
 		// 裸のハッシュ値として長さが合わない行（16進数だけの行）だけを長さの問題とし、
 		// それ以外（文章など）は形式の誤りとして扱う
+		if (parsed.reason === 'algorithm-mismatch') {
+			return { ok: false, reason: 'algorithm-mismatch' };
+		}
 		const hexOnly = /^[0-9a-fA-F\s-]+$/.test(line.trim());
 		return {
 			ok: false,

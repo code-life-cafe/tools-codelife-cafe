@@ -344,3 +344,104 @@ test('parseColor: 不正な小数トークン（1..2 / 1.2.3 等）はnull', () 
 	assert.notEqual(parseColor('rgb(.5, 0, 0)'), null);
 	assert.notEqual(parseColor('hsl(120.5, 50%, 50%)'), null);
 });
+
+// --- 貼り付けた値（#1087） ---
+
+test('parsePastedColor: いまの CSS の空白区切りの書き方を読む（#1087）', async () => {
+	const { parsePastedColor } = await import('../../src/lib/tools/color.ts');
+	const cases: Array<[string, string, string]> = [
+		['rgb(255 0 0)', 'rgb', '#ff0000'],
+		['rgb(255 0 0 / 50%)', 'rgb', '#ff000080'],
+		['rgba(255 0 0 / 0.5)', 'rgb', '#ff000080'],
+		['rgb(100% 0% 0%)', 'rgb', '#ff0000'],
+		['RGB( 30  144  255 )', 'rgb', '#1e90ff'],
+		['hsl(120deg 100% 50%)', 'hsl', '#00ff00'],
+		['hsl(120 100% 50%)', 'hsl', '#00ff00'],
+		['hsl(120 100 50)', 'hsl', '#00ff00'],
+		['hsl(0.5turn 100% 50%)', 'hsl', '#00ffff'],
+		['hsl(120 100% 50% / 25%)', 'hsl', '#00ff0040'],
+		['ｒｇｂ（２５５　０　０）', 'rgb', '#ff0000'],
+	];
+	for (const [input, format, hex] of cases) {
+		const parsed = parsePastedColor(input);
+		assert.ok(parsed, input);
+		assert.equal(parsed.format, format, input);
+		assert.equal(formatHex(parsed.rgb), hex, input);
+	}
+});
+
+test('parsePastedColor: CSS の色名を読み、色名で読んだことを返す（#1087）', async () => {
+	const { parsePastedColor, CSS_NAMED_COLORS } = await import(
+		'../../src/lib/tools/color.ts'
+	);
+	assert.deepEqual(parsePastedColor('red'), {
+		format: 'name',
+		name: 'red',
+		rgb: { r: 255, g: 0, b: 0 },
+	});
+	assert.deepEqual(parsePastedColor(' RebeccaPurple '), {
+		format: 'name',
+		name: 'rebeccapurple',
+		rgb: { r: 102, g: 51, b: 153 },
+	});
+	assert.deepEqual(parsePastedColor('transparent'), {
+		format: 'name',
+		name: 'transparent',
+		rgb: { r: 0, g: 0, b: 0, alpha: 0 },
+	});
+	// CSS Color Module Level 4 の色名は148個。すべて6桁の HEX として読める
+	const names = Object.keys(CSS_NAMED_COLORS);
+	assert.equal(names.length, 148);
+	for (const name of names) {
+		assert.match(CSS_NAMED_COLORS[name], /^#[0-9a-f]{6}$/, name);
+		assert.equal(
+			formatHex(parsePastedColor(name)?.rgb ?? { r: -1, g: -1, b: -1 }),
+			CSS_NAMED_COLORS[name],
+			name,
+		);
+	}
+	// 綴りが2つある灰色は同じ色
+	for (const [a, b] of [
+		['gray', 'grey'],
+		['darkgray', 'darkgrey'],
+		['lightslategray', 'lightslategrey'],
+	]) {
+		assert.equal(CSS_NAMED_COLORS[a], CSS_NAMED_COLORS[b]);
+	}
+});
+
+test('parsePastedColor: これまで読めた値は同じ結果、読めない値は null のまま（#1087）', async () => {
+	const { parsePastedColor } = await import('../../src/lib/tools/color.ts');
+	for (const input of [
+		'#1e90ff',
+		'fff',
+		'rgb(30, 144, 255)',
+		'rgba(13, 148, 136, 0.5)',
+		'hsl(208, 100%, 56%)',
+		'cmyk(88%, 44%, 0%, 0%)',
+	]) {
+		assert.deepEqual(parsePastedColor(input), parseColor(input), input);
+	}
+	for (const input of [
+		'',
+		'reds',
+		'rgb(255 0)',
+		'rgb(255 0 0 0)',
+		'rgb(255 0 0 / )',
+		'rgb(255 0 0 / 50% / 2)',
+		'rgb(255 0 300)',
+		'rgb(none 0 0)',
+		'hsl(120rad 100% 50%)',
+		'hsl(120 100% 50% / 2)',
+		'constructor',
+		'toString',
+		'__proto__',
+	]) {
+		assert.equal(parsePastedColor(input), null, input);
+	}
+});
+
+test('parseColor: 色名と空白区切りは読まない（Mermaid の色の扱いを変えない。#1087）', () => {
+	assert.equal(parseColor('red'), null);
+	assert.equal(parseColor('rgb(255 0 0)'), null);
+});

@@ -48,7 +48,8 @@ test.describe('JWT Decoder Tool', () => {
 		// そのままの JWT では知らせを出さない
 		await input.fill(SAMPLE_JWT);
 		await expect(page.getByText('"name": "山田太郎"')).toBeVisible();
-		await expect(notices).toHaveCount(0);
+		// 知らせの領域は常に描画し、中身を空にする（あとから差し込むと読み上げられないことがあるため）
+		await expect(notices).toHaveText('');
 	});
 
 	test('should decode JWT header and payload locally', async ({

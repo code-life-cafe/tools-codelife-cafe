@@ -582,3 +582,29 @@ test('祝日: 対応範囲の端（2007年・2099年）と、元日が日曜の�
 		assert.ok(holidayList(year).includes('05-06 振替休日'), String(year));
 	}
 });
+
+test('parseDate・parseCustomHolidays: 全角の数字と区切りも読む（#1087）', () => {
+	const expected = parseDate('2026-12-30');
+	assert.notEqual(expected, null);
+	for (const text of [
+		'２０２６年１２月３０日',
+		'２０２６／１２／３０',
+		'２０２６－１２－３０',
+		'２０２６．１２．３０',
+		'2026年１２月３０日',
+	]) {
+		assert.equal(parseDate(text), expected, text);
+	}
+	// 存在しない日付・桁の足りない年は、全角でも断る
+	assert.equal(parseDate('２０２６年２月３０日'), null);
+	assert.equal(parseDate('２６年１２月３０日'), null);
+	const custom = parseCustomHolidays(
+		'２０２６年１２月３０日\n２０２６／１２／３１，2027-01-04\nあいう',
+	);
+	assert.deepEqual([...custom.days].map(formatIsoDate), [
+		'2026-12-30',
+		'2026-12-31',
+		'2027-01-04',
+	]);
+	assert.deepEqual(custom.invalidLines, ['あいう']);
+});
