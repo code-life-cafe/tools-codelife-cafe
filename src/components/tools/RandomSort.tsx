@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { downloadBlob } from '@/lib/download';
+import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
 	formatGroups,
 	formatShuffled,
@@ -40,6 +41,8 @@ export default function RandomSort() {
 		return provideToolsFromFactory(WEBMCP_TOOLS);
 	}, []);
 
+	const { trackRun } = useToolAnalytics('random-sort');
+
 	const [input, setInput] = useState('');
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [groupCountText, setGroupCountText] = useState('2');
@@ -48,6 +51,8 @@ export default function RandomSort() {
 	const [notice, setNotice] = useState<string | null>(null);
 
 	const run = (kind: 'shuffle' | 'group') => {
+		// ボタンを押した1回を、実行の試行として数える（入力した項目は送らない）
+		trackRun();
 		setOutput(null);
 		setError(null);
 		setNotice(null);

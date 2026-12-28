@@ -1,10 +1,11 @@
 import Papa from 'papaparse';
+import { countLines } from '../encoding/lineEndings.ts';
 import type { PreviewResult } from './types';
 
 export function parsePreview(str: string, maxRows: number = 10): PreviewResult {
 	// Estimate total rows by counting line endings in the full string
 	// Fast and doesn't require full parse
-	const totalRowEstimate = (str.match(/\r\n|\r|\n/g) || []).length + 1;
+	const totalRowEstimate = countLines(str);
 
 	const result = Papa.parse(str, {
 		preview: maxRows,
