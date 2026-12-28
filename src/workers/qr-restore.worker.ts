@@ -8,6 +8,7 @@ import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 import {
 	type GrayImage,
 	grayToRgba,
+	hasTransparency,
 	limitPixels,
 	type RestoreAttempt,
 	type RestoreProgress,
@@ -96,7 +97,13 @@ export type RestoreWorkerResponse =
 	| { type: 'failed'; id: string; attempts: RestoreAttempt[] }
 	| { type: 'error'; id: string; message: string };
 
-async function loadGray(blob: Blob): Promise<GrayImage> {
+/**
+ * 画像をグレースケールにする。透明部分は白い背景に重ねる。
+ * 透明部分のある画像では、黒い背景に重ねた画像（onDark）も作る（透明な背景に白で描いたQRコード向け）。
+ */
+async function loadGray(
+	blob: Blob,
+): Promise<{ gray: GrayImage; onDark?: GrayImage }> {
 	let bitmap: ImageBitmap;
 	try {
 		bitmap = await createImageBitmap(blob);
@@ -116,7 +123,12 @@ async function loadGray(blob: Blob): Promise<GrayImage> {
 			bitmap.width,
 			bitmap.height,
 		);
-		return limitPixels(rgbaToGray(data, width, height));
+		return {
+			gray: limitPixels(rgbaToGray(data, width, height)),
+			onDark: hasTransparency(data)
+				? limitPixels(rgbaToGray(data, width, height, 0))
+				: undefined,
+		};
 	} finally {
 		bitmap.close();
 	}
@@ -128,8 +140,9 @@ self.onmessage = async (e: MessageEvent<RestoreWorkerRequest>) => {
 		self.postMessage(msg, { transfer });
 	try {
 		await ensureModuleReady();
-		const gray = await loadGray(req.blob);
+		const { gray, onDark } = await loadGray(req.blob);
 		const outcome = await runRestore(gray, decodeGray, {
+			onDark,
 			onProgress: (p) => post({ type: 'progress', id: req.id, ...p }),
 		});
 		if (outcome.status === 'success') {
