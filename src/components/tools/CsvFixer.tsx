@@ -1,10 +1,15 @@
 import Encoding from 'encoding-japanese';
 import { AlertCircle } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import {
+	type EncodingLossChoice,
+	EncodingLossDialog,
+} from '@/components/common/EncodingLossDialog';
 import { parsePreview } from '@/lib/csv/preview';
 import type { PreviewResult } from '@/lib/csv/types';
 import { downloadBlob } from '@/lib/download';
-import { convertEncoding } from '@/lib/encoding/convert';
+import { convertEncoding, inspectConversion } from '@/lib/encoding/convert';
+import type { UnrepresentableReport } from '@/lib/encoding/encode';
 import { detectLineEnding } from '@/lib/encoding/lineEndings';
 import type { DetectionResult, EncodingType } from '@/lib/encoding/types';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
@@ -20,6 +25,12 @@ import {
 	type FileLoadedEvent,
 	getConversionErrorMessage,
 } from './csv-fixer/shared';
+
+const OUTPUT_ENCODING_LABEL: Partial<Record<EncodingType, string>> = {
+	SJIS: 'Shift_JIS',
+	EUCJP: 'EUC-JP',
+	JIS: 'JIS',
+};
 
 export default function CsvFixer() {
 	const { trackRun } = useToolAnalytics('csv-fixer');
@@ -43,6 +54,14 @@ export default function CsvFixer() {
 		hasBom: boolean;
 		lineCount: number;
 	} | null>(null);
+
+	// 表せない文字があるときの確認。選ばれるまで、変換の処理は待つ。
+	const [lossPrompt, setLossPrompt] = useState<{
+		report: UnrepresentableReport;
+		encoding: EncodingType;
+		resolve: (choice: EncodingLossChoice) => void;
+	} | null>(null);
+	const lossReturnFocusRef = useRef<HTMLElement | null>(null);
 
 	const analyzeBuffer = useCallback((buf: ArrayBuffer, enc: EncodingType) => {
 		setIsPreviewLoading(true);
@@ -146,7 +165,29 @@ export default function CsvFixer() {
 		}
 	};
 
-	const executeInstantDownload = (
+	const confirmLoss = (
+		report: UnrepresentableReport,
+		returnFocusTo: HTMLElement | null = null,
+	): Promise<EncodingLossChoice> =>
+		new Promise((resolve) => {
+			lossReturnFocusRef.current = returnFocusTo;
+			setLossPrompt({ report, encoding: settings.outputEncoding, resolve });
+		});
+
+	const handleLossChoice = (choice: EncodingLossChoice) => {
+		if (!lossPrompt) return;
+		// 「UTF-8で保存」を選んだら、画面の出力設定も同じにそろえる。
+		if (choice === 'utf8')
+			handleSettingsChange({
+				...settings,
+				outputEncoding: 'UTF8',
+				addBom: true,
+			});
+		lossPrompt.resolve(choice);
+		setLossPrompt(null);
+	};
+
+	const executeInstantDownload = async (
 		buf: ArrayBuffer,
 		sourceEnc: EncodingType,
 		fileName: string,
@@ -155,10 +196,22 @@ export default function CsvFixer() {
 		setStatus('converting');
 		setErrorMessage(null);
 		try {
+			// 即時変換でも、表せない文字を知らせなしで「?」に置き換えない。
+			let options: UserSettings = settings;
+			const report = inspectConversion(buf, sourceEnc, settings);
+			if (report.count > 0) {
+				const choice = await confirmLoss(report);
+				if (choice === 'cancel') {
+					setStatus('ready');
+					return;
+				}
+				if (choice === 'utf8')
+					options = { ...settings, outputEncoding: 'UTF8', addBom: true };
+			}
 			const { blob, fileName: outName } = convertEncoding(
 				buf,
 				sourceEnc,
-				settings,
+				options,
 				fileName,
 			);
 			downloadBlob(blob, outName);
@@ -269,6 +322,7 @@ export default function CsvFixer() {
 									options={settings}
 									disabled={isPreviewLoading || status === 'error'}
 									onConverted={trackRun}
+									confirmLoss={confirmLoss}
 									globalStatus={status}
 								/>
 							)}
@@ -276,6 +330,22 @@ export default function CsvFixer() {
 					</div>
 				</div>
 			)}
+			<EncodingLossDialog
+				report={lossPrompt?.report ?? null}
+				encodingLabel={
+					OUTPUT_ENCODING_LABEL[lossPrompt?.encoding ?? 'SJIS'] ?? 'Shift_JIS'
+				}
+				onChoose={handleLossChoice}
+				onCloseAutoFocus={(event) => {
+					// DialogTrigger を使わない制御ダイアログなので、戻り先を明示する。
+					// ボタンは変換が終わる（やめる）まで無効なので、有効に戻ったあとでフォーカスする。
+					const target = lossReturnFocusRef.current;
+					if (target?.isConnected) {
+						event.preventDefault();
+						requestAnimationFrame(() => target.focus());
+					}
+				}}
+			/>
 		</div>
 	);
 }

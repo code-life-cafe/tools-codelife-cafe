@@ -13,6 +13,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import {
+	type EncodingLossChoice,
+	EncodingLossDialog,
+} from '@/components/common/EncodingLossDialog';
 import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { ChartPanel } from '@/components/csv-editor/ChartPanel';
 import { FilterPanel } from '@/components/csv-editor/FilterPanel';
@@ -40,13 +44,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { CSV_EDITOR_ROWS_PER_PAGE } from '@/lib/constants';
 import { downloadBlob } from '@/lib/download';
+import type { UnrepresentableReport } from '@/lib/encoding/encode';
 import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import { csvEditorMcpTool } from '@/lib/tools/csv-editor.mcp';
 import {
+	CSV_SAVE_ENCODING_LABEL,
 	type CsvData,
-	decodeCsvBytes,
+	type CsvSaveEncoding,
+	DEFAULT_CSV_SAVE_ENCODING,
+	decodeCsvFile,
+	editedFileName,
 	exportCsv,
 	exportCsvJson,
 	getColumnLabel,
@@ -107,6 +116,15 @@ export default function CsvEditor() {
 	const [fileEncoding, setFileEncoding] = useState<'utf-8' | 'shift-jis'>(
 		'utf-8',
 	);
+	// 保存の文字コードとファイル名は、読み込んだファイルに合わせる（設定としては保存しない）。
+	const [saveEncoding, setSaveEncoding] = useState<CsvSaveEncoding>(
+		DEFAULT_CSV_SAVE_ENCODING,
+	);
+	const [sourceName, setSourceName] = useState<string | null>(null);
+	const [lossReport, setLossReport] = useState<UnrepresentableReport | null>(
+		null,
+	);
+	const saveButtonRef = useRef<HTMLButtonElement>(null);
 	const [currentPage, setCurrentPage] = useState(1);
 
 	// Query pipeline states
@@ -220,12 +238,19 @@ export default function CsvEditor() {
 	};
 
 	// File Upload Handler (.csv, .tsv, .xlsx)
-	const loadCsvText = (text: string, name: string, mappedDelim: string) => {
+	const loadCsvText = (
+		text: string,
+		name: string,
+		mappedDelim: string,
+		encoding: CsvSaveEncoding,
+	) => {
 		const { data, error: err } = parseCsv(text, mappedDelim);
 		if (err) {
 			setError(err);
 			return;
 		}
+		setSaveEncoding(encoding);
+		setSourceName(name);
 		if (mappedDelim !== delimiter) updateSettings({ delimiter: mappedDelim });
 		setInputText(text);
 		setCsvData(data);
@@ -261,6 +286,8 @@ export default function CsvEditor() {
 					return;
 				}
 				setSheets(res.sheets);
+				setSaveEncoding(DEFAULT_CSV_SAVE_ENCODING);
+				setSourceName(file.name);
 				setActiveSheetIdx(0);
 				const activeRows = res.sheets[0].rows;
 				const maxCols = Math.max(...activeRows.map((r) => r.length), 1);
@@ -281,13 +308,13 @@ export default function CsvEditor() {
 			const mappedDelim = isTsv ? '\t' : delimiter;
 			try {
 				const bytes = new Uint8Array(await file.arrayBuffer());
-				const text = decodeCsvBytes(bytes);
-				if (text === null) {
+				const decoded = decodeCsvFile(bytes);
+				if (decoded === null) {
 					setFileEncoding('utf-8');
 					setPendingCsv({ bytes, name: file.name, delimiter: mappedDelim });
 					return;
 				}
-				loadCsvText(text, file.name, mappedDelim);
+				loadCsvText(decoded.text, file.name, mappedDelim, decoded.saveEncoding);
 			} catch (err) {
 				setError(
 					err instanceof Error
@@ -301,9 +328,14 @@ export default function CsvEditor() {
 	const handleEncodingSelection = () => {
 		if (!pendingCsv) return;
 		try {
-			const text = decodeCsvBytes(pendingCsv.bytes, fileEncoding);
-			if (text !== null)
-				loadCsvText(text, pendingCsv.name, pendingCsv.delimiter);
+			const decoded = decodeCsvFile(pendingCsv.bytes, fileEncoding);
+			if (decoded !== null)
+				loadCsvText(
+					decoded.text,
+					pendingCsv.name,
+					pendingCsv.delimiter,
+					decoded.saveEncoding,
+				);
 		} catch (err) {
 			setError(
 				err instanceof Error
@@ -339,11 +371,51 @@ export default function CsvEditor() {
 	};
 
 	// Downloads
-	const handleDownload = () => {
+	const saveCsv = async (encoding: CsvSaveEncoding, confirmed = false) => {
 		if (!csvData) return;
-		const result = exportCsv(csvData, delimiter);
-		const blob = new Blob([result], { type: 'text/csv;charset=utf-8' });
-		downloadBlob(blob, `edited.${delimiter === '\t' ? 'tsv' : 'csv'}`);
+		const text = exportCsv(csvData, delimiter);
+		const fileName = editedFileName(sourceName, delimiter);
+		try {
+			if (encoding === 'sjis') {
+				// Shift_JIS のときだけ、変換の部品を読み込む。
+				const { encodeText, findUnrepresentableChars } = await import(
+					'@/lib/encoding/encode'
+				);
+				if (!confirmed) {
+					const report = findUnrepresentableChars(text, 'SJIS');
+					if (report.count > 0) {
+						// 表せない文字を、知らせなしで「?」に置き換えない。
+						setLossReport(report);
+						return;
+					}
+				}
+				const bytes = new Uint8Array(encodeText(text, 'SJIS'));
+				downloadBlob(new Blob([bytes], { type: 'text/csv' }), fileName);
+			} else {
+				const blob = new Blob(
+					[encoding === 'utf8-bom' ? `\uFEFF${text}` : text],
+					{ type: 'text/csv;charset=utf-8' },
+				);
+				downloadBlob(blob, fileName);
+			}
+			setError('');
+		} catch (err) {
+			setError(
+				err instanceof Error ? err.message : 'CSVの保存に失敗しました。',
+			);
+		}
+	};
+
+	const handleDownload = () => saveCsv(saveEncoding);
+
+	const handleLossChoice = (choice: EncodingLossChoice) => {
+		setLossReport(null);
+		if (choice === 'utf8') {
+			setSaveEncoding('utf8-bom');
+			saveCsv('utf8-bom');
+		} else if (choice === 'proceed') {
+			saveCsv('sjis', true);
+		}
 	};
 
 	const handleDownloadJson = () => {
@@ -450,6 +522,8 @@ export default function CsvEditor() {
 		setFilterGroup({ combinator: 'and', conditions: [] });
 		setSortKeys([]);
 		setUndoStack([]);
+		setSaveEncoding(DEFAULT_CSV_SAVE_ENCODING);
+		setSourceName(null);
 	};
 
 	// Pagination Math
@@ -569,7 +643,30 @@ export default function CsvEditor() {
 								<Braces className="h-4 w-4 mr-1 sm:mr-2" />
 								<span>JSONを保存</span>
 							</Button>
+							<Select
+								value={saveEncoding}
+								onValueChange={(value: CsvSaveEncoding) =>
+									setSaveEncoding(value)
+								}
+							>
+								<SelectTrigger
+									aria-label="保存の文字コード"
+									className="h-8 w-full sm:w-[230px] rounded-lg bg-background"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{(
+										Object.keys(CSV_SAVE_ENCODING_LABEL) as CsvSaveEncoding[]
+									).map((value) => (
+										<SelectItem key={value} value={value}>
+											{CSV_SAVE_ENCODING_LABEL[value]}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 							<Button
+								ref={saveButtonRef}
 								variant="default"
 								size="sm"
 								onClick={handleDownload}
@@ -652,6 +749,17 @@ export default function CsvEditor() {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+
+			<EncodingLossDialog
+				report={lossReport}
+				encodingLabel="Shift_JIS"
+				onChoose={handleLossChoice}
+				onCloseAutoFocus={(event) => {
+					// DialogTrigger を使わない制御ダイアログなので、戻り先を明示する。
+					event.preventDefault();
+					saveButtonRef.current?.focus();
+				}}
+			/>
 
 			<Dialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
 				<DialogContent
