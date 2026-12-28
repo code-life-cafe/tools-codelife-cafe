@@ -11,6 +11,8 @@ export interface JwtDecodeResult {
 	signature: string;
 	error: string | null;
 	warnings: string[];
+	/** 貼り付けた値から外したもの（Bearer、引用符、改行など）の知らせ */
+	notices: string[];
 }
 
 function decodeBase64Url(segment: string): string {
@@ -94,8 +96,46 @@ function buildClaimWarnings(
 	return warnings;
 }
 
+/**
+ * リクエストヘッダーやログからコピーした値から、JWT の前後に付いたものを外す。
+ * 外したものは notices で知らせる。JWT そのものの文字は変えない。
+ */
+function extractPastedJwt(input: string): { token: string; notices: string[] } {
+	const notices: string[] = [];
+	let token = input.trim();
+
+	const unquote = () => {
+		const match = token.match(/^(["'`])([\s\S]*)\1$/);
+		if (!match) return;
+		token = match[2].trim();
+		if (!notices.some((notice) => notice.includes('引用符'))) {
+			notices.push('前後の引用符を外して読みました。');
+		}
+	};
+
+	unquote();
+	const authorization = token.match(/^authorization\s*:\s*/i);
+	if (authorization) {
+		token = token.slice(authorization[0].length);
+		notices.push('先頭の「Authorization:」を外して読みました。');
+	}
+	const bearer = token.match(/^bearer\s+/i);
+	if (bearer) {
+		token = token.slice(bearer[0].length);
+		notices.push('先頭の「Bearer」を外して読みました。');
+	}
+	unquote();
+
+	if (/\s/.test(token)) {
+		token = token.replace(/\s+/g, '');
+		notices.push('途中の改行・空白を外して読みました。');
+	}
+
+	return { token, notices };
+}
+
 export function decodeJwt(input: string, now = Date.now()): JwtDecodeResult {
-	const token = input.trim();
+	const { token, notices } = extractPastedJwt(input);
 	if (!token) {
 		return {
 			valid: false,
@@ -104,6 +144,7 @@ export function decodeJwt(input: string, now = Date.now()): JwtDecodeResult {
 			signature: '',
 			error: 'JWTを入力してください。',
 			warnings: [],
+			notices: [],
 		};
 	}
 
@@ -117,6 +158,7 @@ export function decodeJwt(input: string, now = Date.now()): JwtDecodeResult {
 			error:
 				'JWTは「ヘッダー.ペイロード.署名」の3つの部分で構成されている必要があります。',
 			warnings: [],
+			notices: [],
 		};
 	}
 
@@ -144,6 +186,7 @@ export function decodeJwt(input: string, now = Date.now()): JwtDecodeResult {
 			signature: parts[2],
 			error: null,
 			warnings,
+			notices,
 		};
 	} catch (err) {
 		const message =
@@ -155,6 +198,7 @@ export function decodeJwt(input: string, now = Date.now()): JwtDecodeResult {
 			signature: '',
 			error: `デコードエラー: ${message}`,
 			warnings: [],
+			notices: [],
 		};
 	}
 }

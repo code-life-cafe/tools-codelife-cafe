@@ -180,11 +180,19 @@ function normalizeNumericInput(raw: string): string {
 }
 
 /**
+ * 見積書や表からコピーした金額の、先頭の通貨記号（¥・￥・\\）1つと末尾の「円」1つを外す。
+ * 数字の読み方は変えない。「-¥1,000」の符号は残す。
+ */
+function stripYenMarks(normalized: string): string {
+	return normalized.replace(/^(-?)[¥￥\\]/, '$1').replace(/円$/, '');
+}
+
+/**
  * 金額入力文字列を正規化・検証する。
- * 全角数字・カンマ（全角/半角）・前後の空白を除去し、0〜1兆円の整数のみ許容する。
+ * 全角数字・カンマ（全角/半角）・前後の空白・通貨記号（¥、円）を除去し、0〜1兆円の整数のみ許容する。
  */
 export function validateAmount(raw: string): AmountValidation {
-	const normalizedInput = normalizeNumericInput(raw);
+	const normalizedInput = stripYenMarks(normalizeNumericInput(raw));
 
 	if (normalizedInput === '') {
 		return { ok: false, message: '金額を入力してください。', normalizedInput };

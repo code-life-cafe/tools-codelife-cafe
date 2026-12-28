@@ -670,3 +670,35 @@ test.describe('cron式チェッカー', () => {
 		);
 	});
 });
+
+test.describe('cron式チェッカー: @daily などの書き方（#1087）', () => {
+	test('@daily は「0 0 * * *」として読み、読み替えを知らせる', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('cron-checker').goto();
+		await page.getByLabel('cron式', { exact: true }).fill('@daily');
+		await expect(page.getByTestId('cron-description')).toHaveText('毎日 0:00');
+		await expect(page.getByTestId('cron-macro-note')).toHaveText(
+			'「@daily」は「0 0 * * *」と同じ意味として読みました。',
+		);
+		await expect(page.getByTestId('cron-next-runs')).toBeVisible();
+
+		// 通常の式では知らせを出さない
+		await page.getByLabel('cron式', { exact: true }).fill('0 9 * * *');
+		await expect(page.getByTestId('cron-description')).toHaveText('毎日 9:00');
+		await expect(page.getByTestId('cron-macro-note')).toHaveCount(0);
+	});
+
+	test('@reboot は次回の実行日時がない旨を出す', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('cron-checker').goto();
+		await page.getByLabel('cron式', { exact: true }).fill('@reboot');
+		await expect(page.getByRole('alert')).toContainText(
+			'起動時に1回だけ実行する指定で、次回の実行日時はありません',
+		);
+		await expect(page.getByTestId('cron-checker-result')).toHaveCount(0);
+	});
+});

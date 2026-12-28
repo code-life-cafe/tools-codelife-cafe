@@ -26,12 +26,12 @@ export const cronCheckerMcpTool = defineMcpTool<
 	toolId: 'cron-checker',
 	name: 'check_cron',
 	description:
-		'Explain a cron expression in Japanese and list its next scheduled run times (Asia/Tokyo). Supports standard 5-field and seconds-prefixed 6-field Vixie cron syntax. Runs entirely in the browser; no data is sent externally. / cron式を日本語で解説し、次回実行日時（Asia/Tokyo）を算出する。標準5フィールドおよび秒付き6フィールドのVixie cron構文に対応。処理はブラウザ内で完結し、外部送信は行わない。',
+		'Explain a cron expression in Japanese and list its next scheduled run times (Asia/Tokyo). Supports standard 5-field and seconds-prefixed 6-field Vixie cron syntax. Also accepts @yearly, @annually, @monthly, @weekly, @daily, @midnight and @hourly. Runs entirely in the browser; no data is sent externally. / cron式を日本語で解説し、次回実行日時（Asia/Tokyo）を算出する。標準5フィールドおよび秒付き6フィールドのVixie cron構文に対応。@daily などの書き方（@yearly・@annually・@monthly・@weekly・@daily・@midnight・@hourly）も読める。処理はブラウザ内で完結し、外部送信は行わない。',
 	params: {
 		expression: {
 			type: 'string',
 			description:
-				'Cron expression (5 or 6 fields) / cron式文字列（5または6フィールド）',
+				'Cron expression (5 or 6 fields, or a macro such as @daily) / cron式文字列（5または6フィールド、または @daily などの書き方）',
 		},
 		count: {
 			type: 'integer',

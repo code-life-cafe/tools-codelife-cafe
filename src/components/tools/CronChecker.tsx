@@ -294,6 +294,15 @@ export default function CronChecker() {
 				</Alert>
 			)}
 
+			{schedule?.macro && (
+				<p
+					className="text-sm text-muted-foreground"
+					data-testid="cron-macro-note"
+				>
+					{`「${schedule.macro.name}」は「${schedule.macro.expanded}」と同じ意味として読みました。`}
+				</p>
+			)}
+
 			{schedule && description && (
 				<div className="space-y-6" data-testid="cron-checker-result">
 					<div className="rounded-xl border bg-card p-4 sm:p-6">

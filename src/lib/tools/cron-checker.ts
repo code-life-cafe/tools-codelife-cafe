@@ -67,6 +67,8 @@ export interface CronSchedule {
 	months: CronField;
 	daysOfWeek: CronField;
 	dialect: CronDialect;
+	/** 「@daily」などの書き方から読み替えたときの、元の名前と読み替えた式 */
+	macro?: { name: string; expanded: string };
 }
 
 const SECOND_SPEC: FieldSpec = { min: 0, max: 59 };
@@ -233,18 +235,52 @@ function parseField(
 	};
 }
 
+/** crontab の「@daily」などの書き方と、同じ意味の5フィールドの式 */
+const CRON_MACROS: Readonly<Record<string, string>> = {
+	'@yearly': '0 0 1 1 *',
+	'@annually': '0 0 1 1 *',
+	'@monthly': '0 0 1 * *',
+	'@weekly': '0 0 * * 0',
+	'@daily': '0 0 * * *',
+	'@midnight': '0 0 * * *',
+	'@hourly': '0 * * * *',
+};
+
+/** 「@」で始まる書き方を5フィールドの式に読み替える。読めないものは CronParseError を投げる。 */
+function expandCronMacro(trimmed: string): { name: string; expanded: string } {
+	const name = trimmed.toLowerCase();
+	if (name === '@reboot') {
+		throw new CronParseError(
+			'「@reboot」は起動時に1回だけ実行する指定で、次回の実行日時はありません',
+		);
+	}
+	const expanded = Object.hasOwn(CRON_MACROS, name)
+		? CRON_MACROS[name]
+		: undefined;
+	if (expanded === undefined) {
+		throw new CronParseError(
+			'「@」で始まる書き方は、@yearly・@annually・@monthly・@weekly・@daily・@midnight・@hourly に対応しています',
+		);
+	}
+	return { name, expanded };
+}
+
 /**
  * cron式（標準5フィールドまたは秒付き6フィールド）をパースする。
+ * 「@daily」などの書き方は、同じ意味の5フィールドの式に読み替える（schedule.macro に残す）。
  * 不正な入力は CronParseError を投げる。dialect省略時はVixie cron仕様を用いる。
  */
 export function parseCronExpression(
 	expression: string,
 	dialect: CronDialect = VIXIE_DIALECT,
 ): CronSchedule {
-	const raw = expression.trim();
-	if (raw === '') {
+	const trimmed = expression.trim();
+	if (trimmed === '') {
 		throw new CronParseError('cron式を入力してください');
 	}
+
+	const macro = trimmed.startsWith('@') ? expandCronMacro(trimmed) : undefined;
+	const raw = macro ? macro.expanded : trimmed;
 
 	const fields = raw.split(/\s+/);
 	const hasSeconds = fields.length === 6;
@@ -299,6 +335,7 @@ export function parseCronExpression(
 		months,
 		daysOfWeek,
 		dialect,
+		...(macro ? { macro } : {}),
 	};
 }
 

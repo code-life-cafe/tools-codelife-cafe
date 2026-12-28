@@ -92,6 +92,12 @@ export function JwtDecoder() {
 				</Alert>
 			)}
 
+			{result.notices.length > 0 && (
+				<p className="text-sm text-muted-foreground" data-testid="jwt-notices">
+					{result.notices.join(' ')}
+				</p>
+			)}
+
 			{result.warnings.length > 0 && (
 				<Alert>
 					<AlertTriangle className="h-4 w-4" />
