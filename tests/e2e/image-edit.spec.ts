@@ -342,33 +342,50 @@ test.describe('画像クロップ・回転・反転', () => {
 		});
 	}
 
-	test('透過PNGを任意の角度で回しても、余白と透明な部分は透明のままになる（#1102）', async ({
-		page,
-	}) => {
-		await input(page).setInputFiles(await alphaPng(page));
-		const slider = page.getByRole('slider', { name: '回転角度' });
-		await slider.focus();
-		for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight');
-		await expect(page.getByText('30°', { exact: true })).toBeVisible();
-		await expect(page.getByTestId('alpha-note')).toBeVisible();
+	for (const [sourceMime, output] of [
+		['image/png', 'PNG'],
+		['image/png', 'WebP'],
+		['image/webp', 'WebP'],
+		['image/webp', 'PNG'],
+	] as const) {
+		test(`透過のある ${sourceMime} を任意の角度で回して ${output} に保存しても、余白と透明な部分は透明のままになる（#1102）`, async ({
+			page,
+		}) => {
+			await input(page).setInputFiles({
+				name: `alpha.${sourceMime.split('/')[1]}`,
+				mimeType: sourceMime,
+				buffer: Buffer.from(await makeAlphaSource(page, sourceMime), 'base64'),
+			});
+			await selectOutput(page, output);
+			const slider = page.getByRole('slider', { name: '回転角度' });
+			await slider.focus();
+			for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight');
+			await expect(page.getByText('30°', { exact: true })).toBeVisible();
+			await expect(page.getByTestId('alpha-note')).toBeVisible();
 
-		const { buf } = await readDownload(page);
-		const result = await readPixels(page, buf, 'image/png', {
-			topLeft: [0, 0],
-			topRight: [-1, 0],
-			bottomLeft: [0, -1],
-			bottomRight: [-1, -1],
-			// 元の画像の (30, 10)（半透明の赤）と (10, 10)（透明）が、30°回したあとに来る位置
-			halfRed: [31, 24],
-			clear: [14, 14],
+			const { buf } = await readDownload(page);
+			const result = await readPixels(
+				page,
+				buf,
+				`image/${output.toLowerCase()}`,
+				{
+					topLeft: [0, 0],
+					topRight: [-1, 0],
+					bottomLeft: [0, -1],
+					bottomRight: [-1, -1],
+					// 元の画像の (30, 10)（半透明の赤）と (10, 10)（透明）が、30°回したあとに来る位置
+					halfRed: [31, 24],
+					clear: [14, 14],
+				},
+			);
+			// 30°回した 40×20 の外接矩形
+			expect([result.width, result.height]).toEqual([45, 38]);
+			const { halfRed, clear, ...corners } = result.pixels;
+			for (const corner of Object.values(corners)) expectTransparent(corner);
+			expectHalfRed(halfRed);
+			expectTransparent(clear);
 		});
-		// 30°回した 40×20 の外接矩形
-		expect([result.width, result.height]).toEqual([45, 38]);
-		const { halfRed, clear, ...corners } = result.pixels;
-		for (const corner of Object.values(corners)) expectTransparent(corner);
-		expectHalfRed(halfRed);
-		expectTransparent(clear);
-	});
+	}
 
 	test('JPEG に保存するときは、これまでどおり背景色で合成する（#1102）', async ({
 		page,
