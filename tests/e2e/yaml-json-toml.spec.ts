@@ -1,3 +1,4 @@
+import { JSON_SYNTAX_ERROR_CASES } from '../fixtures/json-syntax-errors';
 import { expect, test } from './fixtures/base';
 
 test.describe('YAML ⇔ JSON ⇔ TOML 変換ツール', () => {
@@ -64,6 +65,22 @@ test.describe('YAML ⇔ JSON ⇔ TOML 変換ツール', () => {
 		const error = page.getByTestId('yaml-json-toml-error');
 		await expect(error).toContainText('L1:C9');
 		await expect(error).toContainText('JSON');
+	});
+
+	test('JSONの書き間違いの種類によらず、位置（行・列）を表示する（#1133）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('yaml-json-toml').goto();
+		await page.getByRole('combobox', { name: '変換元の形式' }).click();
+		await page.getByRole('option', { name: 'JSON', exact: true }).click();
+		const error = page.getByTestId('yaml-json-toml-error');
+		for (const item of JSON_SYNTAX_ERROR_CASES) {
+			await page.getByLabel('JSON入力').fill(item.input);
+			await expect(error, item.name).toContainText(
+				`L${item.line}:C${item.column} — JSONの構文エラーです。`,
+			);
+		}
 	});
 
 	test('不正なYAMLで行番号付きエラーが表示されること', async ({
