@@ -190,18 +190,19 @@ function findErrorOffset(text: string): number {
 }
 
 /**
- * JSON の最初の書き間違いの位置を返す。正しい JSON なら null。
+ * 先頭からの位置を、行と列（どちらも1始まり）にする。
  * 行は LF・CRLF・CR のどれでも数える（V8 のエラー文の行・列と同じ数え方）。
  */
-export function findJsonErrorPosition(text: string): JsonErrorPosition | null {
-	const offset = findErrorOffset(text);
-	if (offset === -1) return null;
+export function lineColumnAt(
+	text: string,
+	offset: number,
+): { line: number; column: number } {
 	let line = 1;
 	let lineStart = 0;
 	for (let i = 0; i < offset; i++) {
 		const code = text.charCodeAt(i);
 		if (code !== 0x0a && code !== 0x0d) continue;
-		// CRLF は1つの改行。間違いの位置が CR と LF の間のときは、まだ同じ行にいる。
+		// CRLF は1つの改行。位置が CR と LF の間のときは、まだ同じ行にいる。
 		if (code === 0x0d && text.charCodeAt(i + 1) === 0x0a) {
 			if (i + 1 >= offset) break;
 			i++;
@@ -209,5 +210,12 @@ export function findJsonErrorPosition(text: string): JsonErrorPosition | null {
 		line++;
 		lineStart = i + 1;
 	}
-	return { offset, line, column: offset - lineStart + 1 };
+	return { line, column: offset - lineStart + 1 };
+}
+
+/** JSON の最初の書き間違いの位置を返す。正しい JSON なら null。 */
+export function findJsonErrorPosition(text: string): JsonErrorPosition | null {
+	const offset = findErrorOffset(text);
+	if (offset === -1) return null;
+	return { offset, ...lineColumnAt(text, offset) };
 }

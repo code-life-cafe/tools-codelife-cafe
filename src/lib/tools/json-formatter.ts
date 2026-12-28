@@ -1,5 +1,7 @@
 // JSON整形ロジック（純粋関数）
 
+import { findJsonErrorPosition, lineColumnAt } from './json-error-position.ts';
+
 export type IndentType = '2' | '4' | 'tab';
 
 const VALID_INDENT_TYPES: readonly IndentType[] = ['2', '4', 'tab'];
@@ -65,9 +67,15 @@ class JsonLimitError extends Error {}
 class JsonSyntaxError extends Error {
 	readonly position: number;
 	constructor(message: string, position: number) {
-		super(`${message} at position ${position}`);
+		super(message);
 		this.position = position;
 	}
+}
+
+/** 構文エラーの文。説明と位置（行・列）を日本語で出す */
+function describeSyntaxError(input: string, error: JsonSyntaxError): string {
+	const { line, column } = lineColumnAt(input, error.position);
+	return `JSON構文エラー: ${error.message}（${line}行目 ${column}文字目付近）`;
 }
 
 /**
@@ -150,7 +158,7 @@ function parseJsonPreservingIntegers(text: string): unknown {
 	/** スカラー値、またはコンテナ開始('{'/'[')を読む。コンテナの中身は読まない。 */
 	const readScalarOrOpen = (): ReadResult => {
 		skipWhitespace();
-		if (i >= len) fail('Unexpected end of JSON input');
+		if (i >= len) fail('入力が途中で終わっています');
 		const ch = text[i];
 		if (ch === '{') {
 			i++;
@@ -166,8 +174,8 @@ function parseJsonPreservingIntegers(text: string): unknown {
 		if (ch === 't' || ch === 'f' || ch === 'n') {
 			const literal = ch === 't' ? 'true' : ch === 'f' ? 'false' : 'null';
 			for (const expected of literal) {
-				if (i >= len) fail('Unexpected end of JSON input');
-				if (text[i] !== expected) fail('Unexpected token in JSON');
+				if (i >= len) fail('入力が途中で終わっています');
+				if (text[i] !== expected) fail('値として読めない文字があります');
 				i++;
 			}
 			return {
@@ -175,7 +183,7 @@ function parseJsonPreservingIntegers(text: string): unknown {
 				value: ch === 't' ? true : ch === 'f' ? false : null,
 			};
 		}
-		return fail('Unexpected token in JSON');
+		return fail('値として読めない文字があります');
 	};
 
 	const parseString = (): string => {
@@ -230,7 +238,7 @@ function parseJsonPreservingIntegers(text: string): unknown {
 								badOffset++;
 							}
 							i = hexStart + badOffset;
-							fail('Invalid unicode escape in JSON string');
+							fail('文字列の中の \\u のあとには、16進数4桁が必要です');
 						}
 						result += String.fromCharCode(Number.parseInt(hex, 16));
 						i += 6;
@@ -238,17 +246,19 @@ function parseJsonPreservingIntegers(text: string): unknown {
 					}
 					default:
 						i = escapeIndex;
-						fail('Invalid escape character in JSON string');
+						fail(
+							'文字列の中に、使えないエスケープ（\\ のあとの文字）があります',
+						);
 				}
 				i += 2;
 				continue;
 			}
 			if (ch.charCodeAt(0) < 0x20)
-				fail('Invalid control character in JSON string');
+				fail('文字列の中に、改行やタブをそのまま書くことはできません');
 			result += ch;
 			i++;
 		}
-		return fail('Unterminated JSON string');
+		return fail('文字列が閉じられていません（" が足りません）');
 	};
 
 	const parseNumber = (): number | BigIntLiteral => {
@@ -259,21 +269,23 @@ function parseJsonPreservingIntegers(text: string): unknown {
 		} else if (text[i] >= '1' && text[i] <= '9') {
 			while (i < len && text[i] >= '0' && text[i] <= '9') i++;
 		} else {
-			fail('Invalid number in JSON');
+			fail('数値の書き方が正しくありません');
 		}
 		const intEnd = i;
 		let isInteger = true;
 		if (text[i] === '.') {
 			isInteger = false;
 			i++;
-			if (!(text[i] >= '0' && text[i] <= '9')) fail('Invalid number in JSON');
+			if (!(text[i] >= '0' && text[i] <= '9'))
+				fail('数値の書き方が正しくありません');
 			while (i < len && text[i] >= '0' && text[i] <= '9') i++;
 		}
 		if (text[i] === 'e' || text[i] === 'E') {
 			isInteger = false;
 			i++;
 			if (text[i] === '+' || text[i] === '-') i++;
-			if (!(text[i] >= '0' && text[i] <= '9')) fail('Invalid number in JSON');
+			if (!(text[i] >= '0' && text[i] <= '9'))
+				fail('数値の書き方が正しくありません');
 			while (i < len && text[i] >= '0' && text[i] <= '9') i++;
 		}
 		const raw = text.slice(start, i);
@@ -347,10 +359,11 @@ function parseJsonPreservingIntegers(text: string): unknown {
 					attachContainer(frame.obj);
 					continue;
 				}
-				if (text[i] !== '"') fail('Expected property name in JSON');
+				if (text[i] !== '"')
+					fail('キーは " で囲んだ文字列で書く必要があります');
 				const key = parseString();
 				skipWhitespace();
-				if (text[i] !== ':') fail("Expected ':' after property name in JSON");
+				if (text[i] !== ':') fail('キーのあとに : が必要です');
 				i++;
 				const v = readScalarOrOpen();
 				frame.awaitingKey = false;
@@ -389,7 +402,7 @@ function parseJsonPreservingIntegers(text: string): unknown {
 				attachContainer(frame.obj);
 				continue;
 			}
-			fail("Expected ',' or '}' in JSON object");
+			fail(', か } が必要です');
 		} else {
 			// array
 			if (frame.awaitingValue) {
@@ -433,12 +446,12 @@ function parseJsonPreservingIntegers(text: string): unknown {
 				attachContainer(frame.arr);
 				continue;
 			}
-			fail("Expected ',' or ']' in JSON array");
+			fail(', か ] が必要です');
 		}
 	}
 
 	skipWhitespace();
-	if (i < len) fail('Unexpected non-whitespace character after JSON value');
+	if (i < len) fail('JSONの値のあとに余分な文字があります');
 	return result;
 }
 
@@ -699,7 +712,7 @@ export function formatJson(
 		return {
 			success: false,
 			output: input,
-			error: `JSON構文エラー: ${error.message}`,
+			error: describeSyntaxError(input, error),
 			errorPosition: error.position,
 		};
 	}
@@ -717,11 +730,12 @@ export function minifyJson(input: string): FormatResult {
 		if (e instanceof JsonLimitError) {
 			return { success: false, output: input, error: e.message };
 		}
-		const error = e as Error;
+		const error = e as JsonSyntaxError;
 		return {
 			success: false,
 			output: input,
-			error: `JSON構文エラー: ${error.message}`,
+			error: describeSyntaxError(input, error),
+			errorPosition: error.position,
 		};
 	}
 }
@@ -765,12 +779,16 @@ export function validateJson(input: string): FormatResult {
 		// バリデーションは精度よりも構文チェックが目的のため通常のparseを使用
 		JSON.parse(input);
 		return { success: true, output: '有効なJSONです' };
-	} catch (e) {
-		const error = e as SyntaxError;
+	} catch {
+		// ブラウザの英語のエラー文は出さず、位置は入力から求める
+		const found = findJsonErrorPosition(input);
 		return {
 			success: false,
 			output: '',
-			error: error.message,
+			error: found
+				? `JSON構文エラー（${found.line}行目 ${found.column}文字目付近）`
+				: 'JSON構文エラー',
+			errorPosition: found?.offset,
 		};
 	}
 }
