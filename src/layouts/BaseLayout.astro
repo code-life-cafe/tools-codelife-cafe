@@ -65,8 +65,18 @@ const cfBeaconToken = import.meta.env.PUBLIC_CF_BEACON_TOKEN;
     </script>
   )}
   <script is:inline>
+    // Cookie とサイトデータの保存をブロックしたブラウザでは、localStorage に触れただけで例外が出る（#1098）。
+    // 読めないときは保存なしとして扱い、OS の設定に従う。
+    const readStoredTheme = () => {
+      try {
+        return localStorage.getItem('theme');
+      } catch {
+        return null;
+      }
+    };
+
     const setDarkMode = () => {
-      const stored = localStorage.getItem('theme');
+      const stored = readStoredTheme();
       if (stored === 'dark' || (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
         document.documentElement.classList.add('dark');
       } else {
@@ -79,7 +89,7 @@ const cfBeaconToken = import.meta.env.PUBLIC_CF_BEACON_TOKEN;
 
     // Listen for OS theme changes
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      if (!localStorage.getItem('theme')) {
+      if (!readStoredTheme()) {
         if (e.matches) {
           document.documentElement.classList.add('dark');
         } else {
