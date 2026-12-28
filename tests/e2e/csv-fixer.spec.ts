@@ -494,13 +494,15 @@ test.describe('表せない文字の知らせ・出力名・行数（#1106）', 
 	test('即時変換モードで知らせを見て選ぶと、選んだとおりに保存する', async ({
 		page,
 	}) => {
-		await uploadText(page, 'first.csv', LOSSY_CSV);
+		// 短すぎると判別の確かさが低く、即時変換が動かないので、くり返して長くする
+		const source = LOSSY_CSV.repeat(8);
+		await uploadText(page, 'first.csv', source);
 		await chooseOutput(page, 'Shift_JIS');
 		await page.getByRole('button', { name: '別のファイルを変換' }).click();
 		await page.getByRole('switch', { name: '即時変換モード' }).click();
 
 		// 「?」に置き換えて保存
-		await uploadText(page, 'customers.csv', LOSSY_CSV);
+		await uploadText(page, 'customers.csv', source);
 		let downloadPromise = page.waitForEvent('download');
 		await page
 			.getByRole('dialog')
@@ -508,12 +510,12 @@ test.describe('表せない文字の知らせ・出力名・行数（#1106）', 
 			.click();
 		let bytes = await readFile(await (await downloadPromise).path());
 		expect(new TextDecoder('shift-jis').decode(bytes)).toBe(
-			'名前,備考\r\n山田太郎,ありがとう?\r\n?田,Caf?????\r\n',
+			'名前,備考\r\n山田太郎,ありがとう?\r\n?田,Caf?????\r\n'.repeat(8),
 		);
 
 		// UTF-8（BOM付き）で保存
 		await page.getByRole('button', { name: '別のファイルを変換' }).click();
-		await uploadText(page, 'customers.csv', LOSSY_CSV);
+		await uploadText(page, 'customers.csv', source);
 		downloadPromise = page.waitForEvent('download');
 		await page
 			.getByRole('dialog')
@@ -521,7 +523,7 @@ test.describe('表せない文字の知らせ・出力名・行数（#1106）', 
 			.click();
 		bytes = await readFile(await (await downloadPromise).path());
 		expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-		expect(bytes.subarray(3).toString('utf-8')).toBe(LOSSY_CSV);
+		expect(bytes.subarray(3).toString('utf-8')).toBe(source);
 	});
 
 	test('.tsv と .txt は、出力のファイル名でも拡張子を保つ', async ({
