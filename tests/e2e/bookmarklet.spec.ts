@@ -257,6 +257,21 @@ test.describe('ブックマークレット変換ツール（JS ⇔ Bookmarklet�
 		);
 	});
 
+	test('正規表現の中に引用符があっても、戻したコードの文字列が壊れないこと（#1078）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('bookmarklet').goto();
+		const source = `s.replace(/"/g,'&quot;');x="a;b"`;
+		await page
+			.getByLabel('JavaScript 入力')
+			.fill(`javascript:${encodeURIComponent(source)}`);
+		// 修正前は "a; で改行され、実行すると構文エラーになった
+		await expect(page.getByLabel('JavaScript 出力')).toHaveValue(
+			`s.replace(/"/g,'&quot;');\nx="a;b"`,
+		);
+	});
+
 	test('サンプルのブックマークレットが、押したときに働くこと（#1073）', async ({
 		page,
 		context,

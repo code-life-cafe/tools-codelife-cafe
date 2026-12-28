@@ -50,10 +50,201 @@ export function buildExternalScriptSnippet(url: string): string {
 	return `var s=document.createElement('script');s.src=${safeUrlLiteral};document.body.appendChild(s);`;
 }
 
+type OpaqueKind =
+	'string' | 'template' | 'regex' | 'lineComment' | 'blockComment';
+
+/** 整形・圧縮で中身を変えない範囲（`end` はその次の位置）。 */
+interface OpaqueSegment {
+	kind: OpaqueKind;
+	start: number;
+	end: number;
+}
+
+const LINE_BREAK = /[\r\n\u2028\u2029]/;
+const WORD_CHAR = /[\w$\u0080-\uffff]/;
+// 直後の `/` が割り算ではなく正規表現の始まりになる語
+const KEYWORDS_BEFORE_REGEX = new Set([
+	'return',
+	'typeof',
+	'instanceof',
+	'in',
+	'of',
+	'new',
+	'delete',
+	'void',
+	'throw',
+	'case',
+	'do',
+	'else',
+	'yield',
+	'await',
+]);
+const LONGEST_KEYWORD = 10;
+
+/**
+ * 文字列・テンプレート文字列・正規表現・コメントの範囲を、先頭から順に返す。
+ * 入れ子のテンプレート文字列（`${...}` の中のバッククォート）は、外側の1つの範囲にまとめる。
+ *
+ * `/` が割り算か正規表現かは、直前の語で決める（構文解析はしない）。
+ * 値の後ろ（名前・数値・`)`・`]`・`++`・`--`・文字列・正規表現）は割り算、それ以外は正規表現。
+ * `if (a) /b/.test(c)` のように `)` の直後に書いた正規表現は、割り算として読む（#1078 に残した限界）。
+ * 行の中に閉じる `/` がなければ割り算として読み、その行では正規表現を探さない
+ * （探し直すと、時間が入力の長さの2乗になる）。
+ */
+function findOpaqueSegments(code: string): OpaqueSegment[] {
+	const segments: OpaqueSegment[] = [];
+	// テンプレート文字列の入れ子。数値は `${` の中の `{` の深さ、-1 は地の文
+	const templates: number[] = [];
+	let templateStart = 0;
+	let regexAllowed = true;
+	let wordStart = -1;
+	let noRegexBefore = 0;
+
+	const push = (kind: OpaqueKind, start: number, end: number) => {
+		if (templates.length === 0) segments.push({ kind, start, end });
+	};
+	const endWord = (end: number) => {
+		if (wordStart === -1) return;
+		const afterDot = code[wordStart - 1] === '.';
+		regexAllowed =
+			!afterDot &&
+			end - wordStart <= LONGEST_KEYWORD &&
+			KEYWORDS_BEFORE_REGEX.has(code.slice(wordStart, end));
+		wordStart = -1;
+	};
+
+	let i = 0;
+	while (i < code.length) {
+		const ch = code[i];
+
+		if (templates.length > 0 && templates[templates.length - 1] === -1) {
+			// テンプレート文字列の地の文
+			if (ch === '\\') {
+				i += 2;
+			} else if (ch === '`') {
+				templates.pop();
+				i++;
+				push('template', templateStart, i);
+				regexAllowed = false;
+			} else if (ch === '$' && code[i + 1] === '{') {
+				templates.push(0);
+				regexAllowed = true;
+				i += 2;
+			} else {
+				i++;
+			}
+			continue;
+		}
+
+		// 数値の中の `.`（`1.5`・`1.`）は語の続きとして読む
+		const inNumber = wordStart !== -1 && /\d/.test(code[wordStart]);
+		if (WORD_CHAR.test(ch) || (ch === '.' && inNumber)) {
+			if (wordStart === -1) wordStart = i;
+			i++;
+			continue;
+		}
+		endWord(i);
+
+		if (/\s/.test(ch)) {
+			i++;
+			continue;
+		}
+		if (ch === '\\') {
+			// 文字列の外の `\`（名前の中の `\u0061` など）。次の文字を引用符として読まない
+			regexAllowed = false;
+			i += 2;
+			continue;
+		}
+		if (ch === "'" || ch === '"') {
+			let end = i + 1;
+			while (end < code.length && code[end] !== ch) {
+				end += code[end] === '\\' ? 2 : 1;
+			}
+			end = Math.min(end + 1, code.length);
+			push('string', i, end);
+			regexAllowed = false;
+			i = end;
+			continue;
+		}
+		if (ch === '`') {
+			if (templates.length === 0) templateStart = i;
+			templates.push(-1);
+			i++;
+			continue;
+		}
+		if (ch === '/' && code[i + 1] === '/') {
+			let end = i + 2;
+			while (end < code.length && !LINE_BREAK.test(code[end])) end++;
+			push('lineComment', i, end);
+			i = end;
+			continue;
+		}
+		if (ch === '/' && code[i + 1] === '*') {
+			const close = code.indexOf('*/', i + 2);
+			const end = close === -1 ? code.length : close + 2;
+			push('blockComment', i, end);
+			i = end;
+			continue;
+		}
+		if (ch === '/' && regexAllowed && i >= noRegexBefore) {
+			let end = i + 1;
+			let inClass = false;
+			let closed = false;
+			while (end < code.length && !LINE_BREAK.test(code[end])) {
+				const c = code[end];
+				if (c === '\\') {
+					end += 2;
+					continue;
+				}
+				if (c === '[') inClass = true;
+				else if (c === ']') inClass = false;
+				else if (c === '/' && !inClass) {
+					closed = true;
+					break;
+				}
+				end++;
+			}
+			if (closed) {
+				end++;
+				while (end < code.length && WORD_CHAR.test(code[end])) end++;
+				push('regex', i, end);
+				regexAllowed = false;
+				i = end;
+				continue;
+			}
+			noRegexBefore = end;
+		}
+
+		if (templates.length > 0) {
+			if (ch === '{') templates[templates.length - 1]++;
+			else if (ch === '}') {
+				if (templates[templates.length - 1] === 0) {
+					// `${...}` の終わり。地の文へ戻る
+					templates.pop();
+					i++;
+					continue;
+				}
+				templates[templates.length - 1]--;
+			}
+		}
+		if (ch === ')' || ch === ']') regexAllowed = false;
+		else if ((ch === '+' || ch === '-') && code[i - 1] === ch) {
+			// `i++ / 2` の後置。前置の `++` の直後に正規表現を書くことはない
+			regexAllowed = false;
+		} else regexAllowed = true;
+		i++;
+	}
+	// 閉じていないテンプレート文字列は、最後までを1つの範囲にする
+	if (templates.length > 0) {
+		segments.push({ kind: 'template', start: templateStart, end: code.length });
+	}
+	return segments;
+}
+
 /**
  * 安全な範囲でのminify: `//`・`/* *‍/`コメントの削除と、文字列外の水平空白の単一空白化のみ行う。
  * ASIを保つため、コメント内も含めて改行は保持する。
- * 文字列（'・"・`）内のコメント記号や空白は変更しない。
+ * 文字列（'・"・`）と正規表現の中のコメント記号や空白は変更しない（範囲の決め方は `findOpaqueSegments`）。
  */
 export function minifyJs(code: string): string {
 	let out = '';
@@ -61,62 +252,41 @@ export function minifyJs(code: string): string {
 	// （出力全体を毎回走査すると、入力の長さの2乗の時間がかかる）
 	let pendingSpace = false;
 	let endsWithLineBreak = false;
-	let quote: "'" | '"' | '`' | null = null;
-	let inLineComment = false;
-	let inBlockComment = false;
+	const segments = findOpaqueSegments(code);
+	let segmentIndex = 0;
 
 	const append = (text: string) => {
 		out += pendingSpace ? ` ${text}` : text;
 		pendingSpace = false;
 		endsWithLineBreak = false;
 	};
+	const appendLineBreak = (ch: string) => {
+		pendingSpace = false;
+		out += ch;
+		endsWithLineBreak = true;
+	};
 
 	for (let i = 0; i < code.length; i++) {
+		const segment = segments[segmentIndex];
+		if (segment && segment.start === i) {
+			segmentIndex++;
+			if (segment.kind === 'blockComment') {
+				// コメントを空白として扱い、前後のトークンの結合を防ぐ。
+				if (!endsWithLineBreak) pendingSpace = true;
+				// コメント中の改行もASIに影響する。
+				for (let j = i; j < segment.end; j++) {
+					if (LINE_BREAK.test(code[j])) appendLineBreak(code[j]);
+				}
+			} else if (segment.kind !== 'lineComment') {
+				append(code.slice(i, segment.end));
+			}
+			i = segment.end - 1;
+			continue;
+		}
+
 		const ch = code[i];
-		const next = code[i + 1];
-
-		// コメント中の改行もASIに影響する。文字列内は後続のquote分岐で保持する。
-		if (!quote && /[\r\n\u2028\u2029]/.test(ch)) {
-			pendingSpace = false;
-			out += ch;
-			endsWithLineBreak = true;
-			inLineComment = false;
-			continue;
-		}
-		if (inLineComment) continue;
-		if (inBlockComment) {
-			if (ch === '*' && next === '/') {
-				inBlockComment = false;
-				i++;
-			}
-			continue;
-		}
-		if (quote) {
-			if (ch === '\\' && next !== undefined) {
-				append(ch + next);
-				i++;
-				continue;
-			}
-			append(ch);
-			if (ch === quote) quote = null;
-			continue;
-		}
-
-		if (ch === "'" || ch === '"' || ch === '`') {
-			quote = ch;
-			append(ch);
-			continue;
-		}
-		if (ch === '/' && next === '/') {
-			inLineComment = true;
-			i++;
-			continue;
-		}
-		if (ch === '/' && next === '*') {
-			// コメントを空白として扱い、前後のトークンの結合を防ぐ。
-			if (!endsWithLineBreak) pendingSpace = true;
-			inBlockComment = true;
-			i++;
+		if (LINE_BREAK.test(ch)) {
+			appendLineBreak(ch);
 			continue;
 		}
 		if (/\s/.test(ch)) {
@@ -138,15 +308,13 @@ function trimEndSpaces(text: string): string {
 	return end === text.length ? text : text.slice(0, end);
 }
 
-const LINE_BREAK = /[\r\n\u2028\u2029]/;
-
 /**
  * 簡易整形: 文字列外の `;`・`{`・`}` の後（`}` は前後）に改行を挿入し、
  * `{` の深さに応じてインデントする。複雑な構文（forの`;`区切り等）では不十分な場合がある。
  *
  * 元のコードの改行は残す。空白に置き換えると、行コメントが後ろの行を飲み込み、
  * セミコロンを省略した行がつながって、コードの意味が変わる（#1073）。
- * 文字列とコメントの中身は変えない。
+ * 文字列・正規表現・コメントの中身は変えない（範囲の決め方は `findOpaqueSegments`）。
  *
  * `{` が連続する入力では字下げが積み重なり、結果が入力の長さの2乗になる。
  * `maxLength` を渡すと、途中の長さがそれを超えた時点で `BeautifyTooLargeError` を投げる。
@@ -163,7 +331,9 @@ export function beautifyJs(
 	// chunks を改行でつないだときの長さ（最後の改行を含む）
 	let length = 0;
 	let depth = 0;
-	let quote: "'" | '"' | '`' | null = null;
+	const segments = findOpaqueSegments(code);
+	let segmentIndex = 0;
+	let unclosed = false;
 
 	const append = (text: string) => {
 		current += text;
@@ -183,35 +353,23 @@ export function beautifyJs(
 	};
 
 	for (let i = 0; i < code.length; i++) {
+		const segment = segments[segmentIndex];
+		if (segment && segment.start === i) {
+			segmentIndex++;
+			append(code.slice(i, segment.end));
+			i = segment.end - 1;
+			unclosed = segment.kind === 'string' || segment.kind === 'template';
+			continue;
+		}
+		unclosed = false;
+
 		const ch = code[i];
 		const next = code[i + 1];
 
-		// 文字列の外の `\` は正規表現の中のエスケープ。`\/\//` をコメントと取り違えない
+		// 文字列の外の `\`（名前の中の `\u0061` など）は、次の文字と組でそのまま残す
 		if (ch === '\\' && next !== undefined) {
 			append(ch + next);
 			i++;
-			continue;
-		}
-		if (quote) {
-			append(ch);
-			if (ch === quote) quote = null;
-			continue;
-		}
-		if (ch === "'" || ch === '"' || ch === '`') {
-			quote = ch;
-			append(ch);
-			continue;
-		}
-		if (ch === '/' && (next === '/' || next === '*')) {
-			let end = i + 2;
-			if (next === '/') {
-				while (end < code.length && !LINE_BREAK.test(code[end])) end++;
-			} else {
-				const close = code.indexOf('*/', end);
-				end = close === -1 ? code.length : close + 2;
-			}
-			append(code.slice(i, end));
-			i = end - 1;
 			continue;
 		}
 		if (ch === '{') {
@@ -245,8 +403,8 @@ export function beautifyJs(
 		}
 		append(ch);
 	}
-	// 引用符が閉じていないときは、末尾の空白も文字列の中身なのでそのまま残す
-	pushChunk(quote ? current : trimEndSpaces(current));
+	// 文字列で終わるときは、末尾の空白も文字列の中身（引用符が閉じていない）なのでそのまま残す
+	pushChunk(unclosed ? current : trimEndSpaces(current));
 	return chunks.join('\n');
 }
 
