@@ -1,28 +1,28 @@
 import type { ToolCatalogItem } from './catalog';
 
-// 手動キュレーションによる人気ツールのslugリスト（初期順序）
-const POPULAR_TOOL_SLUGS = [
-	'json-formatter',
-	'image-compress',
-	'tax',
-	'regex-tester',
-	'char-count',
-	'pdf-merge',
-	'csv-editor',
-	'qr-generator',
-];
+// トップページの「よく使われるツール」に出すツール（この順）。
+// 根拠: Analytics Engine の tool_run（人の操作。source=api を除く）を、使ったセッション数で並べた上位8件。
+// 集計: 2026-11-28〜2026-12-28 の30日（Issue #1082）。
+// 更新するとき: docs/analytics.md の「ツール別の既存計測件数 (tool_run)」のクエリを blob6 = 'human' で絞り、
+// COUNT(DISTINCT blob5) の多い順に並べ替えて、この一覧と上の日付を書き換える。
+export const POPULAR_TOOL_SLUGS = [
+	'cipher',
+	'mojibake',
+	'qr-restore',
+	'image-merge',
+	'hash',
+	'bookmarklet',
+	'dummy-data',
+	'zipcode',
+] as const;
 
 /**
- * カタログから人気順にソートされたツールのリストを取得する。
- * 将来的には Cloudflare Analytics Engine やDB等の計測データから
- * `tool_run` 集計結果を取得して並べ替えるように抽象化されている。
+ * カタログから、「よく使われるツール」に出すツールを POPULAR_TOOL_SLUGS の順で返す。
  */
 export function getPopularTools(
 	catalog: readonly ToolCatalogItem[],
 ): ToolCatalogItem[] {
-	// POPULAR_TOOL_SLUGS に定義された順にソートして返す
-	// 定義されていないツールは除外、または後方に配置する
-	const popularMap = new Map(
+	const popularMap = new Map<string, number>(
 		POPULAR_TOOL_SLUGS.map((slug, index) => [slug, index]),
 	);
 

@@ -1,4 +1,5 @@
 import { getCategoryId, toolCatalog } from '../../src/lib/tools/catalog';
+import { POPULAR_TOOL_SLUGS } from '../../src/lib/tools/popularity';
 import { expect, test } from './fixtures/base';
 
 test.describe('Layout & Navigation', () => {
@@ -215,5 +216,51 @@ test.describe('Layout & Navigation', () => {
 		await expect(firstCard).toBeVisible();
 
 		await expect(firstCard.locator('[aria-label="信頼バッジ"]')).toHaveCount(0);
+	});
+
+	test('「よく使われるツール」は、利用の多い順の8件を並べる（#1082）', async ({
+		page,
+	}) => {
+		const section = page
+			.getByRole('heading', { name: 'よく使われるツール' })
+			.locator('xpath=..');
+		const cards = section.locator('[data-tool-id]');
+		await expect(cards).toHaveCount(POPULAR_TOOL_SLUGS.length);
+		const ids = await cards.evaluateAll((els) =>
+			els.map((el) => el.getAttribute('data-tool-id')),
+		);
+		expect(ids).toEqual([...POPULAR_TOOL_SLUGS]);
+		// 一覧の中身が入れ替わっても、実際の利用で上位のツールが先頭にあること
+		expect(ids.slice(0, 3)).toEqual(['cipher', 'mojibake', 'qr-restore']);
+		for (const [index, slug] of POPULAR_TOOL_SLUGS.entries()) {
+			const tool = toolCatalog.find((t) => t.id === slug);
+			await expect(cards.nth(index)).toHaveAttribute('href', tool?.href ?? '');
+		}
+	});
+
+	test('ツールページの「ソースコード」は、そのツールの実装へ向く（#1082）', async ({
+		page,
+	}) => {
+		const repo = 'https://github.com/code-life-cafe/tools-codelife-cafe';
+		const cases = [
+			// ロジックのファイルがある
+			['/hash/', `${repo}/blob/main/src/lib/tools/hash.ts`],
+			// ロジックが同名のフォルダ
+			['/wordcloud/', `${repo}/tree/main/src/lib/tools/wordcloud`],
+			// 同名のロジックがないので、ページのファイル
+			['/cipher/', `${repo}/blob/main/src/pages/cipher.astro`],
+			// ToolLayout を使わないページは、これまでどおりトップ
+			['/cipher/morse/', repo],
+		] as const;
+		for (const [path, href] of cases) {
+			await page.goto(path);
+			const link = page
+				.locator('main')
+				.getByRole('link', { name: 'ソースコード', exact: true });
+			await expect(link).toHaveCount(1);
+			await expect(link).toHaveAttribute('href', href);
+			await expect(link).toHaveAttribute('target', '_blank');
+			await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+		}
 	});
 });
