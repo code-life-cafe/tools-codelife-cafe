@@ -273,4 +273,19 @@ test('romajiToKana: 大文字を含む語は、全体をかなにできるとき
 	// 小文字だけの語は、これまでどおり変換できるところまで変換する（入力の途中を含む）
 	assert.equal(romajiToKana('kak'), 'かk');
 	assert.equal(romajiToKana('abc'), 'あbc');
+	// 符号つきの英字が残る語も、かなにできない語として扱う（以前の判定は ASCII の英字だけを見ていた）
+	assert.equal(romajiToKana('Aé'), 'Aé');
+	assert.equal(romajiToKana('Café'), 'Café');
+	assert.equal(romajiToKana('ÉCOLE'), 'ÉCOLE');
+});
+
+test('romajiToKana: 大文字を含む語の決まりで、残している限界（#1089）', () => {
+	// 「-」は長音の書き方でもあるので、「-」でつないだ語は1つの語として扱う。片方が略語なら全体を残す
+	assert.equal(romajiToKana('Tokyo-NHK'), 'Tokyo-NHK');
+	assert.equal(romajiToKana('RA-MEN'), 'らーめん');
+	// 全体をかなにできる略語は、名前のローマ字（YAMADA など）と見分けられないので変換する
+	assert.equal(romajiToKana('USA'), 'うさ');
+	// 入力の途中の1文字（N）は、かなにできるので変換する。次の字で略語と分かれば元に戻る
+	assert.equal(romajiToKana('N'), 'ん');
+	assert.equal(romajiToKana('NH'), 'NH');
 });

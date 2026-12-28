@@ -8,13 +8,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	buildUpscaledFilename,
+	classifyUpscaleError,
 	computeOutputDimensions,
+	describeUpscaleError,
 	MAX_FILE_SIZE,
 	MAX_INPUT_EDGE,
 	MAX_MODEL_REVISION,
 	MODEL_INTEGRITY_ERROR,
 	MODELS,
 	planTiles,
+	UPSCALE_DECODE_ERROR,
+	UPSCALE_LOAD_ERROR,
+	UPSCALE_MEMORY_ERROR,
+	UPSCALE_UNKNOWN_ERROR,
 	validateImageFile,
 	validateResolution,
 	verifyModelIntegrity,
@@ -243,48 +249,103 @@ test('verifyModelIntegrity: integrity のない同梱モデルは確認しない
 	assert.equal(MODELS.fast.integrity, undefined);
 });
 
-test('describeUpscaleError: 英語の生のエラーを出さず、何をすればよいかが分かる文にする（#1089）', async () => {
-	const {
-		describeUpscaleError,
-		UPSCALE_DECODE_ERROR,
-		UPSCALE_LOAD_ERROR,
-		UPSCALE_MEMORY_ERROR,
-		UPSCALE_UNKNOWN_ERROR,
-	} = await import('../../src/lib/tools/upscale-core.ts');
-	// WASM が 404 の HTML だったときに実際に出た文
-	assert.equal(
-		describeUpscaleError(
-			new Error(
-				'RuntimeError: Aborted(CompileError: WebAssembly.instantiate(): expected magic word 00 61 73 6d, found 3c 21 44 4f @+0). Build with -sASSERTIONS for more info.',
-			),
+/** DOMException のように、種類が name にだけ入るエラーを作る */
+function namedError(name: string, message: string): Error {
+	const error = new Error(message);
+	error.name = name;
+	return error;
+}
+
+test('classifyUpscaleError: 英語の生のエラーを出さず、何をすればよいかが分かる文にする（#1089）', () => {
+	// 部品（WASM・分割したスクリプト）を読み込めない。1つ目は、WASM が 404 の HTML だったときに実際に出た文
+	for (const error of [
+		new Error(
+			'RuntimeError: Aborted(CompileError: WebAssembly.instantiate(): expected magic word 00 61 73 6d, found 3c 21 44 4f @+0). Build with -sASSERTIONS for more info.',
 		),
-		UPSCALE_LOAD_ERROR,
-	);
-	for (const message of [
-		'Failed to fetch',
-		'NetworkError when attempting to fetch resource.',
-		'no available backend found. ERR: [wasm] TypeError: Failed to fetch dynamically imported module',
+		// 通信が切れているとき（Chromium で実際に出た文）
+		new Error(
+			"Aborted(NetworkError: Failed to execute 'send' on 'XMLHttpRequest': Failed to load 'http://localhost/vendor/onnx-wasm/1.31.1/ort-wasm-simd-threaded.wasm'.)",
+		),
+		new TypeError('Failed to fetch'),
+		new TypeError('NetworkError when attempting to fetch resource.'),
+		new TypeError('Load failed'),
+		new TypeError(
+			'Failed to fetch dynamically imported module: http://localhost/_astro/ort.wasm.js',
+		),
+		new TypeError('Importing a module script failed.'),
+		// 一度失敗した後に、同じ Worker でやり直したときの文
+		new Error(
+			'no available backend found. ERR: [wasm] RuntimeError: Aborted(CompileError: …)',
+		),
+		new Error("previous call to 'initWasm()' failed."),
 	]) {
-		assert.equal(
-			describeUpscaleError(new TypeError(message)),
-			UPSCALE_LOAD_ERROR,
+		assert.deepEqual(
+			classifyUpscaleError(error),
+			{ message: UPSCALE_LOAD_ERROR, resetWorker: true },
+			error.message,
 		);
 	}
-	assert.equal(
-		describeUpscaleError(new RangeError('Array buffer allocation failed')),
-		UPSCALE_MEMORY_ERROR,
-	);
-	assert.equal(
-		describeUpscaleError(new Error('The source image could not be decoded.')),
-		UPSCALE_DECODE_ERROR,
-	);
-	assert.equal(describeUpscaleError(new Error('boom')), UPSCALE_UNKNOWN_ERROR);
-	assert.equal(describeUpscaleError(undefined), UPSCALE_UNKNOWN_ERROR);
-	// このツールが作った日本語の文はそのまま
-	assert.equal(
-		describeUpscaleError(new Error('モデルの取得に失敗しました（503）')),
+	// メモリが足りない
+	for (const error of [
+		new RangeError('Array buffer allocation failed'),
+		new Error('Aborted(OOM)'),
+		new Error('std::bad_alloc'),
+		new Error('Cannot enlarge memory arrays'),
+	]) {
+		assert.deepEqual(
+			classifyUpscaleError(error),
+			{ message: UPSCALE_MEMORY_ERROR, resetWorker: true },
+			error.message,
+		);
+	}
+	// 画像やファイルを開けない（Worker の中の状態は壊れないので、作り直さない）
+	for (const error of [
+		namedError('InvalidStateError', 'The source image could not be decoded.'),
+		namedError('InvalidStateError', ''),
+		namedError(
+			'NotReadableError',
+			'The requested file could not be read, typically due to permission problems that have occurred after a reference to a file was acquired.',
+		),
+	]) {
+		assert.deepEqual(
+			classifyUpscaleError(error),
+			{ message: UPSCALE_DECODE_ERROR, resetWorker: false },
+			`${error.name}: ${error.message}`,
+		);
+	}
+	// 原因を分けられない（Worker の中の状態が分からないので、作り直す）
+	for (const error of [
+		new Error('boom'),
+		new Error('RuntimeError: memory access out of bounds'),
+		new Error('failed to call OrtRun(). ERROR_CODE: 6'),
+		undefined,
+		null,
+		12345,
+		'',
+	]) {
+		assert.deepEqual(
+			classifyUpscaleError(error),
+			{ message: UPSCALE_UNKNOWN_ERROR, resetWorker: true },
+			String(error),
+		);
+	}
+});
+
+test('classifyUpscaleError: このツールが作った日本語の文はそのまま返し、Worker は作り直さない（#1089）', () => {
+	for (const message of [
 		'モデルの取得に失敗しました（503）',
-	);
+		'Canvas 2D コンテキストの取得に失敗しました',
+		MODEL_INTEGRITY_ERROR,
+	]) {
+		assert.deepEqual(classifyUpscaleError(new Error(message)), {
+			message,
+			resetWorker: false,
+		});
+		assert.equal(describeUpscaleError(new Error(message)), message);
+	}
+});
+
+test('アップスケールのエラーの文は日本語で、英語の原文や英単語を含まない（#1089）', () => {
 	for (const text of [
 		UPSCALE_LOAD_ERROR,
 		UPSCALE_MEMORY_ERROR,
@@ -292,5 +353,10 @@ test('describeUpscaleError: 英語の生のエラーを出さず、何をすれ�
 		UPSCALE_UNKNOWN_ERROR,
 	]) {
 		assert.doesNotMatch(text, /[A-Za-z]{4,}/);
+		assert.match(text, /お試しください。$/);
 	}
+	assert.equal(
+		describeUpscaleError(new TypeError('Failed to fetch')),
+		UPSCALE_LOAD_ERROR,
+	);
 });
