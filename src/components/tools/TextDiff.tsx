@@ -5,6 +5,7 @@ import {
 	useEffect,
 	useId,
 	useMemo,
+	useRef,
 	useState,
 } from 'react';
 import CopyButton from '@/components/common/CopyButton';
@@ -74,7 +75,9 @@ export default function TextDiff() {
 	);
 	const { trackRunDebounced } = useToolAnalytics('text-diff');
 	const [textA, setTextA] = useState('');
+	const textARef = useRef<HTMLTextAreaElement>(null);
 	const [textB, setTextB] = useState('');
+	const textBRef = useRef<HTMLTextAreaElement>(null);
 	const [mode, setMode] = useState<DiffMode>('lines');
 	const [viewMode, setViewMode] = useState<'unified' | 'split'>('unified');
 	const modeTabsId = useId();
@@ -172,7 +175,11 @@ export default function TextDiff() {
 						<Button
 							variant="outline"
 							size="sm"
-							onClick={() => setTextA('')}
+							onClick={() => {
+								setTextA('');
+								// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+								textARef.current?.focus();
+							}}
 							disabled={!textA}
 							className="h-6 px-2 text-xs"
 						>
@@ -181,6 +188,7 @@ export default function TextDiff() {
 						</Button>
 					</div>
 					<Textarea
+						ref={textARef}
 						id="text-diff-textarea-a"
 						value={textA}
 						onChange={(e) => setTextA(e.target.value)}
@@ -207,7 +215,11 @@ export default function TextDiff() {
 						<Button
 							variant="outline"
 							size="sm"
-							onClick={() => setTextB('')}
+							onClick={() => {
+								setTextB('');
+								// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+								textBRef.current?.focus();
+							}}
 							disabled={!textB}
 							className="h-6 px-2 text-xs"
 						>
@@ -216,6 +228,7 @@ export default function TextDiff() {
 						</Button>
 					</div>
 					<Textarea
+						ref={textBRef}
 						id="text-diff-textarea-b"
 						value={textB}
 						onChange={(e) => setTextB(e.target.value)}

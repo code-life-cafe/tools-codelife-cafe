@@ -416,10 +416,10 @@ test('beautifyJs: 閉じていない引用符の後ろは整形しない', () =>
 	assert.equal(beautifyJs("a;b('x;{y};z"), "a;\nb('x;{y};z");
 });
 
-test('beautifyJs: 先頭・連続する空白と \\r・タブ・U+2028 を1つの空白にまとめ、行末の空白は取り除く', () => {
+test('beautifyJs: 連続する空白とタブを1つの空白にまとめ、元の改行（\\r\\n・U+2028 を含む）は残し、行末の空白は取り除く', () => {
 	assert.equal(
 		beautifyJs('  a\t\t=\r\n1 ;\u2028b  =  2 ; '),
-		'a = 1 ;\nb = 2 ;',
+		'a =\n1 ;\nb = 2 ;',
 	);
 	assert.equal(beautifyJs(''), '');
 	assert.equal(beautifyJs('   '), '');
@@ -437,13 +437,81 @@ test('beautifyJs: 上限ちょうどは返し、1文字超えると BeautifyTooL
 		() => beautifyJs(code, expected.length - 1),
 		BeautifyTooLargeError,
 	);
-	// 取り除かれる空行（引用符の中）は長さに数えない
+	// 取り除く空行（文字列の外）は長さに数えない
+	assert.equal(beautifyJs(`a;${'\n'.repeat(1000)}b;`, 5), 'a;\nb;');
+	// 文字列の中の空行は取り除かないので、長さに数える
 	const blank = `a(\`x${'\n'.repeat(1000)}y\`);`;
-	assert.equal(beautifyJs(blank, 10), 'a(`x\ny`);');
+	assert.equal(beautifyJs(blank, blank.length), blank);
+	assert.throws(
+		() => beautifyJs(blank, blank.length - 1),
+		BeautifyTooLargeError,
+	);
 	// 字下げが積み重なる入力は、結果を作りきる前に打ち切る
 	assert.throws(
 		() => beautifyJs('{'.repeat(100_000), 1_000_000),
 		BeautifyTooLargeError,
+	);
+});
+
+// #1073: 整形で改行を空白に置き換えると、行コメントが後ろの行を飲み込む。
+// 実行するのはこのテスト内の固定コードのみ（製品側では入力を実行しない）。
+for (const lineBreak of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
+	test(`decodeBookmarklet: 整形しても実行結果が変わらない ${JSON.stringify(lineBreak)}`, () => {
+		const source = [
+			"const first = 1 // don't; {",
+			'const second = 2',
+			'let third = 3 /* コメント " } */',
+			'++third',
+			'function value() { return',
+			'42 }',
+			'globalThis.answer = [first + second, third, value()].join()',
+		].join(lineBreak);
+		for (const iife of [false, true]) {
+			for (const minify of [false, true]) {
+				const encoded = expectEncodeOk(
+					encodeBookmarklet(source, { iife, minify }),
+				);
+				const decoded = expectDecodeOk(
+					decodeBookmarklet(encoded.output, { beautify: true }),
+				);
+				const context = { answer: '未実行' };
+				runInNewContext(decoded.output, context);
+				assert.equal(context.answer, '3,4,');
+			}
+		}
+	});
+}
+
+test('beautifyJs: コメントの中の記号で整形が崩れず、中身も変えない', () => {
+	assert.equal(
+		beautifyJs("// don't; {\na(1);b(2);/* it's;\n\n  } */c(3);"),
+		"// don't; {\na(1);\nb(2);\n/* it's;\n\n  } */c(3);",
+	);
+	assert.equal(beautifyJs('a();/* 閉じていない ;'), 'a();\n/* 閉じていない ;');
+});
+
+test('beautifyJs: 文字列の中の空行と行末の空白を変えない', () => {
+	assert.equal(beautifyJs('a(`x  \n\n  y`);b;'), 'a(`x  \n\n  y`);\nb;');
+	// 閉じていない引用符の後ろも、末尾の空白まで残す
+	assert.equal(beautifyJs('a("x  '), 'a("x  ');
+});
+
+test('beautifyJs: 深い入れ子のあとに空行が大量に続いても、結果も時間も変わらない', () => {
+	const depth = 2000;
+	const code = `${'{'.repeat(depth)}${'\n'.repeat(200_000)}a`;
+	const start = performance.now();
+	const result = beautifyJs(code);
+	// 空行ごとに字下げを作ると4億文字分の処理になり、数秒以上かかる
+	assert.ok(performance.now() - start < 1000);
+	assert.equal(result, beautifyJs(`${'{'.repeat(depth)}a`));
+});
+
+test('beautifyJs: 正規表現の中のエスケープをコメントや文字列の始まりと取り違えない', () => {
+	assert.equal(
+		beautifyJs(String.raw`a.replace(/https?:\/\//,'');b(/\'/);c;`),
+		String.raw`a.replace(/https?:\/\//,'');
+b(/\'/);
+c;`,
 	);
 });
 

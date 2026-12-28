@@ -1,5 +1,5 @@
 import { ArrowLeftRight, ArrowUpDown, Trash2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,7 @@ export default function UrlEncoder() {
 	const modeTabsId = useId();
 	const [direction, setDirection] = useState<'encode' | 'decode'>('decode');
 	const [textInput, setTextInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	// --- WebMCP Tool Registration ---
 	useEffect(() => {
@@ -127,6 +128,7 @@ export default function UrlEncoder() {
 						</Label>
 					</div>
 					<Textarea
+						ref={inputRef}
 						value={textInput}
 						onChange={(e) => setTextInput(e.target.value)}
 						placeholder={
@@ -177,7 +179,11 @@ export default function UrlEncoder() {
 							<Button
 								variant="outline"
 								size="sm"
-								onClick={() => setTextInput('')}
+								onClick={() => {
+									setTextInput('');
+									// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+									inputRef.current?.focus();
+								}}
 								disabled={!textInput}
 								className="h-8"
 							>

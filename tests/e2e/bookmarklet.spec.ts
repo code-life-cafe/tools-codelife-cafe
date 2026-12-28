@@ -241,6 +241,60 @@ test.describe('ブックマークレット変換ツール（JS ⇔ Bookmarklet�
 		);
 	});
 
+	test('作ったブックマークレットを戻しても、行コメントの後ろのコードが残ること（#1073）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('bookmarklet').goto();
+		await page
+			.getByLabel('JavaScript 入力')
+			.fill('const a = 1 // 数\nconst b = 2\nalert(a + b)');
+		const encoded = page.getByLabel('Bookmarklet 出力');
+		await expect(encoded).toHaveValue(/alert/);
+		await page.getByLabel('JavaScript 入力').fill(await encoded.inputValue());
+		await expect(page.getByLabel('JavaScript 出力')).toHaveValue(
+			'(() => {\n  const a = 1 // 数\n  const b = 2\n  alert(a + b)\n}\n)();',
+		);
+	});
+
+	test('サンプルのブックマークレットが、押したときに働くこと（#1073）', async ({
+		page,
+		context,
+		createToolPage,
+	}) => {
+		await createToolPage('bookmarklet').goto();
+		const loadSample = async (name: string, expected: RegExp) => {
+			await page.getByRole('combobox', { name: 'サンプルを読み込み' }).click();
+			await page.getByRole('option', { name }).click();
+			const output = page.getByLabel('Bookmarklet 出力');
+			await expect(output).toHaveValue(expected);
+			return decodeURIComponent(
+				(await output.inputValue()).slice('javascript:'.length),
+			);
+		};
+		const linkList = await loadSample('ページ内リンク一覧', /querySelectorAll/);
+		const darkMode = await loadSample('ダークモード切替', /hue-rotate/);
+
+		// 実行するのは、このツールが配るサンプルだけ。別の空のページで動かす。
+		const target = await context.newPage();
+		await target.setContent(
+			'<a href="https://a.example/">a</a><a id="x">b</a><a href="https://b.example/">c</a>',
+		);
+		const messages: string[] = [];
+		target.on('dialog', async (dialog) => {
+			messages.push(dialog.message());
+			await dialog.accept();
+		});
+		await target.evaluate(linkList);
+		expect(messages).toEqual(['https://a.example/\nhttps://b.example/']);
+
+		const root = target.locator('html');
+		await target.evaluate(darkMode);
+		await expect(root).toHaveCSS('filter', /invert\(1\)/);
+		await target.evaluate(darkMode);
+		await expect(root).toHaveCSS('filter', 'none');
+	});
+
 	test('コピーが動作すること', async ({ page, createToolPage }) => {
 		const toolPage = createToolPage('bookmarklet');
 		await toolPage.goto();

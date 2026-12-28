@@ -1,5 +1,5 @@
 import { ArrowLeftRight, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ export default function UnicodeConverter() {
 	);
 	const { trackRunDebounced } = useToolAnalytics('unicode-converter');
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [direction, setDirection] = useState<'encode' | 'decode'>('encode');
 
 	const result = useMemo(() => {
@@ -90,6 +91,7 @@ export default function UnicodeConverter() {
 						</Label>
 					</div>
 					<Textarea
+						ref={inputRef}
 						value={input}
 						onChange={(e) => setInput(e.target.value)}
 						placeholder={
@@ -110,7 +112,11 @@ export default function UnicodeConverter() {
 							<Button
 								variant="outline"
 								size="sm"
-								onClick={() => setInput('')}
+								onClick={() => {
+									setInput('');
+									// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+									inputRef.current?.focus();
+								}}
 								disabled={!input}
 							>
 								<Trash2 className="h-4 w-4 mr-1" />

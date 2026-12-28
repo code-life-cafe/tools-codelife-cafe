@@ -307,9 +307,9 @@ export function JsonCsvPage() {
 
 					{/* 出力ペイン */}
 					<div className="space-y-2">
-						<div className="flex items-center justify-between min-h-8 gap-2">
+						<div className="flex flex-wrap items-center justify-between min-h-8 gap-2">
 							<span className="text-sm font-semibold">{outputLabel} 出力</span>
-							<div className="flex items-center gap-2">
+							<div className="flex flex-wrap items-center gap-2">
 								{canExport && result?.ok && (
 									<>
 										<Badge variant="outline" className="text-xs">

@@ -1,5 +1,5 @@
 import { AlertTriangle, KeyRound, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,7 @@ function ResultCard({ title, value }: { title: string; value: string }) {
 export function JwtDecoder() {
 	const { trackRunDebounced } = useToolAnalytics('jwt-decoder');
 	const [input, setInput] = useState(SAMPLE_JWT);
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const result = useMemo(() => decodeJwt(input), [input]);
 
 	// --- WebMCP Tool Registration ---
@@ -62,7 +63,11 @@ export function JwtDecoder() {
 					<Button
 						variant="outline"
 						size="sm"
-						onClick={() => setInput('')}
+						onClick={() => {
+							setInput('');
+							// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+							inputRef.current?.focus();
+						}}
 						disabled={!input}
 					>
 						<Trash2 className="mr-1 h-4 w-4" />
@@ -70,6 +75,7 @@ export function JwtDecoder() {
 					</Button>
 				</div>
 				<Textarea
+					ref={inputRef}
 					id="jwt-input"
 					value={input}
 					onChange={(event) => setInput(event.target.value)}

@@ -1,5 +1,5 @@
 import { FileCode, Trash2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -115,6 +115,7 @@ export default function XmlFormatter() {
 		sanitizeXmlSettings,
 	);
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	const result = useMemo(() => runXmlTool(input, settings), [input, settings]);
 	const output = result.ok ? result.output : '';
@@ -175,7 +176,11 @@ export default function XmlFormatter() {
 							type="button"
 							variant="outline"
 							size="sm"
-							onClick={() => setInput('')}
+							onClick={() => {
+								setInput('');
+								// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+								inputRef.current?.focus();
+							}}
 							disabled={!input}
 						>
 							<Trash2 className="h-4 w-4 mr-1" />
@@ -184,6 +189,7 @@ export default function XmlFormatter() {
 					</div>
 				</div>
 				<Textarea
+					ref={inputRef}
 					id={inputId}
 					value={input}
 					onChange={(e) => setInput(e.target.value)}

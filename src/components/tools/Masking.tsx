@@ -1,5 +1,5 @@
 import { Download, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,7 @@ export default function Masking() {
 	);
 	const { trackRunDebounced } = useToolAnalytics('masking');
 	const [text, setText] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [targets, setTargets] = useState<Set<MaskTarget>>(
 		new Set(['email', 'phone', 'zipcode', 'card', 'mynumber']),
 	);
@@ -226,7 +227,11 @@ export default function Masking() {
 						<Button
 							variant="ghost"
 							size="sm"
-							onClick={() => setText('')}
+							onClick={() => {
+								setText('');
+								// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+								inputRef.current?.focus();
+							}}
 							disabled={!text}
 							className="h-8 text-muted-foreground"
 						>
@@ -242,6 +247,7 @@ export default function Masking() {
 							{highlightNodes}
 						</div>
 						<Textarea
+							ref={inputRef}
 							id="masking-input-textarea"
 							value={text}
 							onChange={(e) => setText(e.target.value)}

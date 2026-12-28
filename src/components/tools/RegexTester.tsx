@@ -1,5 +1,12 @@
 import { MoveDiagonal2, Trash2, XCircle } from 'lucide-react';
-import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+	type UIEvent,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import ShareSettingsButton from '@/components/common/ShareSettingsButton';
 import { TypingErrorStatus } from '@/components/common/TypingErrorStatus';
@@ -73,6 +80,7 @@ export default function RegexTester() {
 	);
 	const [includeInputsInShare, setIncludeInputsInShare] = useState(false);
 	const [text, setText] = useState('郵便番号: 100-0001 と 530-0001');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 
 	useSharedUrlOpenTracking(trackSharedUrlOpen, initialShared !== null);
 
@@ -353,7 +361,11 @@ export default function RegexTester() {
 					<Button
 						variant="outline"
 						size="sm"
-						onClick={() => setText('')}
+						onClick={() => {
+							setText('');
+							// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+							inputRef.current?.focus();
+						}}
 						disabled={!text}
 					>
 						<Trash2 className="h-4 w-4 mr-1" />
@@ -393,6 +405,7 @@ export default function RegexTester() {
 						</div>
 						{/* Actual Textarea（縦リサイズは外枠が担うため無効化） */}
 						<Textarea
+							ref={inputRef}
 							id="regex-test-string-textarea"
 							value={text}
 							onChange={(e) => setText(e.target.value)}

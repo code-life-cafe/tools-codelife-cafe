@@ -44,12 +44,12 @@ const SAMPLES: Sample[] = [
 	{
 		id: 'dark-mode',
 		label: 'ダークモード切替',
-		code: "document.documentElement.style.filter='invert(1) hue-rotate(180deg)'",
+		code: "document.documentElement.style.filter=document.documentElement.style.filter?'':'invert(1) hue-rotate(180deg)'",
 	},
 	{
 		id: 'link-list',
 		label: 'ページ内リンク一覧',
-		code: "Array.from(document.querySelectorAll('a')).map(a=>a.href).join('\\n')",
+		code: "alert(Array.from(document.querySelectorAll('a[href]')).map(a=>a.href).join('\\n'))",
 	},
 	{
 		id: 'get-selection',

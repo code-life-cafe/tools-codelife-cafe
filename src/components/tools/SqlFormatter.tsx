@@ -8,7 +8,14 @@ import {
 	Rows2,
 	Trash2,
 } from 'lucide-react';
-import { type UIEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+	type UIEvent,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import CodeBlock from '@/components/common/CodeBlock';
 import CopyButton from '@/components/common/CopyButton';
 import ShareSettingsButton from '@/components/common/ShareSettingsButton';
@@ -74,6 +81,7 @@ export default function SqlFormatter() {
 	const { trackRun, trackRunDebounced, trackSharedUrlOpen } =
 		useToolAnalytics('sql-formatter');
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [settings, updateSettings, generateShareUrl] = useToolSettings(
 		'sql-formatter',
 		{
@@ -340,7 +348,7 @@ export default function SqlFormatter() {
 					</div>
 				)}
 
-				<div className="flex items-center gap-4 ml-auto mt-4 sm:mt-0">
+				<div className="flex flex-wrap items-center gap-4 ml-auto mt-4 sm:mt-0">
 					<div className="flex items-center gap-2">
 						<Switch
 							id="auto-format"
@@ -482,7 +490,11 @@ export default function SqlFormatter() {
 							<Button
 								variant="ghost"
 								size="sm"
-								onClick={() => setInput('')}
+								onClick={() => {
+									setInput('');
+									// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+									inputRef.current?.focus();
+								}}
 								disabled={!input}
 								className="h-8 text-muted-foreground"
 							>
@@ -508,6 +520,7 @@ export default function SqlFormatter() {
 						</div>
 						{/* Textarea（縦リサイズは外枠が担うため無効化） */}
 						<Textarea
+							ref={inputRef}
 							value={input}
 							onChange={(e) => {
 								setInput(e.target.value);

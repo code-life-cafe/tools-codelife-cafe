@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -40,6 +40,7 @@ const PURPOSE_PRESETS: {
 export default function ZenkakuHankaku() {
 	const { trackRunDebounced } = useToolAnalytics('zenkaku-hankaku');
 	const [input, setInput] = useState('');
+	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const [direction, setDirection] = useState<Direction>('toHankaku');
 	const [options, setOptions] = useState<ConversionOptions>({
 		katakana: true,
@@ -153,6 +154,7 @@ export default function ZenkakuHankaku() {
 					入力テキスト
 				</Label>
 				<Textarea
+					ref={inputRef}
 					id="zenkaku-input"
 					value={input}
 					onChange={(e) => setInput(e.target.value)}
@@ -172,7 +174,11 @@ export default function ZenkakuHankaku() {
 						<Button
 							variant="outline"
 							size="sm"
-							onClick={() => setInput('')}
+							onClick={() => {
+								setInput('');
+								// 押すとボタンが無効になりフォーカスが失われるため、入力欄へ移す（#1074）
+								inputRef.current?.focus();
+							}}
 							disabled={!input}
 						>
 							<Trash2 className="h-4 w-4 mr-1" />
