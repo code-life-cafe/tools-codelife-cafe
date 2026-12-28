@@ -185,19 +185,23 @@ test('/cron-checker/: 6フィールドの「* * * * * *」は、解説も「毎�
 });
 
 // 入力欄（textarea）は末尾の改行のあとに空の行を描くが、色付けを重ねる div は描かない。
-// 重ね書きが1行低いと、末尾までスクロールしたときに色の帯が1行ずれる
+// 重ね書きが1行低いと、末尾までスクロールしたときに色の帯が1行ずれる。
+// 行の高さが入力欄と違っても、行が増えるほどずれる（/regex-tester/ は、狭い幅で入力欄だけ 21px だった）
 test.describe('色付けの重ね書きが、改行で終わる文章でも入力欄からずれない（#1089）', () => {
 	for (const target of [
 		{
 			slug: 'masking',
 			textarea: '#masking-input-textarea',
 			overlay: '#mask-highlight-overlay',
+			// 行番号はない（重ね書きと同じものを見る）
+			gutter: '#mask-highlight-overlay',
 			line: 'taro@example.com 090-1234-5678',
 		},
 		{
 			slug: 'regex-tester',
 			textarea: '#regex-test-string-textarea',
 			overlay: '#highlight-overlay',
+			gutter: '#regex-line-numbers',
 			line: '郵便番号: 100-0001',
 		},
 	]) {
@@ -216,12 +220,15 @@ test.describe('色付けの重ね書きが、改行で終わる文章でも入�
 				await expect
 					.poll(() =>
 						page.evaluate(
-							([textareaSelector, overlaySelector]) => {
+							([textareaSelector, overlaySelector, gutterSelector]) => {
 								const textarea = document.querySelector(
 									textareaSelector,
 								) as HTMLTextAreaElement;
 								const overlay = document.querySelector(
 									overlaySelector,
+								) as HTMLElement;
+								const gutter = document.querySelector(
+									gutterSelector,
 								) as HTMLElement;
 								textarea.scrollTop = textarea.scrollHeight;
 								textarea.dispatchEvent(new Event('scroll'));
@@ -229,12 +236,14 @@ test.describe('色付けの重ね書きが、改行で終わる文章でも入�
 									drawn: overlay.textContent === textarea.value,
 									scrolled: textarea.scrollTop > 0,
 									gap: Math.round(textarea.scrollTop - overlay.scrollTop),
+									// 行番号も、入力欄と同じ位置までスクロールできる
+									gutterGap: Math.round(textarea.scrollTop - gutter.scrollTop),
 								};
 							},
-							[target.textarea, target.overlay],
+							[target.textarea, target.overlay, target.gutter],
 						),
 					)
-					.toEqual({ drawn: true, scrolled: true, gap: 0 });
+					.toEqual({ drawn: true, scrolled: true, gap: 0, gutterGap: 0 });
 			}
 		});
 	}
