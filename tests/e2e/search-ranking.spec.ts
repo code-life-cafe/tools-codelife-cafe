@@ -191,4 +191,29 @@ test.describe('Search result ranking', () => {
 			page.getByText('一致するツールが見つかりません。'),
 		).toBeVisible();
 	});
+
+	for (const [query, title] of [
+		['sha256', 'ハッシュ値計算'],
+		['文字カウント', '文字数カウント'],
+		['エクセル', 'CSVビューア/エディタ'],
+		['拡大', '画像アップスケール'],
+	] as const) {
+		test(`「${query}」検索で「${title}」が出る（#1088）`, async ({ page }) => {
+			await page.goto('/');
+			// React Island のハイドレーション完了を待ってから検索を開く
+			await expect(page.locator('#search-trigger')).toBeVisible();
+			await page.keyboard.press('Control+k');
+
+			const searchInput = page.getByPlaceholder(/ツールを検索/i);
+			await expect(searchInput).toBeVisible({ timeout: 5000 });
+			await searchInput.fill(query);
+
+			await expect(
+				page.getByTestId('search-result').filter({ hasText: title }),
+			).toHaveCount(1);
+			await expect(
+				page.getByText('一致するツールが見つかりません。'),
+			).toHaveCount(0);
+		});
+	}
 });
