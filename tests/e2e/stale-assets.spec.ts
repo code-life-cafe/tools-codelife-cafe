@@ -142,7 +142,7 @@ test.describe('あとから読み込む部品が 404 のとき（#1100）', () =
 		await expect(notice(page)).toBeVisible();
 		await page.unroute('**/_astro/wordcloud.worker*.js');
 		await wordcloudInput.fill(
-			'吾輩は猫である。名前はまだ無い。どこで生れたか。',
+			'吾輩は猫である。名前はまだ無い。名前は猫である。',
 		);
 		await expect(page.getByRole('table')).toContainText('猫');
 		await expect(notice(page)).toHaveCount(0);
