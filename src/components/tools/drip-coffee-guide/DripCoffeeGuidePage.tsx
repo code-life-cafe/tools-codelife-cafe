@@ -31,6 +31,7 @@ import {
 	getRawStoreString,
 	getRecentBeanNames,
 	importStore,
+	isStorePersisted,
 	loadSession,
 	loadStore,
 	saveBrew,
@@ -117,11 +118,15 @@ export function DripCoffeeGuidePage() {
 	const [activeGuide, setActiveGuide] = useState<ActiveGuide | null>(null);
 	const [formState, setFormState] = useState<FormState | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
+	// 保存領域を使えないブラウザ（Cookie の全面ブロックなど）では、記録が残らないことを知らせる（#1098）。
+	// サーバー側の描画と食い違わないよう、マウント後に調べる
+	const [cannotPersist, setCannotPersist] = useState(false);
 	const [audioContext, setAudioContext] = useState<AudioContext | null>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: initial は useState の初期値スナップショットで不変
 	useEffect(() => {
 		if (!initial.store) return;
+		setCannotPersist(!isStorePersisted());
 		const last = getLastBrew(initial.store);
 		setSelectedRecipeId(
 			last?.recipe_id ?? initial.store.recipes[0]?.id ?? null,
@@ -310,6 +315,16 @@ export function DripCoffeeGuidePage() {
 
 	return (
 		<div className="space-y-4">
+			{cannotPersist && (
+				<Alert>
+					<AlertTitle className="line-clamp-none">
+						このブラウザでは、記録やレシピを保存できません
+					</AlertTitle>
+					<AlertDescription>
+						サイトデータの保存がブロックされているか、保存容量が足りません。抽出ガイドはそのまま使えますが、抽出の記録やレシピの変更は残りません。
+					</AlertDescription>
+				</Alert>
+			)}
 			{actionError && (
 				<Alert variant="destructive">
 					<AlertDescription>{actionError}</AlertDescription>
