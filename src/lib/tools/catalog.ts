@@ -340,7 +340,15 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		icon: 'Lock',
 		categories: ['生成ツール', 'ユーティリティ'],
 		categoryColor: 'border-l-chart-3',
-		keywords: ['QR', '暗号化', 'AES', 'パスフレーズ', '2FA', 'リカバリコード'],
+		keywords: [
+			'QR',
+			'暗号化',
+			'AES',
+			'AES-256',
+			'パスフレーズ',
+			'2FA',
+			'リカバリコード',
+		],
 		related: ['qr-generator', 'qr-reader', 'cipher'],
 		llmsFull: {
 			useCase:

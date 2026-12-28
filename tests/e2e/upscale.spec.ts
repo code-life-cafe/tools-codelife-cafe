@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, test } from './fixtures/base.ts';
 import { serveUpscaleOrtFromNodeModules } from './helpers/upscale-ort.ts';
 
@@ -331,6 +331,45 @@ test.describe('画像アップスケール', () => {
 		// 「別の画像」で全て解放される
 		await otherImage.click();
 		await expect.poll(liveUrls).toEqual([]);
+	});
+
+	test('推論の部品（WASM）を読み込めないときは、英語の生のエラーではなく日本語で対処を出し、通信が戻れば押し直しで成功する（#1089）', async ({
+		page,
+	}) => {
+		test.slow();
+		// 404 のページ（HTML）が返る状況を再現する
+		const notFound = (route: Route) =>
+			route.fulfill({
+				status: 404,
+				contentType: 'text/html',
+				body: '<!DOCTYPE html><title>404</title>',
+			});
+		await page.context().route('**/vendor/onnx-wasm/**', notFound);
+		await uploadGeneratedImage(page, 64, 64);
+		const runButton = page.locator('[data-testid="upscale-run"]');
+		await runButton.click();
+		const alert = page.getByRole('alert');
+		await expect(alert).toContainText(
+			'処理に必要な部品を読み込めませんでした。通信の状態を確かめて、もう一度お試しください。',
+			{ timeout: RESULT_TIMEOUT },
+		);
+		await expect(alert).not.toContainText(/WebAssembly|Aborted|RuntimeError/);
+		await expect(runButton).toBeEnabled();
+
+		// 文のとおりに、通信が戻ってから同じページで押し直すと成功する。
+		// 推論ライブラリは初期化の失敗を Worker の中に覚えているので、Worker を作り直していないと同じエラーになる
+		await page.context().unroute('**/vendor/onnx-wasm/**', notFound);
+		await runButton.click();
+		const download = page.locator('[data-testid="upscale-download"]');
+		// 成功ならダウンロードのボタンが、失敗ならエラーが出る。どちらかが出るまで待つ
+		await expect
+			.poll(
+				async () => (await download.isVisible()) || (await alert.count()) > 0,
+				{ timeout: RESULT_TIMEOUT },
+			)
+			.toBe(true);
+		await expect(alert, '押し直しても、またエラーになった').toHaveCount(0);
+		await expect(download).toBeVisible();
 	});
 
 	test('Workerを読み込めないと日本語エラーを出し、再実行でWorkerを作り直す（#880 候補1）', async ({

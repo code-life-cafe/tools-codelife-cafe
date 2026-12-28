@@ -101,9 +101,9 @@ export function BrewHome({
 									<p className="text-xs text-muted-foreground">
 										{METHOD_LABELS[selectedRecipe.method]}
 									</p>
-									<h3 className="text-lg font-semibold wrap-anywhere">
+									<h2 className="text-lg font-semibold wrap-anywhere">
 										{selectedRecipe.name}
-									</h3>
+									</h2>
 								</div>
 								{!selectedRecipe.is_preset && (
 									<Button
@@ -234,7 +234,10 @@ function RecipeCard({
 					{recipe.is_preset ? 'プリセット' : 'マイレシピ'}
 				</span>
 			</div>
-			<h4 className="mt-1 font-semibold wrap-anywhere">{recipe.name}</h4>
+			{/* ボタンの中身は読み上げで見出しとして扱われないので、見出しにしない（見出しは選択中のレシピ名） */}
+			<span className="mt-1 block font-semibold wrap-anywhere">
+				{recipe.name}
+			</span>
 			<p className="mt-1 text-sm text-muted-foreground">
 				{recipe.dose_g}g → {recipe.total_water_ml}g ・{' '}
 				{formatDuration(recipe.steps[recipe.steps.length - 1]?.time_sec ?? 0)}

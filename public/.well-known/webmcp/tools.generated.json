@@ -1595,7 +1595,7 @@
     {
       "toolId": "kana-converter",
       "name": "convert_kana",
-      "description": "Convert between hiragana, katakana and romaji. Kanji readings are not handled; characters that cannot be converted are kept as they are. Runs entirely in the browser; no data is sent externally. / ひらがな・カタカナ・ローマ字を相互に変換する。漢字の読みは扱わず、変換できない文字はそのまま残す。処理はブラウザ内で完結し、外部送信は行わない。",
+      "description": "Convert between hiragana, katakana and romaji. Kanji readings are not handled; characters that cannot be converted are kept as they are. In romaji-to-kana, a word containing an upper-case letter is converted only when the whole word can be written in kana (NHK, iPhone and the like are kept as they are). Runs entirely in the browser; no data is sent externally. / ひらがな・カタカナ・ローマ字を相互に変換する。漢字の読みは扱わず、変換できない文字はそのまま残す。ローマ字→かなでは、大文字を含む語は、語の全体をかなにできるときだけ変換する（NHK・iPhone などはそのまま残す）。処理はブラウザ内で完結し、外部送信は行わない。",
       "aliases": [],
       "inputSchema": {
         "type": "object",

@@ -1064,3 +1064,17 @@ test('check_cron（WebMCP）: @daily を画面と同じに読み、@reboot は�
 		/起動/,
 	);
 });
+
+test('describeCronJapanese: 秒が「*」の6フィールドは、毎秒実行されることを解説に出す（#1089）', () => {
+	const describe = (expr: string) =>
+		describeCronJapanese(parseCronExpression(expr));
+	// 以前は「毎日 毎分実行」で、警告（毎秒実行される設定です）と食い違っていた
+	assert.equal(describe('* * * * * *'), '毎日 毎秒実行');
+	assert.equal(describe('* 0 9 * * *'), '毎日 9:00（その1分間は毎秒）');
+	assert.equal(describe('* 5 * * * *'), '毎日 毎時5分（その1分間は毎秒）');
+	// 秒を指定した式と5フィールドの式は変わらない
+	assert.equal(describe('*/10 * * * * *'), '毎日 10秒おき');
+	assert.equal(describe('0 * * * * *'), '毎日 毎分実行');
+	assert.equal(describe('* * * * *'), '毎日 毎分実行');
+	assert.equal(describe('30 0 9 * * 1'), '毎週月曜 9:00:30');
+});
