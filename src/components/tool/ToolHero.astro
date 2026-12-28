@@ -1,13 +1,16 @@
 ---
 import SafetyBadge from '../layout/SafetyBadge.tsx';
+import { REPOSITORY_URL } from '../../lib/tools/source-link';
 
 interface Props {
 	title: string;
 	summary: string;
 	updated?: Date;
+	/** 「ソースコード」リンクの行き先。省くとリポジトリのトップ */
+	sourceUrl?: string;
 }
 
-const { title, summary, updated } = Astro.props;
+const { title, summary, updated, sourceUrl = REPOSITORY_URL } = Astro.props;
 
 const formattedDate = updated
 	? new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' }).format(updated)
@@ -31,7 +34,7 @@ const formattedDate = updated
 	<div class="flex flex-wrap items-center gap-3">
 		<SafetyBadge client:load />
 		<a
-			href="https://github.com/code-life-cafe/tools-codelife-cafe"
+			href={sourceUrl}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted transition-colors"
