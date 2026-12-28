@@ -114,6 +114,12 @@ for (const [query, id] of EXPECTED_HITS) {
 	});
 }
 
+test('searchTools: 「aes256」「AES-256」で暗号化QRが出る（#1089）', () => {
+	for (const query of ['aes256', 'AES-256', 'aes 256']) {
+		assert.strictEqual(searchTools(query)[0]?.id, 'qr-encrypt', query);
+	}
+});
+
 test('searchTools: 英数字は、ハイフン・空白・アンダースコアの有無を無視して当たる（#1088）', () => {
 	const first = (query: string) => searchTools(query)[0]?.id;
 	assert.strictEqual(first('sha256'), 'hash');

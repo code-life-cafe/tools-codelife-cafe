@@ -121,9 +121,9 @@ export function FileDropZone({ onFileLoaded, disabled }: FileDropZoneProps) {
 					)}
 				/>
 
-				<h3 className="text-lg font-medium tracking-tight">
+				<h2 className="text-lg font-medium tracking-tight">
 					CSVファイルをドラッグ＆ドロップ
-				</h3>
+				</h2>
 				<p className="mt-2 text-sm text-muted-foreground">
 					上限{getMaxFileSize() / 1024 / 1024}MiB（
 					{getMaxFileSize().toLocaleString('ja-JP')}

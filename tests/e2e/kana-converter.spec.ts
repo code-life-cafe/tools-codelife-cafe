@@ -87,6 +87,20 @@ test.describe('かな変換', () => {
 		).toHaveCount(0);
 	});
 
+	test('ローマ字→かな: 大文字の略語や英語はそのまま残し、かなにできる語は変換する（#1089）', async ({
+		page,
+	}) => {
+		await page
+			.getByRole('button', { name: 'ローマ字 → ひらがな', exact: true })
+			.click();
+		await page
+			.getByLabel('入力テキスト')
+			.fill('NHK no bangumi\nABC iPhone\nKONNICHIWA Yamada');
+		await expect(page.getByLabel('変換結果')).toHaveValue(
+			'NHK の ばんぐみ\nABC iPhone\nこんにちわ やまだ',
+		);
+	});
+
 	test('クリアで入力と結果を消し、キーボードで種類を切り替えられる', async ({
 		page,
 	}) => {

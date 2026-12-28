@@ -450,7 +450,8 @@ for (const {
 		path: '/drip-coffee-guide/',
 		place: 'レシピの選択',
 		enter: chooseLongRecipe,
-		shown: 'h3',
+		// 選択中のレシピ名（#1089 で、h1 の直後の見出しとして h3 から h2 にした）
+		shown: 'h2',
 	},
 	{
 		path: '/drip-coffee-guide/',
@@ -462,7 +463,8 @@ for (const {
 				ratio: 1,
 			});
 		},
-		shown: 'h2',
+		// 抽出中の画面の上の帯にあるレシピ名（#1089 で、後ろに残る選択中のレシピ名も h2 にしたので、場所を絞る）
+		shown: 'header h2',
 		frame: 'main, main section',
 	},
 	{

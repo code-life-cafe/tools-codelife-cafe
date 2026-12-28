@@ -8,7 +8,11 @@ import type {
 	UpscaleWorkerResponse,
 } from '@/workers/upscale.worker';
 import { onWorkerFailure, WORKER_FAILURE_MESSAGE } from '../worker-failure.ts';
-import type { ProgressInfo, UpscaleOptions } from './upscale-core';
+import {
+	describeUpscaleError,
+	type ProgressInfo,
+	type UpscaleOptions,
+} from './upscale-core';
 
 // 純粋ロジック・型を再エクスポート（UI / テストはここから import 可能）
 export * from './upscale-core';
@@ -94,6 +98,12 @@ export function upscaleImage(
 
 			if (msg.type === 'error') {
 				cleanup();
+				// 部品の読み込み失敗などは Worker の中に残り、同じ Worker ではやり直しても成功しない。
+				// 止めておき、次回の実行で作り直す（#1089）
+				if (msg.resetWorker) {
+					w.terminate();
+					if (worker === w) worker = null;
+				}
 				reject(new Error(msg.message));
 			}
 		};
@@ -115,7 +125,8 @@ export function upscaleImage(
 			})
 			.catch((err) => {
 				cleanup();
-				reject(err);
+				// ファイルを読めなかったときの英語の文も、そのままは出さない
+				reject(new Error(describeUpscaleError(err)));
 			});
 	});
 }
