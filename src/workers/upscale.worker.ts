@@ -3,8 +3,8 @@
 // メインスレッドは Blob 入出力のみで UI を固めない。
 
 import {
+	classifyUpscaleError,
 	computeOutputDimensions,
-	describeUpscaleError,
 	MODELS,
 	type ProgressInfo,
 	planTiles,
@@ -39,7 +39,10 @@ export interface UpscaleResultMessage {
 export interface UpscaleErrorMessage {
 	type: 'error';
 	id: string;
+	/** 画面に出す日本語の文 */
 	message: string;
+	/** この Worker を止めて、次回の実行で作り直す必要があるか（初期化の失敗が中に残るため） */
+	resetWorker: boolean;
 }
 
 export type UpscaleWorkerResponse =
@@ -325,6 +328,6 @@ self.onmessage = async (e: MessageEvent<UpscaleWorkerRequest>) => {
 		post({ type: 'result', id: req.id, width, height, data }, [data]);
 	} catch (err: unknown) {
 		// 英語の生のエラー（WASM の読み込み失敗など）は、何をすればよいかが分かる文にする
-		post({ type: 'error', id: req.id, message: describeUpscaleError(err) });
+		post({ type: 'error', id: req.id, ...classifyUpscaleError(err) });
 	}
 };

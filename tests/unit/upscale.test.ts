@@ -291,6 +291,11 @@ test('classifyUpscaleError: 英語の生のエラーを出さず、何をすれ�
 		new Error('Aborted(OOM)'),
 		new Error('std::bad_alloc'),
 		new Error('Cannot enlarge memory arrays'),
+		// WASM の語を含むが、メモリの失敗（読み込みの失敗の文にしない）
+		new RangeError('WebAssembly.Memory(): could not allocate memory'),
+		new RangeError(
+			'WebAssembly.instantiate(): Out of memory: Cannot allocate Wasm memory for new instance',
+		),
 	]) {
 		assert.deepEqual(
 			classifyUpscaleError(error),

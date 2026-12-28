@@ -34,7 +34,7 @@ related:
   - "zenkaku-hankaku"
   - "char-count"
   - "unicode-converter"
-updated: 2026-12-10
+updated: 2026-12-28
 keywords:
   - "ひらがな カタカナ 変換"
   - "カタカナ ひらがな 変換"

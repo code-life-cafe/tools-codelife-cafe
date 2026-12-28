@@ -308,7 +308,8 @@ test.describe('ドリップコーヒー抽出ガイド', () => {
 		await editDialog.getByLabel('レシピ名').fill('抽出タブ編集用レシピ改');
 		await editDialog.getByRole('button', { name: '保存する' }).click();
 		await expect(
-			page.getByRole('heading', { name: '抽出タブ編集用レシピ改', level: 3 }),
+			// #1089: 選択中のレシピ名は、h1 の直後の見出しなので h2
+			page.getByRole('heading', { name: '抽出タブ編集用レシピ改', level: 2 }),
 		).toBeVisible();
 	});
 

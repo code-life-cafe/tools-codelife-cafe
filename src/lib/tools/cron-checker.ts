@@ -657,11 +657,13 @@ function pad2(n: number): string {
 	return n.toString().padStart(2, '0');
 }
 
+const EVERY_MINUTE = '毎分実行';
+
 function describeTimePart(schedule: CronSchedule): string {
 	const base = describeMinuteAndHourPart(schedule);
 	// 秒が「*」のときは、その1分間のあいだ毎秒実行される
 	if (!schedule.hasSeconds || !schedule.seconds.isWildcard) return base;
-	return base === '毎分実行' ? '毎秒実行' : `${base}（その1分間は毎秒）`;
+	return base === EVERY_MINUTE ? '毎秒実行' : `${base}（その1分間は毎秒）`;
 }
 
 function describeMinuteAndHourPart(schedule: CronSchedule): string {
@@ -680,7 +682,7 @@ function describeMinuteAndHourPart(schedule: CronSchedule): string {
 	}
 
 	if (schedule.hours.isWildcard && schedule.minutes.isWildcard) {
-		return '毎分実行';
+		return EVERY_MINUTE;
 	}
 
 	if (schedule.hours.isWildcard) {

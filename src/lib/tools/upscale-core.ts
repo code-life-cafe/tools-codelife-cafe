@@ -278,7 +278,7 @@ export const UPSCALE_LOAD_ERROR =
 	'処理に必要な部品を読み込めませんでした。通信の状態を確かめて、もう一度お試しください。';
 /** メモリが足りなかったときの文 */
 export const UPSCALE_MEMORY_ERROR =
-	'メモリが足りず、処理できませんでした。ほかのタブやアプリを閉じるか、小さい画像・低い倍率でお試しください。';
+	'メモリが足りず、処理できませんでした。ほかのタブやアプリを閉じるか、小さい画像でお試しください。';
 /** 画像を開けなかったときの文 */
 export const UPSCALE_DECODE_ERROR =
 	'画像を読み込めませんでした。ファイルが壊れていないかを確かめるか、別の画像でお試しください。';
@@ -286,26 +286,52 @@ export const UPSCALE_DECODE_ERROR =
 export const UPSCALE_UNKNOWN_ERROR =
 	'処理の途中で失敗しました。ページを読み込み直して、もう一度お試しください。';
 
+export type UpscaleFailure = {
+	/** 画面に出す日本語の文 */
+	message: string;
+	/**
+	 * Worker を作り直してからでないと、やり直しても成功しない失敗か。
+	 * 推論ライブラリは初期化の失敗を Worker の中に覚えていて、同じ Worker では二度と初期化しない。
+	 * メモリ不足や原因の分からない失敗も、Worker の中の状態が信用できないので作り直す。
+	 */
+	resetWorker: boolean;
+};
+
+const JAPANESE_TEXT = /[\u3040-\u30ff\u4e00-\u9fff]/;
+// メモリを確保できなかったときの文（ブラウザと Emscripten）。
+// 「WebAssembly.Memory(): could not allocate memory」のように WASM の語を含む文があるので、読み込みの失敗より先に見る
+const MEMORY_FAILURE =
+	/out of memory|(?:could not|cannot|failed to|unable to) allocate|allocation (?:failed|size overflow)|bad_alloc|\bOOM\b|cannot enlarge memory/i;
+// WASM・分割したスクリプト・モデルを取得または初期化できなかったときの文（ブラウザと推論ライブラリ）
+const LOAD_FAILURE =
+	/CompileError|LinkError|WebAssembly|\bwasm\b|failed to fetch|NetworkError|load failed|dynamically imported module|importing a module script|no available backend|previous call to/i;
+// 画像やファイルを開けなかったときの文（createImageBitmap、File の読み取り）
+const DECODE_FAILURE =
+	/could not be decoded|InvalidStateError|EncodingError|NotReadableError|NotFoundError/i;
+
 /**
- * Worker の中で起きた失敗を、画面に出す日本語の文にする。
+ * Worker の中で起きた失敗を、画面に出す日本語の文と、Worker を作り直すかどうかに分ける。
  * このツールが作った日本語の文はそのまま返し、ライブラリやブラウザの英語の文（WASM の読み込み失敗など）は、
- * 何をすればよいかが分かる文に置き換える。
+ * 何をすればよいかが分かる文に置き換える（英語の原文は画面に出さない）。
  */
+export function classifyUpscaleError(error: unknown): UpscaleFailure {
+	const message = error instanceof Error ? error.message : String(error ?? '');
+	if (JAPANESE_TEXT.test(message)) return { message, resetWorker: false };
+	// DOMException などは、種類が name にだけ入る
+	const detail = error instanceof Error ? `${error.name}: ${message}` : message;
+	if (MEMORY_FAILURE.test(detail)) {
+		return { message: UPSCALE_MEMORY_ERROR, resetWorker: true };
+	}
+	if (LOAD_FAILURE.test(detail)) {
+		return { message: UPSCALE_LOAD_ERROR, resetWorker: true };
+	}
+	if (DECODE_FAILURE.test(detail)) {
+		return { message: UPSCALE_DECODE_ERROR, resetWorker: false };
+	}
+	return { message: UPSCALE_UNKNOWN_ERROR, resetWorker: true };
+}
+
+/** Worker の中で起きた失敗を、画面に出す日本語の文にする */
 export function describeUpscaleError(error: unknown): string {
-	const raw = error instanceof Error ? error.message : String(error ?? '');
-	if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(raw)) return raw;
-	if (/\bmemory\b|allocat|bad_alloc|\bOOM\b/i.test(raw)) {
-		return UPSCALE_MEMORY_ERROR;
-	}
-	if (
-		/WebAssembly|wasm|Aborted|CompileError|Failed to fetch|NetworkError|network|fetch|import|load failed|no available backend/i.test(
-			raw,
-		)
-	) {
-		return UPSCALE_LOAD_ERROR;
-	}
-	if (/decode|could not be decoded|InvalidStateError/i.test(raw)) {
-		return UPSCALE_DECODE_ERROR;
-	}
-	return UPSCALE_UNKNOWN_ERROR;
+	return classifyUpscaleError(error).message;
 }

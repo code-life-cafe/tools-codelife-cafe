@@ -315,7 +315,7 @@ export default function RegexTester() {
 								/>
 								<Label
 									htmlFor={`flag-${flag}`}
-									className="text-sm cursor-pointer sm:whitespace-nowrap"
+									className="text-sm cursor-pointer leading-snug sm:leading-none sm:whitespace-nowrap"
 								>
 									<span className="font-mono bg-muted px-1 py-0.5 rounded mr-1">
 										{flag}
