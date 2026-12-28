@@ -15,6 +15,11 @@ const NUMERIC_ONLY = /^[+\-＋－][0-9０-９ \u3000().（）．\-－ー−‐�
  * 数式として評価され得る値の先頭に ' を付け、文字列として扱わせる。
  */
 export function neutralizeCsvFormula(value: string): string {
-	if (!FORMULA_PREFIX.test(value) || NUMERIC_ONLY.test(value)) return value;
+	if (!isCsvFormulaLike(value)) return value;
 	return `'${value}`;
+}
+
+/** 表計算ソフトで開くと、数式として評価され得る値かどうか */
+export function isCsvFormulaLike(value: string): boolean {
+	return FORMULA_PREFIX.test(value) && !NUMERIC_ONLY.test(value);
 }

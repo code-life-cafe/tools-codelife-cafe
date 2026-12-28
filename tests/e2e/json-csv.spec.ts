@@ -218,6 +218,84 @@ test.describe('JSON-CSV Converter Tool', () => {
 		fs.unlinkSync(savePath);
 	});
 
+	test("JSON → CSV: 数式として扱われ得るセルを知らせ、「数式を無効化」で先頭に ' を付ける", async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('json-csv').goto();
+		const notice = page.getByTestId('json-csv-formula-notice');
+		const toggle = page.getByRole('switch', { name: /数式を無効化/ });
+		await expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+		// 該当のないデータでは、知らせを出さない
+		await page.getByLabel('JSON入力').fill('[{"name":"山田","n":-5}]');
+		await expect(page.getByLabel('CSV出力')).toHaveValue('name,n\n山田,-5');
+		await expect(notice).toHaveCount(0);
+
+		// 初期設定: 値は変えず、件数だけ知らせる（無害な式だけを使う）
+		await page
+			.getByLabel('JSON入力')
+			.fill(
+				'[{"a":"=1+1","b":"+1+1","c":"-100","d":"@SUM(1,1)","e":-5,"f":"x=1"}]',
+			);
+		await expect(page.getByLabel('CSV出力')).toHaveValue(
+			'a,b,c,d,e,f\n=1+1,+1+1,-100,"@SUM(1,1)",-5,x=1',
+		);
+		await expect(notice).toHaveAttribute('role', 'status');
+		await expect(notice).toContainText('3個のセルが');
+		await expect(notice).toContainText('数式として扱われることがあります');
+
+		// オン: 該当する3セルだけに ' が付き、知らせの文も変わる
+		await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-checked', 'true');
+		const neutralized = `a,b,c,d,e,f\n'=1+1,'+1+1,-100,"'@SUM(1,1)",-5,x=1`;
+		await expect(page.getByLabel('CSV出力')).toHaveValue(neutralized);
+		await expect(notice).toContainText("3個のセルの先頭に ' を付けました");
+
+		// ダウンロードの中身は、画面の出力と同じ（BOM と数式の対策は別の設定）
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByRole('button', { name: 'ダウンロード' }).click();
+		const download = await downloadPromise;
+		const savePath = path.join(
+			os.tmpdir(),
+			`json-csv-formula-${Date.now()}.csv`,
+		);
+		await download.saveAs(savePath);
+		const content = fs.readFileSync(savePath, 'utf-8');
+		fs.unlinkSync(savePath);
+		expect(content).toBe(`\uFEFF${neutralized.replace(/\n/g, '\r\n')}`);
+
+		// オフに戻すと、元の値に戻る
+		await toggle.click();
+		await expect(page.getByLabel('CSV出力')).toHaveValue(
+			'a,b,c,d,e,f\n=1+1,+1+1,-100,"@SUM(1,1)",-5,x=1',
+		);
+
+		// CSV → JSON には、この設定を出さない
+		await page.getByRole('tab', { name: 'CSV → JSON' }).click();
+		await expect(toggle).toHaveCount(0);
+		await expect(notice).toHaveCount(0);
+	});
+
+	test('「数式を無効化」の設定は、360px幅でも横にはみ出さない', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width: 360, height: 800 });
+		await createToolPage('json-csv').goto();
+		await page.getByLabel('JSON入力').fill('[{"a":"=1+1"}]');
+		await expect(page.getByTestId('json-csv-formula-notice')).toBeVisible();
+		const toggle = page.getByRole('switch', { name: /数式を無効化/ });
+		await toggle.scrollIntoViewIfNeeded();
+		await expect(toggle).toBeVisible();
+		const overflow = await page.evaluate(
+			() =>
+				document.documentElement.scrollWidth -
+				document.documentElement.clientWidth,
+		);
+		expect(overflow).toBeLessThanOrEqual(0);
+	});
+
 	test('CSV → JSON: 安全整数範囲外のIDを型推論ONでも文字列として保持すること', async ({
 		page,
 		createToolPage,

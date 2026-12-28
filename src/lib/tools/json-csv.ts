@@ -1,4 +1,5 @@
 import Papa from 'papaparse';
+import { isCsvFormulaLike, neutralizeCsvFormula } from './csv-formula.ts';
 
 export type CsvDelimiter = ',' | '\t' | ';';
 
@@ -7,6 +8,11 @@ export interface JsonToCsvOptions {
 	includeHeader: boolean;
 	flattenNested: boolean;
 	newline: '\r\n' | '\n';
+	/**
+	 * 表計算ソフトで数式として評価され得る文字列のセルと列名の先頭に ' を付ける。
+	 * 省略時は false（入力の値をそのまま書き出す）。
+	 */
+	neutralizeFormulas?: boolean;
 }
 
 export interface CsvToJsonOptions {
@@ -17,7 +23,16 @@ export interface CsvToJsonOptions {
 }
 
 export type ConvertResult =
-	| { ok: true; output: string; rowCount: number }
+	| {
+			ok: true;
+			output: string;
+			rowCount: number;
+			/**
+			 * JSON → CSV だけ。表計算ソフトで数式として評価され得る文字列のセルと列名の数
+			 * （neutralizeFormulas が true なら、先頭に ' を付けた数）
+			 */
+			formulaCells?: number;
+	  }
 	| { ok: false; error: string; line?: number };
 
 // ---------------------------------------------------------------------------
@@ -554,13 +569,26 @@ export function jsonToCsv(
 		}
 	}
 
+	// 数式として評価され得るのは、文字列の値と列名だけを対象にする
+	// （数値・真偽値・null と、{ や [ で始まるネストの文字列化は対象外）。
+	const neutralize = options.neutralizeFormulas === true;
+	let formulaCells = 0;
+	const guard = (text: string): string => {
+		if (!isCsvFormulaLike(text)) return text;
+		formulaCells++;
+		return neutralize ? neutralizeCsvFormula(text) : text;
+	};
+
 	const data = flatRows.map((row) =>
-		headers.map((header) => cellToString(row[header])),
+		headers.map((header) => {
+			const value = row[header];
+			return typeof value === 'string' ? guard(value) : cellToString(value);
+		}),
 	);
 
 	const csv = options.includeHeader
 		? Papa.unparse(
-				{ fields: headers, data },
+				{ fields: headers.map(guard), data },
 				{ delimiter: options.delimiter, newline: options.newline },
 			)
 		: Papa.unparse(data, {
@@ -568,7 +596,13 @@ export function jsonToCsv(
 				newline: options.newline,
 			});
 
-	return { ok: true, output: csv, rowCount: flatRows.length };
+	return {
+		ok: true,
+		output: csv,
+		rowCount: flatRows.length,
+		// 該当がないときは項目を付けない（結果の形をこれまでと同じに保つ）
+		...(formulaCells > 0 ? { formulaCells } : {}),
+	};
 }
 
 // ---------------------------------------------------------------------------

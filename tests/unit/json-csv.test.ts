@@ -810,3 +810,114 @@ test('stripBom: 先頭BOMのみ除去', () => {
 	assert.equal(stripBom('abc'), 'abc');
 	assert.equal(stripBom(''), '');
 });
+
+// ---------------------------------------------------------------------------
+// 数式として評価され得るセル（表計算ソフト向けの設定）
+// ---------------------------------------------------------------------------
+
+const FORMULA_JSON = JSON.stringify([
+	{
+		'=key': '=1+1',
+		plus: '+1+1',
+		minus: '-1+1',
+		at: '@SUM(1,1)',
+		tab: '\t=1+1',
+		wide: '＝1+1',
+		tel: '+81 90-1234-5678',
+		negative: '-100',
+		num: -5,
+		big: -1e21,
+		flag: true,
+		none: null,
+		nested: { '=deep': '=2+2' },
+		list: ['=3+3'],
+		plain: 'a=1+1',
+	},
+]);
+
+test('jsonToCsv: 初期設定では値を変えず、数式として評価され得るセルの数だけを返す', () => {
+	const off = jsonToCsv(FORMULA_JSON, JSON_OPTS);
+	const explicitOff = jsonToCsv(FORMULA_JSON, {
+		...JSON_OPTS,
+		neutralizeFormulas: false,
+	});
+	assert.equal(off.ok, true);
+	assert.deepEqual(explicitOff, off);
+	if (!off.ok) return;
+	const [header, row] = off.output.split('\r\n');
+	assert.equal(
+		header,
+		'=key,plus,minus,at,tab,wide,tel,negative,num,big,flag,none,nested.=deep,list.0,plain',
+	);
+	assert.equal(
+		row,
+		'=1+1,+1+1,-1+1,"@SUM(1,1)",\t=1+1,＝1+1,+81 90-1234-5678,-100,-5,-1e+21,true,,=2+2,=3+3,a=1+1',
+	);
+	// 列名1（=key）＋ 値8（=1+1、+1+1、-1+1、@SUM、タブ始まり、全角＝、=2+2、=3+3）
+	assert.equal(off.formulaCells, 9);
+});
+
+test("jsonToCsv: 数式を無効化すると、該当する文字列のセルと列名だけに ' が付く", () => {
+	const on = jsonToCsv(FORMULA_JSON, {
+		...JSON_OPTS,
+		neutralizeFormulas: true,
+	});
+	assert.equal(on.ok, true);
+	if (!on.ok) return;
+	const [header, row] = on.output.split('\r\n');
+	assert.equal(
+		header,
+		"'=key,plus,minus,at,tab,wide,tel,negative,num,big,flag,none,nested.=deep,list.0,plain",
+	);
+	assert.equal(
+		row,
+		"'=1+1,'+1+1,'-1+1,\"'@SUM(1,1)\",'\t=1+1,'＝1+1,+81 90-1234-5678,-100,-5,-1e+21,true,,'=2+2,'=3+3,a=1+1",
+	);
+	assert.equal(on.formulaCells, 9);
+	assert.equal(on.rowCount, 1);
+});
+
+test('jsonToCsv: 数式を無効化しても、該当のないデータの出力は変わらない', () => {
+	const json = JSON.stringify([
+		{ name: '山田', tel: '03-1234-5678', n: -3, memo: "'=1+1" },
+	]);
+	const off = jsonToCsv(json, JSON_OPTS);
+	const on = jsonToCsv(json, { ...JSON_OPTS, neutralizeFormulas: true });
+	assert.deepEqual(on, off);
+	assert.equal(off.ok && 'formulaCells' in off, false);
+});
+
+test('jsonToCsv: ヘッダーなし・ネスト展開なしでも、文字列のセルだけを対象にする', () => {
+	const json = JSON.stringify([{ a: '=1+1', b: { c: '=2+2' }, c: ['=3+3'] }]);
+	const on = jsonToCsv(json, {
+		...JSON_OPTS,
+		includeHeader: false,
+		flattenNested: false,
+		neutralizeFormulas: true,
+	});
+	assert.equal(on.ok, true);
+	if (!on.ok) return;
+	// ネストを文字列化したセルは { や [ で始まるので対象外
+	assert.equal(on.output, `'=1+1,"{""c"":""=2+2""}","[""=3+3""]"`);
+	assert.equal(on.formulaCells, 1);
+});
+
+test('jsonToCsv: 引用符・区切り文字・改行を含む数式も、CSVとして正しく囲む', () => {
+	const json = JSON.stringify([{ a: '=HYPERLINK("x","y")', b: '=1,\n2' }]);
+	const on = jsonToCsv(json, { ...JSON_OPTS, neutralizeFormulas: true });
+	assert.equal(on.ok, true);
+	if (!on.ok) return;
+	assert.equal(on.output, `a,b\r\n"'=HYPERLINK(""x"",""y"")","'=1,\n2"`);
+	// CSV → JSON で読み戻すと、' が付いた文字列としてそのまま戻る
+	const back = csvToJson(on.output, {
+		delimiter: ',',
+		hasHeader: true,
+		inferTypes: true,
+		unflattenDotKeys: false,
+	});
+	assert.equal(back.ok, true);
+	if (!back.ok) return;
+	assert.deepEqual(JSON.parse(back.output), [
+		{ a: `'=HYPERLINK("x","y")`, b: "'=1,\n2" },
+	]);
+});

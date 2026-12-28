@@ -78,6 +78,7 @@ export function JsonCsvPage() {
 		includeHeader: true,
 		flattenNested: true,
 		newline: '\r\n',
+		neutralizeFormulas: false,
 	});
 	const [csvOpts, setCsvOpts] = useState<CsvToJsonOptions>({
 		delimiter: 'auto',
@@ -347,6 +348,20 @@ export function JsonCsvPage() {
 								aria-label={`${outputLabel}出力`}
 							/>
 						)}
+						{direction === 'json-to-csv' &&
+							canExport &&
+							result?.ok &&
+							(result.formulaCells ?? 0) > 0 && (
+								<p
+									className="text-xs text-amber-700 dark:text-amber-400"
+									role="status"
+									data-testid="json-csv-formula-notice"
+								>
+									{jsonOpts.neutralizeFormulas
+										? `${result.formulaCells}個のセルの先頭に ' を付けました（表計算ソフトで数式として動かないようにするため）。元の値のまま出力するには「数式を無効化」をオフにしてください。`
+										: `${result.formulaCells}個のセルが = + - @ などで始まっています。Excelなどで開くと数式として扱われることがあります。文字のまま開きたい場合は「数式を無効化」をオンにしてください。`}
+								</p>
+							)}
 						{direction === 'json-to-csv' && canExport && (
 							<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
 								<FileJson className="h-3.5 w-3.5 shrink-0" />
