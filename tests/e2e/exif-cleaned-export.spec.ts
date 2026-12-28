@@ -100,6 +100,76 @@ test.describe('EXIF cleaned export rejects unsanitized formats', () => {
 		await expect(page.getByTestId('strip-completion')).not.toContainText('ZIP');
 	});
 
+	test('コメントやメーカー独自の領域を足した JPEG から、それらを消して画像のデータはそのまま保存する（#1101）', async ({
+		page,
+	}) => {
+		const original = await readFile(
+			path.join(process.cwd(), 'tests/e2e/fixtures/convert-exif.jpg'),
+		);
+		const segment = (marker: number, text: string) => {
+			const payload = Buffer.from(text, 'latin1');
+			const head = Buffer.from([0xff, marker, 0, 0]);
+			head.writeUInt16BE(payload.length + 2, 2);
+			return Buffer.concat([head, payload]);
+		};
+		const extras = Buffer.concat([
+			segment(0xe0, 'JFXX\0SECRET_JFXX'),
+			segment(0xfe, 'SECRET_COM Photo by Taro Yamada'),
+			segment(0xeb, 'JP\0\0SECRET_C2PA'),
+			segment(0xec, 'Ducky\0SECRET_DUCKY'),
+			segment(0xe5, 'RMETA\0SECRET_APP5'),
+			segment(0xe6, 'GoPro\0SECRET_APP6'),
+			segment(0xe1, 'FLIR\0SECRET_FLIR'),
+			segment(0xed, 'Adobe_Photoshop2.5:SECRET_PS25'),
+		]);
+		// SOI の直後に足す
+		const input = Buffer.concat([
+			original.subarray(0, 2),
+			extras,
+			original.subarray(2),
+		]);
+
+		await page.getByTestId('exif-input').setInputFiles({
+			name: 'extras.jpg',
+			mimeType: 'image/jpeg',
+			buffer: input,
+		});
+		const downloadPromise = page.waitForEvent('download');
+		await page.getByTestId('strip-button').click();
+		const download = await downloadPromise;
+		const stream = await download.createReadStream();
+		const chunks: Buffer[] = [];
+		for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+		const cleaned = Buffer.concat(chunks);
+
+		expect(cleaned.includes(Buffer.from('SECRET_'))).toBe(false);
+		expect(parseExif(cleaned).hasExif).toBe(false);
+		// 残るのは、表示に要るセグメントだけ（APP は JFIF・ICC・Adobe に限る）
+		const markers: number[] = [];
+		let i = 2;
+		while (cleaned[i] === 0xff && cleaned[i + 1] !== 0xda) {
+			markers.push(cleaned[i + 1]);
+			i += 2 + cleaned.readUInt16BE(i + 2);
+		}
+		for (const marker of markers) {
+			const allowed =
+				(marker >= 0xc0 && marker <= 0xcf) ||
+				(marker >= 0xdb && marker <= 0xdf) ||
+				[0xe0, 0xe2, 0xee].includes(marker);
+			expect(allowed, `marker 0x${marker.toString(16)}`).toBe(true);
+		}
+		// 画像のデータ（最初の量子化表から末尾まで）は1バイトも変えない
+		const dqt = Buffer.from([0xff, 0xdb]);
+		expect(
+			cleaned
+				.subarray(cleaned.indexOf(dqt))
+				.equals(original.subarray(original.indexOf(dqt))),
+		).toBe(true);
+		await expect(
+			page.getByText('EXIF以外の付帯情報', { exact: false }),
+		).toBeVisible();
+	});
+
 	test('all failed formats report the errors without a download or a download message', async ({
 		page,
 	}) => {
