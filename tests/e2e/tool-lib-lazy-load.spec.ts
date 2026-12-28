@@ -64,8 +64,11 @@ test.describe('ツールの解析ライブラリの遅延読み込み', () => {
 			await page.goto('/sql-formatter/');
 			const textarea = page.locator('textarea');
 			await textarea.fill('select id from users');
+			// 文言は #1100 で、通信のせいと決めつけない共通の案内に変えた（再試行できる点は同じ）
 			await expect(
-				page.getByText('整形機能を読み込めませんでした', { exact: false }),
+				page
+					.locator('main')
+					.getByText('機能を読み込めませんでした', { exact: false }),
 			).toBeVisible();
 			restore();
 			await textarea.fill('select id from users where id = 1');
