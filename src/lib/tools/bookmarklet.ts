@@ -233,7 +233,8 @@ export function beautifyJs(
 			continue;
 		}
 		if (LINE_BREAK.test(ch)) {
-			breakLine();
+			// 空行のたびに字下げを作って捨てると、深い入れ子では時間が深さ×行数になる
+			if (last !== '\n') breakLine();
 			continue;
 		}
 		if (/\s/.test(ch)) {

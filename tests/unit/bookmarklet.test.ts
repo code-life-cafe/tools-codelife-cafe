@@ -496,6 +496,16 @@ test('beautifyJs: 文字列の中の空行と行末の空白を変えない', ()
 	assert.equal(beautifyJs('a("x  '), 'a("x  ');
 });
 
+test('beautifyJs: 深い入れ子のあとに空行が大量に続いても、結果も時間も変わらない', () => {
+	const depth = 2000;
+	const code = `${'{'.repeat(depth)}${'\n'.repeat(200_000)}a`;
+	const start = performance.now();
+	const result = beautifyJs(code);
+	// 空行ごとに字下げを作ると4億文字分の処理になり、数秒以上かかる
+	assert.ok(performance.now() - start < 1000);
+	assert.equal(result, beautifyJs(`${'{'.repeat(depth)}a`));
+});
+
 test('beautifyJs: 正規表現の中のエスケープをコメントや文字列の始まりと取り違えない', () => {
 	assert.equal(
 		beautifyJs(String.raw`a.replace(/https?:\/\//,'');b(/\'/);c;`),
