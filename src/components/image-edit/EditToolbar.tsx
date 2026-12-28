@@ -18,7 +18,11 @@ import {
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { Toggle } from '@/components/ui/toggle';
-import type { EditOps, OutputFormat } from '@/lib/tools/image-edit';
+import {
+	type EditOps,
+	needsBackgroundComposite,
+	type OutputFormat,
+} from '@/lib/tools/image-edit';
 
 export type AspectPreset =
 	'free' | '1:1' | '4:3' | '16:9' | '3:4' | '9:16' | '3:2' | '2:3';
@@ -234,10 +238,10 @@ export function EditToolbar({
 				</div>
 			)}
 
-			{/* 背景色 */}
-			{editOps.rotateDeg % 90 !== 0 && (
+			{/* 背景色。塗るのは透過を持てない JPEG のときだけ（#1102） */}
+			{needsBackgroundComposite(editOps.output) ? (
 				<div className="space-y-1.5">
-					<Label>背景色（余白）</Label>
+					<Label>背景色（余白・透明な部分）</Label>
 					<Input
 						type="color"
 						value={editOps.background}
@@ -248,6 +252,10 @@ export function EditToolbar({
 						aria-label="背景色"
 					/>
 				</div>
+			) : (
+				<p className="text-muted-foreground text-xs" data-testid="alpha-note">
+					透明な部分と、回転でできる余白は透明のまま保存します。
+				</p>
 			)}
 		</div>
 	);

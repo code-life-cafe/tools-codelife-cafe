@@ -688,7 +688,7 @@ for (const includeStandardXmp of [false, true]) {
 			: [];
 		const app0 = appSegment(0xe0, asciiBytes('JFIF\0'));
 		const icc = appSegment(0xe2, asciiBytes('ICC_PROFILE\0test'));
-		const unknownApp1 = appSegment(0xe1, asciiBytes('OTHER\0keep'));
+		const unknownApp1 = appSegment(0xe1, asciiBytes('OTHER\0drop'));
 		const imageData = [0xff, 0xda, 0, 2, 0x12, 0x34, 0xff, 0xd9];
 		const jpeg = new Uint8Array([
 			0xff,
@@ -706,16 +706,11 @@ for (const includeStandardXmp of [false, true]) {
 		const result = stripMetadata(jpeg, 'jpeg');
 		assert.deepEqual(
 			result.data,
-			new Uint8Array([
-				0xff,
-				0xd8,
-				...app0,
-				...icc,
-				...unknownApp1,
-				...imageData,
-			]),
+			new Uint8Array([0xff, 0xd8, ...app0, ...icc, ...imageData]),
 		);
-		assert.deepEqual(result.warnings, []);
+		// EXIF・XMP でない APP1 は、表示に要らないので消し、消したことを知らせる（#1101）
+		assert.equal(result.warnings.length, 1);
+		assert.match(result.warnings[0], /EXIF以外の付帯情報/);
 		assert.deepEqual(jpeg, original, '入力バイト列を変更しない');
 	});
 }
@@ -1087,4 +1082,206 @@ test('余分なバイトがあっても開ける JPEG は、余分なバイト�
 	assert.deepEqual([...result.data], [0xff, 0xd8, ...image]);
 	assert.equal(result.warnings.length, 1);
 	assert.match(result.warnings[0], /壊れている部分を取り除きました/);
+});
+
+// ---------------------------------------------------------------------------
+// 残すものを名指しする削除（#1101）
+// ---------------------------------------------------------------------------
+
+function jpegSegment(marker: number, payload: number[]): number[] {
+	return [0xff, marker, ...u16be(payload.length + 2), ...payload];
+}
+
+/** 出力に含まれるセグメントのマーカーを、SOS の手前まで順に返す */
+function listMarkers(data: Uint8Array): number[] {
+	const markers: number[] = [];
+	let i = 2;
+	while (i + 4 <= data.length && data[i] === 0xff) {
+		const marker = data[i + 1];
+		markers.push(marker);
+		if (marker === 0xda) break;
+		i += 2 + ((data[i + 2] << 8) | data[i + 3]);
+	}
+	return markers;
+}
+
+function includesAscii(data: Uint8Array, text: string): boolean {
+	return Buffer.from(data).includes(Buffer.from(text, 'latin1'));
+}
+
+const JFIF_APP0 = jpegSegment(0xe0, [
+	...asciiBytes('JFIF\0'),
+	1,
+	2,
+	1,
+	0,
+	72,
+	0,
+	72,
+	0,
+	0,
+]);
+const DQT = jpegSegment(0xdb, [0, ...new Array(64).fill(1)]);
+const SOF0 = jpegSegment(0xc0, [8, 0, 1, 0, 1, 1, 1, 0x11, 0]);
+const DHT = jpegSegment(0xc4, [0, ...new Array(16).fill(0)]);
+const DRI = jpegSegment(0xdd, [0, 4]);
+const SCAN = [
+	...jpegSegment(0xda, [1, 1, 0, 0, 63, 0]),
+	0x12,
+	0x34,
+	0xff,
+	0xd9,
+];
+const DISPLAY_TABLES = [...DQT, ...SOF0, ...DHT, ...DRI];
+
+const REMOVED_SEGMENTS: [string, number[]][] = [
+	['COM（コメント）', jpegSegment(0xfe, asciiBytes('SECRET_COM by Taro'))],
+	[
+		'APP0 の JFXX（サムネイル）',
+		jpegSegment(0xe0, asciiBytes('JFXX\0SECRET_JFXX')),
+	],
+	[
+		'APP1 の EXIF・XMP 以外',
+		jpegSegment(0xe1, asciiBytes('FLIR\0SECRET_FLIR')),
+	],
+	...[0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xef].map(
+		(marker): [string, number[]] => [
+			`APP${marker - 0xe0}（メーカー独自）`,
+			jpegSegment(marker, asciiBytes(`SECRET_APP${marker - 0xe0}`)),
+		],
+	),
+	['APP11（JUMBF・C2PA）', jpegSegment(0xeb, asciiBytes('JP\0\0SECRET_C2PA'))],
+	[
+		'APP12（Picture Info・Ducky）',
+		jpegSegment(0xec, asciiBytes('Ducky\0SECRET_DUCKY')),
+	],
+	[
+		'APP13 の Photoshop 3.0 以外',
+		jpegSegment(0xed, asciiBytes('Adobe_Photoshop2.5:SECRET_PS25')),
+	],
+	['APP2 の ICC 以外', jpegSegment(0xe2, asciiBytes('FPXR\0SECRET_FPXR'))],
+	['APP14 の Adobe 以外', jpegSegment(0xee, asciiBytes('OTHER\0SECRET_APP14'))],
+	['JPG 拡張（0xF0）', jpegSegment(0xf0, asciiBytes('SECRET_JPG0'))],
+];
+
+for (const [label, segment] of REMOVED_SEGMENTS) {
+	test(`stripMetadata: ${label} を残さず、画像のデータは1バイトも変えない（#1101）`, () => {
+		const input = new Uint8Array([
+			0xff,
+			0xd8,
+			...JFIF_APP0,
+			...segment,
+			...DISPLAY_TABLES,
+			...SCAN,
+		]);
+		const result = stripMetadata(input, 'jpeg');
+		assert.deepEqual(
+			result.data,
+			new Uint8Array([0xff, 0xd8, ...JFIF_APP0, ...DISPLAY_TABLES, ...SCAN]),
+		);
+		assert.equal(includesAscii(result.data, 'SECRET_'), false);
+		assert.equal(result.warnings.length, 1);
+		assert.match(result.warnings[0], /EXIF以外の付帯情報/);
+	});
+}
+
+test('stripMetadata: ICC（APP2）・Adobe（APP14）・表・フレームは残し、知らせも出さない（#1101）', () => {
+	const icc = jpegSegment(0xe2, [...asciiBytes('ICC_PROFILE\0'), 1, 1, 9, 9]);
+	const adobe = jpegSegment(0xee, [
+		...asciiBytes('Adobe'),
+		0,
+		100,
+		0,
+		0,
+		0,
+		0,
+		2,
+	]);
+	const input = new Uint8Array([
+		0xff,
+		0xd8,
+		...JFIF_APP0,
+		...icc,
+		...adobe,
+		...DISPLAY_TABLES,
+		...SCAN,
+	]);
+	const result = stripMetadata(input, 'jpeg');
+	assert.deepEqual(result.data, input);
+	assert.deepEqual(result.warnings, []);
+	assert.deepEqual(
+		listMarkers(result.data),
+		[0xe0, 0xe2, 0xee, 0xdb, 0xc0, 0xc4, 0xdd, 0xda],
+	);
+});
+
+test('stripMetadata: EXIF・XMP・IPTC・MPF だけを消したときは、追加の知らせを出さない（#1101）', () => {
+	const input = new Uint8Array([
+		0xff,
+		0xd8,
+		...JFIF_APP0,
+		...jpegSegment(0xe1, [...asciiBytes('Exif\0\0'), 0x49, 0x49]),
+		...jpegSegment(0xe1, asciiBytes('http://ns.adobe.com/xap/1.0/\0<x/>')),
+		...jpegSegment(0xed, asciiBytes('Photoshop 3.0\x008BIM')),
+		...jpegSegment(0xe2, [...asciiBytes('MPF\0'), 0x49, 0x49, 0x2a, 0]),
+		...DISPLAY_TABLES,
+		...SCAN,
+	]);
+	const result = stripMetadata(input, 'jpeg');
+	assert.deepEqual(
+		result.data,
+		new Uint8Array([0xff, 0xd8, ...JFIF_APP0, ...DISPLAY_TABLES, ...SCAN]),
+	);
+	assert.deepEqual(result.warnings, []);
+});
+
+test('stripMetadata: JFIF の APP0 に付いたサムネイルを落とし、ヘッダーだけを残す（#1101）', () => {
+	const thumbnail = asciiBytes('SECRET_THUMBNAIL_RGB'); // 幅2×高さ… の画素のつもりの20バイト
+	const withThumbnail = jpegSegment(0xe0, [
+		...asciiBytes('JFIF\0'),
+		1,
+		2,
+		1,
+		0,
+		72,
+		0,
+		72,
+		2,
+		3,
+		...thumbnail,
+	]);
+	const input = new Uint8Array([
+		0xff,
+		0xd8,
+		...withThumbnail,
+		...DISPLAY_TABLES,
+		...SCAN,
+	]);
+	const result = stripMetadata(input, 'jpeg', { keepOrientation: 6 });
+	assert.equal(includesAscii(result.data, 'SECRET_'), false);
+	// 版・単位・密度はそのまま、サムネイルの寸法は 0×0
+	assert.deepEqual(
+		[...result.data.subarray(2, 20)],
+		[...JFIF_APP0.slice(0, 16), 0, 0],
+	);
+	// 向きの EXIF は、短くした APP0 の直後に入る
+	assert.deepEqual(listMarkers(result.data).slice(0, 2), [0xe0, 0xe1]);
+	assert.equal(parseExif(result.data).orientation, 6);
+	assert.match(result.warnings.join(), /EXIF以外の付帯情報/);
+});
+
+test('stripMetadata: いろいろな領域を足した JPEG でも、もう一度かけると同じ結果になる（#1101）', () => {
+	const input = new Uint8Array([
+		0xff,
+		0xd8,
+		...JFIF_APP0,
+		...REMOVED_SEGMENTS.flatMap(([, segment]) => segment),
+		...DISPLAY_TABLES,
+		...SCAN,
+	]);
+	const once = stripMetadata(input, 'jpeg', { keepOrientation: 8 });
+	const twice = stripMetadata(once.data, 'jpeg', { keepOrientation: 8 });
+	assert.deepEqual(twice.data, once.data);
+	assert.deepEqual(twice.warnings, []);
+	assert.equal(includesAscii(once.data, 'SECRET_'), false);
 });
