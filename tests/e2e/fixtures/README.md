@@ -68,3 +68,7 @@ ffmpeg -display_rotation:v:0 90 -i /tmp/video-rotation-source.mp4 -c copy -y tes
 ```bash
 ffmpeg -i tests/e2e/fixtures/video-compress-portrait.mp4 -c copy -output_ts_offset 5 -y tests/e2e/fixtures/video-compress-offset.mp4
 ```
+
+## 動く画像（#1117）
+
+`animated-4frames.webp`（16×16、4コマのアニメーション WebP、244バイト）と `animated-2frames.png`（16×16、2コマの APNG、219バイト）は、動く画像を入れたときの知らせとエラー文の回帰テスト用。WebP は sharp（`raw` の `pageHeight` で4コマを重ねて `.webp({ loop: 0, delay, lossless: true })`）、APNG は `acTL`・`fcTL`・`fdAT` のチャンクを Node の `zlib` で組み立てて作った。

@@ -5,6 +5,7 @@ import {
 	STORE_VERSION,
 } from '../../src/lib/tools/drip-coffee-guide.ts';
 import {
+	buildExportFilename,
 	CorruptedStoreError,
 	clearSession,
 	createRecipe,
@@ -528,4 +529,16 @@ test('保存領域を使えない: 記録の保存は QuotaExceededStoreError �
 				err.message.includes('サイトデータの保存がブロックされている'),
 		);
 	});
+});
+
+test('buildExportFilename: 日付は端末の日付を使う（UTC の日付にしない。#1117）', () => {
+	// 端末の時刻で 12/29 の 0:30。日本時間なら UTC では 12/28 の 15:30 になる
+	assert.equal(
+		buildExportFilename(new Date(2026, 11, 29, 0, 30)),
+		'drip-coffee-guide-2026-12-29.json',
+	);
+	assert.equal(
+		buildExportFilename(new Date(2027, 0, 5, 23, 59)),
+		'drip-coffee-guide-2027-01-05.json',
+	);
 });

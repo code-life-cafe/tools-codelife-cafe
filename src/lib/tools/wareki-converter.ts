@@ -525,8 +525,13 @@ export function normalizeWarekiInput(raw: string): NormalizeResult {
 		};
 	}
 
+	// 貼り付けた値でよくある書き方を読む（#1117）: 「R.8」の点、数字と「年」のあいだの空白、
+	// 末尾の「年度」。
 	let rest = halfWidth.slice(matched.alias.length).trim();
-	rest = rest.replace(/年$/, '');
+	if (/^[A-Za-z]+$/.test(matched.alias)) {
+		rest = rest.replace(/^\.\s*/, '');
+	}
+	rest = rest.replace(/\s*年度?$/, '');
 
 	if (rest === '') {
 		return { ok: false, error: '元号の年を入力してください' };
@@ -560,7 +565,8 @@ function startsWithAlias(value: string, alias: string): boolean {
 }
 
 function zenkakuToHankaku(value: string): string {
-	return value.replace(/[０-９]/g, (char) =>
+	// 数字に加えて、全角の英字（Ｒ８）と点（Ｒ．８）も半角にそろえる（#1117）
+	return value.replace(/[０-９Ａ-Ｚａ-ｚ．]/g, (char) =>
 		String.fromCharCode(char.charCodeAt(0) - 0xfee0),
 	);
 }

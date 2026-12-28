@@ -15,6 +15,7 @@ import {
 	FILE_SIZE_LIMITS_MB,
 } from '../constants.ts';
 import { type AnyCanvas, canvasToBlob, createCanvas } from '../image-canvas.ts';
+import { describeExportFailure } from './animated-image.ts';
 
 export type SourceFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'heic';
 export type TargetFormat = 'jpeg' | 'png' | 'webp' | 'avif';
@@ -448,9 +449,7 @@ export async function encode(
 	const quality01 = clampQuality(opts.quality) / 100;
 	const blob = await canvasToBlob(canvas, mime, quality01);
 	if (!blob) {
-		throw new Error(
-			'画像の書き出しに失敗しました。ブラウザがこの形式に対応していない可能性があります。',
-		);
+		throw new Error(describeExportFailure(bitmap.width, bitmap.height));
 	}
 	// 非対応形式（例: 旧Safariの WebP）では toBlob が要求と異なる形式（多くは PNG）を返すため、
 	// 拡張子と中身が食い違ったファイルを出力しないよう、実際の出力形式が一致することを検証する。

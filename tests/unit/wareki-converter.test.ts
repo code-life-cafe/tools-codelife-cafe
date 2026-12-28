@@ -885,3 +885,45 @@ test('早見表のコピー結果はTSVヘッダー・基準年マーカー・�
 		);
 	}
 });
+
+test('normalizeWarekiInput: 貼り付けた値でよくある書き方を読む（#1117）', () => {
+	const reiwa8 = { ok: true, eraId: 'reiwa', eraYear: 8 };
+	for (const input of [
+		'Ｒ８',
+		'Ｒ8',
+		'ｒ８',
+		'令和8 年',
+		'令和 8 年',
+		'令和8　年',
+		'令和8年度',
+		'令和８年度',
+		'R.8',
+		'R. 8',
+		'Ｒ．８',
+		'R8年度',
+	]) {
+		assert.deepStrictEqual(normalizeWarekiInput(input), reiwa8, input);
+	}
+	assert.deepStrictEqual(normalizeWarekiInput('令和元年度'), {
+		ok: true,
+		eraId: 'reiwa',
+		eraYear: 1,
+	});
+	// これまで読めた書き方は変えない
+	for (const input of [
+		'R8',
+		'r8',
+		'R 8',
+		'R08',
+		'R8年',
+		'令和８年',
+		'令和八年',
+		'令8',
+	]) {
+		assert.deepStrictEqual(normalizeWarekiInput(input), reiwa8, input);
+	}
+	// 漢字の元号のあとの点や、年でも年度でもない末尾は、これまでどおり読まない
+	assert.equal(normalizeWarekiInput('令和.8').ok, false);
+	assert.equal(normalizeWarekiInput('令和8度').ok, false);
+	assert.equal(normalizeWarekiInput('R8月').ok, false);
+});
