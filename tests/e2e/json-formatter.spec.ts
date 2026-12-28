@@ -1,3 +1,4 @@
+import { JSON_SYNTAX_ERROR_CASES } from '../fixtures/json-syntax-errors';
 import { expect, test } from './fixtures/base';
 
 test.describe('JSON Formatter', () => {
@@ -50,6 +51,38 @@ test.describe('JSON Formatter', () => {
 		const errorBanner = page.locator('.bg-destructive\\/10');
 		await expect(errorBanner).toBeVisible();
 		await expect(errorBanner).toContainText('エラー');
+	});
+
+	test('構文エラーは、説明も位置も日本語で表示する（#1135）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('json-formatter').goto();
+		const input = page.locator('#json-input-textarea');
+		const error = page.locator('#json-error');
+
+		await input.fill('{\n  "name": "太郎"\n  "age": 30\n}');
+		await expect(error).toHaveText(
+			'JSON構文エラー: , か } が必要です（3行目 3文字目付近）',
+		);
+
+		// 8通りの書き間違いのどれでも、英語の説明が出ず、行と列が出る
+		for (const item of JSON_SYNTAX_ERROR_CASES) {
+			await input.fill(item.input);
+			await expect(error, item.name).toContainText(
+				`（${item.line}行目 ${item.column}文字目付近）`,
+			);
+			await expect(error, item.name).not.toContainText(
+				/Unexpected|Expected|Invalid|Unterminated|position/i,
+			);
+		}
+
+		// 圧縮でも同じ文になる
+		await input.fill('[1 2]');
+		await page.getByRole('button', { name: '圧縮', exact: true }).click();
+		await expect(error).toHaveText(
+			'JSON構文エラー: , か ] が必要です（1行目 4文字目付近）',
+		);
 	});
 
 	test('空欄で整形・圧縮を実行すると入力を促す案内を表示し、入力すると消える', async ({

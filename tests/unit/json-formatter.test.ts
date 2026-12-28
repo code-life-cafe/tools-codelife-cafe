@@ -6,6 +6,7 @@ import {
 	minifyJson,
 	validateJson,
 } from '../../src/lib/tools/json-formatter.ts';
+import { JSON_SYNTAX_ERROR_CASES } from '../fixtures/json-syntax-errors.ts';
 
 // ============================================================
 // formatJson: 通常ケース
@@ -475,9 +476,13 @@ test('format/minify: true/false/nullの不正文字またはEOFを指す', () =>
 	] as const) {
 		for (const result of [formatJson(input, '2'), minifyJson(input)]) {
 			assert.equal(result.success, false);
-			assert.ok(result.error?.endsWith(`position ${position}`), input);
+			// 位置は errorPosition で確かめる（文の「at position N」は日本語の行・列に変えた。#1135）
+			assert.equal(result.errorPosition, position, input);
+			assert.ok(
+				result.error?.endsWith(`（1行目 ${position + 1}文字目付近）`),
+				input,
+			);
 		}
-		assert.equal(formatJson(input).errorPosition, position, input);
 	}
 });
 
@@ -682,4 +687,85 @@ test('数値トークンを丸めたりnullに変えたりせず保持する（#
 		// 整形結果を圧縮すると元の圧縮結果と一致する（往復で値が変わらない）
 		assert.equal(minifyJson(formatted.output).output, minified.output);
 	}
+});
+
+// ============================================================
+// 構文エラーの文は、説明も位置も日本語で出す（#1135）
+// ============================================================
+
+test('formatJson/minifyJson: 構文エラーの説明は日本語で、行と列を付ける（#1135）', () => {
+	for (const [input, expected] of [
+		[
+			'{"a":',
+			'JSON構文エラー: 入力が途中で終わっています（1行目 6文字目付近）',
+		],
+		[
+			'{"a":x}',
+			'JSON構文エラー: 値として読めない文字があります（1行目 6文字目付近）',
+		],
+		[
+			'"\\u00gg"',
+			'JSON構文エラー: 文字列の中の \\u のあとには、16進数4桁が必要です（1行目 6文字目付近）',
+		],
+		[
+			'"\\x"',
+			'JSON構文エラー: 文字列の中に、使えないエスケープ（\\ のあとの文字）があります（1行目 3文字目付近）',
+		],
+		[
+			'"a\nb"',
+			'JSON構文エラー: 文字列の中に、改行やタブをそのまま書くことはできません（1行目 3文字目付近）',
+		],
+		[
+			'"abc',
+			'JSON構文エラー: 文字列が閉じられていません（" が足りません）（1行目 5文字目付近）',
+		],
+		[
+			'[1.]',
+			'JSON構文エラー: 数値の書き方が正しくありません（1行目 4文字目付近）',
+		],
+		[
+			'{\n  a: 1\n}',
+			'JSON構文エラー: キーは " で囲んだ文字列で書く必要があります（2行目 3文字目付近）',
+		],
+		[
+			'{"a" 1}',
+			'JSON構文エラー: キーのあとに : が必要です（1行目 6文字目付近）',
+		],
+		[
+			'{\n  "name": "太郎"\n  "age": 30\n}',
+			'JSON構文エラー: , か } が必要です（3行目 3文字目付近）',
+		],
+		['[1 2]', 'JSON構文エラー: , か ] が必要です（1行目 4文字目付近）'],
+		[
+			'{"a":1} extra',
+			'JSON構文エラー: JSONの値のあとに余分な文字があります（1行目 9文字目付近）',
+		],
+	] as const) {
+		for (const result of [formatJson(input, '2'), minifyJson(input)]) {
+			assert.equal(result.success, false, input);
+			assert.equal(result.error, expected, input);
+		}
+	}
+});
+
+test('formatJson: #1133 の8通りで、英語の説明が出ず、位置がほかの JSON のツールと同じ（#1135）', () => {
+	for (const item of JSON_SYNTAX_ERROR_CASES) {
+		const result = formatJson(item.input);
+		assert.equal(result.success, false, item.name);
+		assert.doesNotMatch(
+			result.error ?? '',
+			/Unexpected|Expected|Invalid|Unterminated|position|token/i,
+			item.name,
+		);
+		assert.ok(
+			result.error?.endsWith(`（${item.line}行目 ${item.column}文字目付近）`),
+			`${item.name}: ${result.error}`,
+		);
+	}
+});
+
+test('validateJson: 無効な JSON は、ブラウザの英語の文ではなく日本語と位置で知らせる（#1135）', () => {
+	const result = validateJson('{\n  "a": 1,\n}');
+	assert.equal(result.success, false);
+	assert.equal(result.error, 'JSON構文エラー（3行目 1文字目付近）');
 });
