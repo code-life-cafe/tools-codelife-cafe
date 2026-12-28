@@ -32,7 +32,11 @@ export default function ThemeToggle() {
 		const next = !isDark;
 		setIsDark(next);
 		document.documentElement.classList.toggle('dark', next);
-		localStorage.setItem('theme', next ? 'dark' : 'light');
+		try {
+			localStorage.setItem('theme', next ? 'dark' : 'light');
+		} catch {
+			// 保存できないブラウザでも、このページ内の切り替えは動かす（#1098）
+		}
 	};
 
 	return (
