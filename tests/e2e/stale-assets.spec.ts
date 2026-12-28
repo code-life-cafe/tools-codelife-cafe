@@ -71,14 +71,24 @@ test.describe('あとから読み込む部品が 404 のとき（#1100）', () =
 		await removeAssets(page, '**/_astro/SearchModal*.js');
 		await page.goto('/base64/');
 
-		const failed = page.waitForResponse(
-			(response) =>
+		let failures = 0;
+		page.on('response', (response) => {
+			if (
 				/\/_astro\/SearchModal.*\.js/.test(response.url()) &&
-				response.status() === 404,
-		);
-		await page.locator('#search-trigger').hover();
-		await failed;
-		await expect(page.locator('#search-trigger')).toBeVisible();
+				response.status() === 404
+			) {
+				failures += 1;
+			}
+		});
+		const trigger = page.locator('#search-trigger');
+		await trigger.hover();
+		await expect.poll(() => failures).toBeGreaterThanOrEqual(1);
+
+		// 2回目の先読みは、1回目の失敗の処理が終わってからでないと始まらない（失敗するまで同じ取得を使い回す）。
+		// 2回目の取得を見てから確かめることで、1回目の失敗の処理が済んでいることを保証する（#1125）
+		await page.mouse.move(0, 400);
+		await trigger.hover();
+		await expect.poll(() => failures).toBeGreaterThanOrEqual(2);
 		await expect(notice(page)).toBeHidden();
 	});
 
@@ -99,6 +109,43 @@ test.describe('あとから読み込む部品が 404 のとき（#1100）', () =
 		await expect(notice(page)).toBeHidden();
 		await page.locator('#search-trigger').click();
 		await expect(page.getByRole('dialog')).toBeVisible();
+	});
+
+	test('読み込みに成功したら、案内は消える（検索・Markdown・ワードクラウド）', async ({
+		page,
+	}) => {
+		// 検索
+		await removeAssets(page, '**/_astro/SearchModal*.js');
+		await page.goto('/base64/');
+		await page.locator('#search-trigger').click();
+		await expect(notice(page)).toBeVisible();
+		await page.unroute('**/_astro/SearchModal*.js');
+		await page.locator('#search-trigger').click();
+		await expect(page.getByRole('dialog')).toBeVisible();
+		await expect(notice(page)).toHaveCount(0);
+
+		// Markdown
+		await removeAssets(page, '**/_astro/marked*.js');
+		await page.goto('/markdown/');
+		const markdownInput = page.getByLabel('Markdown入力');
+		await markdownInput.fill('# 見出し');
+		await expect(notice(page)).toBeVisible();
+		await page.unroute('**/_astro/marked*.js');
+		await markdownInput.fill('# 見出し2');
+		await expect(notice(page)).toHaveCount(0);
+
+		// ワードクラウド
+		await removeAssets(page, '**/_astro/wordcloud.worker*.js');
+		await page.goto('/wordcloud/');
+		const wordcloudInput = page.getByLabel('解析対象テキスト');
+		await wordcloudInput.fill('吾輩は猫である。名前はまだ無い。');
+		await expect(notice(page)).toBeVisible();
+		await page.unroute('**/_astro/wordcloud.worker*.js');
+		await wordcloudInput.fill(
+			'吾輩は猫である。名前はまだ無い。どこで生れたか。',
+		);
+		await expect(page.getByRole('table')).toContainText('猫');
+		await expect(notice(page)).toHaveCount(0);
 	});
 
 	test('/markdown/: 英語の生のエラーではなく、再読み込みの案内が出る', async ({
