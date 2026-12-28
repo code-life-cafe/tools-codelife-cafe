@@ -86,7 +86,8 @@
 		"@types/papaparse": "^5.5.3",
 		"satori": "^0.67.1",
 		"schema-dts": "^2.1.0",
-		"sharp": "^0.35.6"
+		"sharp": "^0.35.6",
+		"wrangler": "4.176.1"
 	},
 	"overrides": {
 		"esbuild": "^0.28.1",
