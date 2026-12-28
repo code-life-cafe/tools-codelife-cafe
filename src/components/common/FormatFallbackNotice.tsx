@@ -15,7 +15,8 @@ export function FormatFallbackNotice({
 	'data-testid': testId,
 }: FormatFallbackNoticeProps) {
 	return (
-		<div role="status" data-testid={testId}>
+		// 空の間は親の space-y の余白を増やさない
+		<div role="status" className="empty:absolute" data-testid={testId}>
 			{show && (
 				<p className="rounded-lg border border-amber-500/50 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-400">
 					{WEBP_FALLBACK_NOTICE}
