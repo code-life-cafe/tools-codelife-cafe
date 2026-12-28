@@ -720,9 +720,32 @@ export function hasGps(exif: ExifData): boolean {
 // stripMetadata（公開）— JPEG セグメント除去（純粋関数）
 // ---------------------------------------------------------------------------
 
+export type StripOptions = {
+	/**
+	 * 残す回転情報（EXIF の Orientation、2〜8）。指定すると、ほかのメタデータを
+	 * すべて消したうえで、この値だけを持つ最小の EXIF を書き戻す。
+	 * 回転情報まで消すと、画素を回さない限り、縦に撮った写真が横倒しで開くため。
+	 * 1・範囲外・未指定のときは EXIF を残さない。
+	 */
+	keepOrientation?: number | null;
+};
+
+/** 見た目の向きを変える Orientation（2〜8）か。1 は「そのまま」なので残す必要がない */
+export function isRotatingOrientation(
+	orientation: number | null | undefined,
+): orientation is number {
+	return (
+		typeof orientation === 'number' &&
+		Number.isInteger(orientation) &&
+		orientation >= 2 &&
+		orientation <= 8
+	);
+}
+
 export function stripMetadata(
 	bytes: Uint8Array,
 	format: 'jpeg' | 'tiff' | 'webp',
+	options: StripOptions = {},
 ): StripResult {
 	if (format !== 'jpeg') {
 		throw new Error(
@@ -730,7 +753,74 @@ export function stripMetadata(
 		);
 	}
 
-	return stripJpegMetadata(bytes);
+	const stripped = stripJpegMetadata(bytes);
+	if (!isRotatingOrientation(options.keepOrientation)) return stripped;
+	return {
+		data: insertOrientationExif(stripped.data, options.keepOrientation),
+		warnings: stripped.warnings,
+	};
+}
+
+/**
+ * Orientation だけを持つ EXIF の APP1 セグメント（36バイト）を作る。
+ * 値はこの関数が決めた1バイトだけで、元の EXIF からは何も写さない。
+ */
+function buildOrientationApp1(orientation: number): Uint8Array {
+	return new Uint8Array([
+		0xff,
+		0xe1,
+		0x00,
+		0x22, // セグメント長 34（長さ2 + Exif識別子6 + TIFF 26）
+		...EXIF_ID,
+		0x4d,
+		0x4d,
+		0x00,
+		0x2a, // TIFF ヘッダー（ビッグエンディアン）
+		0x00,
+		0x00,
+		0x00,
+		0x08, // IFD0 の位置
+		0x00,
+		0x01, // エントリ数 1
+		0x01,
+		0x12, // タグ 0x0112（Orientation）
+		0x00,
+		0x03, // 型 SHORT
+		0x00,
+		0x00,
+		0x00,
+		0x01, // 個数 1
+		0x00,
+		orientation,
+		0x00,
+		0x00, // 値（左詰め）
+		0x00,
+		0x00,
+		0x00,
+		0x00, // 次の IFD なし
+	]);
+}
+
+/**
+ * メタデータを消した JPEG に、Orientation だけの EXIF を差し込む。
+ * 位置は SOI の直後。JFIF の APP0 があれば、その直後（JFIF は APP0 を先頭に置く決まり）。
+ */
+function insertOrientationExif(
+	jpeg: Uint8Array,
+	orientation: number,
+): Uint8Array {
+	if (jpeg.length < 2 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return jpeg;
+	let insertAt = 2;
+	if (jpeg.length >= 6 && jpeg[2] === 0xff && jpeg[3] === 0xe0) {
+		const app0End = 4 + ((jpeg[4] << 8) | jpeg[5]);
+		if (app0End <= jpeg.length) insertAt = app0End;
+	}
+	const app1 = buildOrientationApp1(orientation);
+	const result = new Uint8Array(jpeg.length + app1.length);
+	result.set(jpeg.subarray(0, insertAt), 0);
+	result.set(app1, insertAt);
+	result.set(jpeg.subarray(insertAt), insertAt + app1.length);
+	return result;
 }
 
 function isExifApp1(data: Uint8Array, payloadStart: number): boolean {

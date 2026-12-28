@@ -26,6 +26,7 @@ import {
 	bakeOrientation,
 	type ExifData,
 	type ExifTag,
+	isRotatingOrientation,
 	parseExif,
 	stripMetadata,
 	validateBatch,
@@ -127,8 +128,8 @@ export function ExifToolPage() {
 		onRunComplete: () => trackRun(),
 	});
 
-	const hasNonTrivialOrientation = items.some(
-		(it) => it.exif.orientation != null && it.exif.orientation !== 1,
+	const hasNonTrivialOrientation = items.some((it) =>
+		isRotatingOrientation(it.exif.orientation),
 	);
 	const hasAnyGps = items.some((it) => it.exif.hasGps);
 
@@ -180,15 +181,16 @@ export function ExifToolPage() {
 		const stripItem = async (item: ExifItem): Promise<Partial<ExifItem>> => {
 			let bytes = new Uint8Array(await item.file.arrayBuffer());
 
-			if (
-				bakeOri &&
-				item.exif.orientation != null &&
-				item.exif.orientation !== 1
-			) {
-				bytes = await bakeOrientation(bytes, item.exif.orientation);
+			// 回転情報まで消すと、縦に撮った写真が横倒しで開く。
+			// 既定は回転情報だけを残し（再圧縮なし）、選ばれたときだけ画素に写して消す（#1084）
+			const { orientation } = item.exif;
+			if (bakeOri && isRotatingOrientation(orientation)) {
+				bytes = await bakeOrientation(bytes, orientation);
 			}
 
-			const result = stripMetadata(bytes, item.format);
+			const result = stripMetadata(bytes, item.format, {
+				keepOrientation: bakeOri ? null : orientation,
+			});
 			if (result.data.length === 0) {
 				throw new Error(
 					'処理結果が空になったため、この画像はスキップされました。',
@@ -277,18 +279,28 @@ export function ExifToolPage() {
 
 					{/* オプション */}
 					{hasNonTrivialOrientation && (
-						<div className="flex items-center gap-2 rounded-lg border border-border p-3">
-							<Checkbox
-								id="bake-orientation"
-								checked={bakeOri}
-								onCheckedChange={(v) => setBakeOri(v === true)}
-							/>
-							<label
-								htmlFor="bake-orientation"
-								className="text-sm text-muted-foreground cursor-pointer"
-							>
-								回転情報をピクセルに焼き込む（見た目を維持するため再エンコードします）
-							</label>
+						<div className="space-y-2 rounded-lg border border-border p-3">
+							{!bakeOri && (
+								<p
+									className="text-sm text-muted-foreground"
+									data-testid="orientation-kept-note"
+								>
+									写真の向きが変わらないように、回転情報（縦・横の向き）だけは残します。位置情報・撮影日時・機種などは削除します。
+								</p>
+							)}
+							<div className="flex items-center gap-2">
+								<Checkbox
+									id="bake-orientation"
+									checked={bakeOri}
+									onCheckedChange={(v) => setBakeOri(v === true)}
+								/>
+								<label
+									htmlFor="bake-orientation"
+									className="text-sm text-muted-foreground cursor-pointer"
+								>
+									回転情報も消す（向きを画像そのものに反映します。再圧縮するため画質が少し変わります）
+								</label>
+							</div>
 						</div>
 					)}
 
