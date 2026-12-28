@@ -3,6 +3,10 @@ import {
 	FILE_SIZE_LIMITS_MB,
 	IMAGE_METADATA_MAX_FILE_COUNT,
 } from '../constants.ts';
+import {
+	describeExportFailure,
+	detectAnimatedImage,
+} from './animated-image.ts';
 
 export const SUPPORTED_METADATA_IMAGE_TYPES = [
 	'image/jpeg',
@@ -59,6 +63,12 @@ export function validateMetadataFileCount(
 	return null;
 }
 
+export const ANIMATED_METADATA_UNSUPPORTED_MESSAGE =
+	'動く画像（APNG・アニメーション WebP）には対応していません。処理すると最初の1コマだけの静止画になるため、中止しました。';
+
+export const METADATA_DECODE_ERROR_MESSAGE =
+	'画像を読み込めませんでした。ファイルが破損しているか、ブラウザが対応していない形式です。';
+
 export async function stripImageMetadata(
 	file: File,
 	options: StripMetadataOptions,
@@ -68,7 +78,18 @@ export async function stripImageMetadata(
 		throw new Error(validationError);
 	}
 
-	const bitmap = await createImageBitmap(file);
+	// 動く画像は、canvas に描き直すと1コマ目だけの静止画になる。元のまま返せないので、
+	// 黙って静止画にせず、理由を伝えて止める（#1117）。
+	if ((await detectAnimatedImage(file)) !== null) {
+		throw new Error(ANIMATED_METADATA_UNSUPPORTED_MESSAGE);
+	}
+
+	let bitmap: ImageBitmap;
+	try {
+		bitmap = await createImageBitmap(file);
+	} catch {
+		throw new Error(METADATA_DECODE_ERROR_MESSAGE);
+	}
 	try {
 		const canvas = document.createElement('canvas');
 		canvas.width = bitmap.width;
@@ -136,7 +157,8 @@ function canvasToBlob(
 		canvas.toBlob(
 			(blob) => {
 				if (blob) resolve(blob);
-				else reject(new Error('画像の書き出しに失敗しました。'));
+				else
+					reject(new Error(describeExportFailure(canvas.width, canvas.height)));
 			},
 			type,
 			type === 'image/png' ? undefined : quality,

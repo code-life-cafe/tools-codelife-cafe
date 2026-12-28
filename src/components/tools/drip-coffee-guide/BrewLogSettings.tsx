@@ -17,6 +17,7 @@ import {
 	InvalidBrewLogStoreError,
 } from '@/lib/tools/drip-coffee-guide';
 import {
+	buildExportFilename,
 	exportStoreJson,
 	parseImportJson,
 	previewImport,
@@ -76,7 +77,7 @@ export function BrewLogSettings({
 
 	const handleExport = () => {
 		const json = exportStoreJson(store);
-		const filename = `drip-coffee-guide-${new Date().toISOString().slice(0, 10)}.json`;
+		const filename = buildExportFilename(new Date());
 		const encoded = encodeURIComponent(json);
 		const a = document.createElement('a');
 		a.href = `data:application/json;charset=utf-8,${encoded}`;

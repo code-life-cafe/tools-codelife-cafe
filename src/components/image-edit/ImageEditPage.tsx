@@ -11,6 +11,12 @@ import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { useBatchProcessing } from '@/lib/hooks/useBatchProcessing';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import {
+	ANIMATED_FIRST_FRAME_NOTICE,
+	describeExportFailure,
+	detectAnimatedImage,
+	LARGE_EXPORT_PIXELS,
+} from '@/lib/tools/animated-image';
 import { createId } from '@/lib/tools/image-common';
 import {
 	applyEdit,
@@ -62,6 +68,8 @@ export default function ImageEditPage() {
 	const [aspectPreset, setAspectPreset] = useState<AspectPreset>('free');
 	const [crop, setCrop] = useState<CropRect | null>(null);
 	const processRef = useRef<HTMLButtonElement>(null);
+	// 動く画像を入れたときの知らせ（エラーではない。#1117）
+	const [notice, setNotice] = useState<string | null>(null);
 
 	const {
 		items,
@@ -81,6 +89,7 @@ export default function ImageEditPage() {
 		onRunComplete: () => trackRun(),
 	});
 
+	const failedItems = items.filter((it) => it.status === 'error');
 	const isBatch = items.length > 1;
 	const singleItem = items.length === 1 ? items[0] : null;
 	const singleBitmap = singleItem?.bitmap ?? null;
@@ -116,10 +125,15 @@ export default function ImageEditPage() {
 				else errors.push(`${file.name}: ${v.message}`);
 			}
 			setError(errors.length > 0 ? errors.join('\n') : null);
+			setNotice(null);
 			if (valid.length === 0) return;
 
 			const next: EditItem[] = [];
+			const notices: string[] = [];
 			for (const file of valid) {
+				if ((await detectAnimatedImage(file)) !== null) {
+					notices.push(`${file.name}: ${ANIMATED_FIRST_FRAME_NOTICE}`);
+				}
 				let bitmap: ImageBitmap | null = null;
 				try {
 					bitmap = await loadBitmap(file);
@@ -137,6 +151,7 @@ export default function ImageEditPage() {
 			if (errors.length > 0) {
 				setError(errors.join('\n'));
 			}
+			setNotice(notices.length > 0 ? notices.join('\n') : null);
 			// ここでは保持のみ行い、処理（applyEdit）は「ダウンロード」ボタン押下まで開始しない
 			hold(next);
 
@@ -215,7 +230,17 @@ export default function ImageEditPage() {
 				ops.crop = isFullImage ? undefined : crop;
 			}
 
-			const result = await applyEdit(item.bitmap, ops, item.file.name);
+			let result: EditResult;
+			try {
+				result = await applyEdit(item.bitmap, ops, item.file.name);
+			} catch (err) {
+				// 大きな画像の失敗は、ブラウザが扱える大きさを超えたことが原因なので、そう伝える
+				const { width, height } = item.bitmap;
+				if (width * height > LARGE_EXPORT_PIXELS) {
+					throw new Error(describeExportFailure(width, height));
+				}
+				throw err;
+			}
 			results.push(result);
 			return {};
 		};
@@ -228,6 +253,7 @@ export default function ImageEditPage() {
 
 	const handleClear = useCallback(() => {
 		clearBatch();
+		setNotice(null);
 		setCrop(null);
 		setEditOps(DEFAULT_EDIT_OPS);
 		setAspectPreset('free');
@@ -254,6 +280,16 @@ export default function ImageEditPage() {
 					role="alert"
 				>
 					{error}
+				</div>
+			)}
+
+			{notice && (
+				<div
+					className="whitespace-pre-line rounded-lg border border-amber-500/50 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-400"
+					role="status"
+					data-testid="edit-animated-notice"
+				>
+					{notice}
 				</div>
 			)}
 
@@ -381,6 +417,19 @@ export default function ImageEditPage() {
 							savableCount={null}
 							data-testid="edit-completion"
 						/>
+						{/* 失敗した画像ごとの理由。件数だけだと、何を直せばよいか分からない（#1117） */}
+						{!processing && failedItems.length > 0 && (
+							<ul
+								className="space-y-1 text-sm text-destructive"
+								data-testid="edit-failure-reasons"
+							>
+								{failedItems.map((item) => (
+									<li key={item.id} className="break-all">
+										{item.file.name}: {item.error ?? '処理に失敗しました'}
+									</li>
+								))}
+							</ul>
+						)}
 					</div>
 				</div>
 			)}
