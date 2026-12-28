@@ -21,6 +21,35 @@ function getGraphemeCount(text: string): number {
 	return [...text].length;
 }
 
+/** 1文字の Shift_JIS でのバイト数。変換できない文字は -1 */
+function measureShiftJisChar(char: string): number {
+	const unicodeCodes = Encoding.stringToCode(char);
+	const sjisBytes = Encoding.convert(unicodeCodes, {
+		to: 'SJIS',
+		from: 'UNICODE',
+	}) as number[];
+
+	// 元の文字が '?' でないのに SJIS 変換後が 63 ('?') になった場合は SJIS非対応
+	const isOriginalQuestion = char === '?';
+	const isConvertedQuestion = sjisBytes.length === 1 && sjisBytes[0] === 63;
+	return !isOriginalQuestion && isConvertedQuestion ? -1 : sjisBytes.length;
+}
+
+// 同じ文字を何度も変換しないための控え。長い文章では、ほとんどの文字が繰り返し出てくる。
+// 文字の種類が増えすぎたら捨てて作り直す（結果は変わらない）。
+const SHIFT_JIS_CACHE_LIMIT = 20_000;
+const shiftJisCharCache = new Map<string, number>();
+
+function getShiftJisCharBytes(char: string): number {
+	const cached = shiftJisCharCache.get(char);
+	if (cached !== undefined) return cached;
+	const measured = measureShiftJisChar(char);
+	if (shiftJisCharCache.size >= SHIFT_JIS_CACHE_LIMIT)
+		shiftJisCharCache.clear();
+	shiftJisCharCache.set(char, measured);
+	return measured;
+}
+
 function getShiftJisDetails(text: string): {
 	bytes: number;
 	unsupportedCount: number;
@@ -32,22 +61,12 @@ function getShiftJisDetails(text: string): {
 
 	// サロゲートペアや結合文字を考慮して文字ごとに評価
 	for (const char of text) {
-		const unicodeCodes = Encoding.stringToCode(char);
-		const sjisBytes = Encoding.convert(unicodeCodes, {
-			to: 'SJIS',
-			from: 'UNICODE',
-		}) as number[];
-
-		// 元の文字が '?' でないのに SJIS 変換後が 63 ('?') になった場合は SJIS非対応
-		const isOriginalQuestion = char === '?';
-		const isConvertedQuestion = sjisBytes.length === 1 && sjisBytes[0] === 63;
-
-		if (!isOriginalQuestion && isConvertedQuestion) {
+		const charBytes = getShiftJisCharBytes(char);
+		if (charBytes < 0) {
+			// SJIS非対応文字は0バイトとして集計
 			unsupportedCount++;
-			// SJIS非対応文字は2バイト（代替文字扱い）または0バイトとして集計
-			bytes += 0;
 		} else {
-			bytes += sjisBytes.length;
+			bytes += charBytes;
 		}
 	}
 

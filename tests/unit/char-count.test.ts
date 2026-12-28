@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Encoding from 'encoding-japanese';
 import {
 	countChars,
 	getServiceCounts,
@@ -316,4 +317,64 @@ test('FAQどおり、半角カナはShift-JISで1バイト・UTF-8で3バイト�
 	const result = countChars('ｱ');
 	assert.equal(result.bytesShiftJis, 1);
 	assert.equal(result.bytesUtf8, 3);
+});
+
+// ---------------------------------------------------------------------------
+// Shift_JIS のバイト数は文字ごとに控える（#1085）。控えても結果が変わらないこと
+// ---------------------------------------------------------------------------
+
+/** 控えを使わずに、1文字ずつ変換して数える（照合用の基準） */
+function shiftJisReference(text: string): {
+	bytes: number;
+	unsupported: number;
+} {
+	let bytes = 0;
+	let unsupported = 0;
+	for (const char of text) {
+		const converted = Encoding.convert(Encoding.stringToCode(char), {
+			to: 'SJIS',
+			from: 'UNICODE',
+		}) as number[];
+		if (char !== '?' && converted.length === 1 && converted[0] === 63) {
+			unsupported++;
+		} else {
+			bytes += converted.length;
+		}
+	}
+	return { bytes, unsupported };
+}
+
+test('countChars: 同じ文章を続けて数えても Shift_JIS のバイト数が変わらない（#1085）', () => {
+	const text = 'あいう?ABC ｱｲｳ🎉𩸽①髙\n'.repeat(50);
+	const expected = shiftJisReference(text);
+	for (let i = 0; i < 3; i++) {
+		const result = countChars(text);
+		assert.strictEqual(result.bytesShiftJis, expected.bytes);
+		assert.strictEqual(result.unsupportedShiftJisCount, expected.unsupported);
+	}
+});
+
+test('countChars: 「?」は対応文字、変換できない文字は非対応として数える（控えのあとも同じ）（#1085）', () => {
+	assert.strictEqual(countChars('🎉').unsupportedShiftJisCount, 1);
+	assert.strictEqual(countChars('?').unsupportedShiftJisCount, 0);
+	assert.strictEqual(countChars('?').bytesShiftJis, 1);
+	assert.strictEqual(countChars('🎉?🎉?').unsupportedShiftJisCount, 2);
+	assert.strictEqual(countChars('🎉?🎉?').bytesShiftJis, 2);
+});
+
+test('countChars: 文字の種類が控えの上限（20,000種）を超えても、基準と同じ結果になる（#1085）', () => {
+	// U+0020〜U+D7FF と U+E000〜U+FFFD、補助平面の一部で、約6万種の文字を作る
+	let all = '';
+	for (let cp = 0x20; cp < 0xd800; cp++) all += String.fromCodePoint(cp);
+	for (let cp = 0xe000; cp < 0xfffe; cp++) all += String.fromCodePoint(cp);
+	for (let cp = 0x1f300; cp < 0x1f400; cp++) all += String.fromCodePoint(cp);
+	const expected = shiftJisReference(all);
+	// 1回目は控えを作りながら、2回目は捨てて作り直した控えで数える
+	for (let i = 0; i < 2; i++) {
+		const result = countChars(all);
+		assert.strictEqual(result.bytesShiftJis, expected.bytes);
+		assert.strictEqual(result.unsupportedShiftJisCount, expected.unsupported);
+	}
+	// 上限を超えたあとでも、よく使う文字は正しい
+	assert.strictEqual(countChars('あいう').bytesShiftJis, 6);
 });

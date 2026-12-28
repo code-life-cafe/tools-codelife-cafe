@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronDown, Info, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ClampedNumberInput } from '@/components/common/ClampedNumberInput';
 import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
@@ -174,8 +174,13 @@ export default function CharCount({ variant = 'standard' }: CharCountProps) {
 	const secondarySnsContentRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 
-	const result = useMemo(() => countChars(text), [text]);
-	const services = useMemo(() => getServiceCounts(text), [text]);
+	// 入力欄はすぐ反映し、集計は手が空いたときに行う。長い文章でも1文字ごとに固まらない（#1085）
+	const deferredText = useDeferredValue(text);
+	const result = useMemo(() => countChars(deferredText), [deferredText]);
+	const services = useMemo(
+		() => getServiceCounts(deferredText),
+		[deferredText],
+	);
 
 	// --- WebMCP Tool Registration ---
 	useEffect(() => {

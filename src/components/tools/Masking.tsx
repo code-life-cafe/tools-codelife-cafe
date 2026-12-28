@@ -1,5 +1,12 @@
 import { Download, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+	useDeferredValue,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import CopyButton from '@/components/common/CopyButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,8 +55,10 @@ export default function Masking() {
 	const [maskChar, setMaskChar] = useState<MaskChar>('*');
 	const [strength, setStrength] = useState<MaskStrength>('partial');
 
+	// 入力欄はすぐ反映し、マスクと色付けは手が空いたときに行う。長い文章でも1文字ごとに固まらない（#1085）
+	const deferredText = useDeferredValue(text);
 	const { maskedText, counts, ranges } = useMemo(() => {
-		if (!text)
+		if (!deferredText)
 			return {
 				maskedText: '',
 				counts: {
@@ -62,8 +71,8 @@ export default function Masking() {
 				},
 				ranges: [],
 			};
-		return maskText(text, { targets, maskChar, strength });
-	}, [text, targets, maskChar, strength]);
+		return maskText(deferredText, { targets, maskChar, strength });
+	}, [deferredText, targets, maskChar, strength]);
 
 	const totalMasked = Object.values(counts).reduce((a, b) => a + b, 0);
 
@@ -97,7 +106,8 @@ export default function Masking() {
 	};
 
 	const highlightNodes = useMemo(() => {
-		if (!text || ranges.length === 0) return <span>{text}</span>;
+		if (!deferredText || ranges.length === 0)
+			return <span>{deferredText}</span>;
 
 		const nodes = [];
 		let lastIndex = 0;
@@ -108,7 +118,9 @@ export default function Masking() {
 			const range = sorted[i];
 			if (range.start > lastIndex) {
 				nodes.push(
-					<span key={`t-${i}`}>{text.slice(lastIndex, range.start)}</span>,
+					<span key={`t-${i}`}>
+						{deferredText.slice(lastIndex, range.start)}
+					</span>,
 				);
 			}
 			nodes.push(
@@ -117,18 +129,29 @@ export default function Masking() {
 					className="bg-primary/30 dark:bg-primary/50 text-transparent rounded-[2px]"
 					title={range.type}
 				>
-					{text.slice(range.start, range.end)}
+					{deferredText.slice(range.start, range.end)}
 				</mark>,
 			);
 			lastIndex = Math.max(lastIndex, range.end);
 		}
 
-		if (lastIndex < text.length) {
-			nodes.push(<span key="end">{text.slice(lastIndex)}</span>);
+		if (lastIndex < deferredText.length) {
+			nodes.push(<span key="end">{deferredText.slice(lastIndex)}</span>);
 		}
 
 		return nodes;
-	}, [text, ranges]);
+	}, [deferredText, ranges]);
+
+	// 色付けは入力より後に描くので、入力欄が先にスクロールしていることがある。
+	// 重ね書きを描き直したら、位置を入力欄に合わせ直す（#1085）
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 重ね書きの中身が変わるたびに合わせ直す
+	useLayoutEffect(() => {
+		const overlay = document.getElementById('mask-highlight-overlay');
+		const textarea = inputRef.current;
+		if (!overlay || !textarea) return;
+		overlay.scrollTop = textarea.scrollTop;
+		overlay.scrollLeft = textarea.scrollLeft;
+	}, [highlightNodes]);
 
 	return (
 		<div className="space-y-6">
@@ -239,9 +262,10 @@ export default function Masking() {
 						</Button>
 					</div>
 					<div className="relative rounded-xl border border-input shadow-sm focus-within:ring-2 focus-within:ring-primary bg-background overflow-hidden flex">
+						{/* 文字は入力欄が描く。ここは色付けの帯だけを描く（文字を透明にして、後回しの描画の間に二重に見えないようにする。#1085） */}
 						<div
 							id="mask-highlight-overlay"
-							className="absolute inset-0 pointer-events-none p-3 text-sm leading-5 whitespace-pre-wrap break-words font-mono-tool overflow-hidden"
+							className="absolute inset-0 pointer-events-none p-3 text-sm leading-5 whitespace-pre-wrap break-words font-mono-tool overflow-hidden text-transparent"
 							aria-hidden={true}
 						>
 							{highlightNodes}
