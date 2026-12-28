@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
 	Dialog,
@@ -36,7 +37,15 @@ export function EncodingLossDialog({
 	onChoose,
 	onCloseAutoFocus,
 }: EncodingLossDialogProps) {
-	const rest = report ? report.kinds - report.samples.length : 0;
+	// 閉じるアニメーションの間も、直前の内容を出したままにする。
+	const [shown, setShown] = useState({ report, encodingLabel });
+	if (
+		report &&
+		(shown.report !== report || shown.encodingLabel !== encodingLabel)
+	)
+		setShown({ report, encodingLabel });
+	const view = report ? { report, encodingLabel } : shown;
+	const rest = view.report ? view.report.kinds - view.report.samples.length : 0;
 	return (
 		<Dialog
 			open={report !== null}
@@ -47,17 +56,17 @@ export function EncodingLossDialog({
 			<DialogContent onCloseAutoFocus={onCloseAutoFocus}>
 				<DialogHeader>
 					<DialogTitle>
-						{encodingLabel}で表せない文字が
-						{report?.count.toLocaleString() ?? 0}個あります
+						{view.encodingLabel}で表せない文字が
+						{view.report?.count.toLocaleString() ?? 0}個あります
 					</DialogTitle>
 					<DialogDescription>
-						このまま{encodingLabel}
+						このまま{view.encodingLabel}
 						で保存すると、次の文字が「?」に置き換わり、元に戻せません。BOM付きのUTF-8なら、すべての文字をそのまま保存でき、Excelでも開けます。
 					</DialogDescription>
 				</DialogHeader>
-				{report && (
-					<ul className="text-sm space-y-1 max-h-40 overflow-y-auto rounded-md border bg-muted/30 p-3">
-						{report.samples.map((sample) => (
+				{view.report && (
+					<ul className="text-sm space-y-1 max-h-48 overflow-y-auto rounded-md border bg-muted/30 p-3">
+						{view.report.samples.map((sample) => (
 							<li key={sample.char} className="break-all">
 								<span className="font-medium">{visibleChar(sample.char)}</span>
 								<span className="text-muted-foreground">

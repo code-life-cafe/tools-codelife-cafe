@@ -120,7 +120,7 @@ test('findUnrepresentableChars: 片方だけのサロゲートも表せない文
 	assert.equal(report.samples[0].codePoint, 'U+D83D');
 });
 
-test('findUnrepresentableChars: 5MB の入力でも1秒以内に終わる', () => {
+test('findUnrepresentableChars: 5MB の入力でも3秒以内に終わる', () => {
 	const text = '山田太郎,ありがとう😀,Café\n'.repeat(250_000);
 	const start = performance.now();
 	const report = findUnrepresentableChars(text, 'SJIS');

@@ -399,9 +399,10 @@ export default function CsvEditor() {
 				downloadBlob(blob, fileName);
 			}
 			setError('');
-		} catch (err) {
+		} catch {
+			// 変換の部品を読み込めなかったときなど。ブラウザの英語のメッセージは出さない。
 			setError(
-				err instanceof Error ? err.message : 'CSVの保存に失敗しました。',
+				'CSVの保存に失敗しました。通信の状態を確かめるか、ページを再読み込みして、もう一度お試しください。',
 			);
 		}
 	};

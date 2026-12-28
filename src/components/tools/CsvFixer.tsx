@@ -62,6 +62,9 @@ export default function CsvFixer() {
 		resolve: (choice: EncodingLossChoice) => void;
 	} | null>(null);
 	const lossReturnFocusRef = useRef<HTMLElement | null>(null);
+	const pendingLossResolveRef = useRef<
+		((choice: EncodingLossChoice) => void) | null
+	>(null);
 
 	const analyzeBuffer = useCallback((buf: ArrayBuffer, enc: EncodingType) => {
 		setIsPreviewLoading(true);
@@ -170,6 +173,9 @@ export default function CsvFixer() {
 		returnFocusTo: HTMLElement | null = null,
 	): Promise<EncodingLossChoice> =>
 		new Promise((resolve) => {
+			// 先に出ている確認があれば、やめた扱いにして待ちを終わらせる（確認は1つだけ）。
+			pendingLossResolveRef.current?.('cancel');
+			pendingLossResolveRef.current = resolve;
 			lossReturnFocusRef.current = returnFocusTo;
 			setLossPrompt({ report, encoding: settings.outputEncoding, resolve });
 		});
@@ -183,6 +189,7 @@ export default function CsvFixer() {
 				outputEncoding: 'UTF8',
 				addBom: true,
 			});
+		pendingLossResolveRef.current = null;
 		lossPrompt.resolve(choice);
 		setLossPrompt(null);
 	};
