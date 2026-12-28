@@ -871,6 +871,47 @@ function containsMetadata(
 const TRAILING_DATA_WARNING =
 	'画像の後ろに付いていた追加データ（モーションフォト・HDR用の画像など）も削除しました。';
 
+const OTHER_SEGMENTS_WARNING =
+	'EXIF以外の付帯情報（コメント、埋め込みサムネイル、コンテンツ認証情報、メーカー独自の領域など）も削除しました。';
+
+const JFIF_ID_STR = 'JFIF\0';
+const ICC_ID_STR = 'ICC_PROFILE\0';
+const ADOBE_ID_STR = 'Adobe';
+/** サムネイルのない JFIF の APP0 のセグメント長（長さ2 + 識別子5 + 版2 + 単位1 + 密度4 + 寸法2） */
+const JFIF_HEADER_SEGMENT_LENGTH = 16;
+
+/**
+ * 画像を正しく表示するのに要るセグメントか。ここで真になるものだけを出力に写す。
+ * - 表・フレーム・スキャン: SOF0〜SOF15（DHT・DAC を含む）、SOS、DQT、DNL、DRI、DHP、EXP
+ * - APP0 の JFIF（画素の密度）、APP2 の ICC プロファイル（色）、APP14 の Adobe（CMYK・YCCK の色変換）
+ */
+function isDisplaySegment(
+	data: Uint8Array,
+	marker: number,
+	payloadStart: number,
+): boolean {
+	if (marker >= 0xc0 && marker <= 0xcf) return true;
+	if (marker >= 0xda && marker <= 0xdf) return true;
+	if (marker === 0xe0) return matchAscii(data, payloadStart, JFIF_ID_STR);
+	if (marker === 0xe2) return matchAscii(data, payloadStart, ICC_ID_STR);
+	if (marker === 0xee) return matchAscii(data, payloadStart, ADOBE_ID_STR);
+	return false;
+}
+
+/** これまでも消していて、消したことを改めて知らせなくてよい領域（EXIF・XMP・IPTC・MPF）か */
+function isKnownMetadataSegment(
+	data: Uint8Array,
+	marker: number,
+	payloadStart: number,
+): boolean {
+	if (marker === 0xe1) {
+		return isExifApp1(data, payloadStart) || isXmpApp1(data, payloadStart);
+	}
+	if (marker === 0xed) return isIptcApp13(data, payloadStart);
+	if (marker === 0xe2) return matchAscii(data, payloadStart, MPF_ID_STR);
+	return false;
+}
+
 function stripJpegMetadata(bytes: Uint8Array): StripResult {
 	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
 		return { data: bytes, warnings: ['JPEG形式ではありません'] };
@@ -887,6 +928,8 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 	// 読み取れない部分は写さず、次のマーカーか打ち切りへ進む。
 	// そのまま写すと、中に紛れた EXIF・GPS を残したまま「削除しました」と渡してしまう。
 	let droppedBroken = false;
+	// EXIF・XMP・IPTC・MPF 以外の付帯情報（コメント、メーカー独自の領域など）を捨てたか
+	let droppedOther = false;
 
 	while (i + 2 <= bytes.length) {
 		const marker = bytes[i + 1];
@@ -944,26 +987,28 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			break;
 		}
 
-		let skip = false;
-
-		if (marker === 0xe1) {
-			// APP1
-			if (isExifApp1(bytes, payloadStart) || isXmpApp1(bytes, payloadStart)) {
-				skip = true;
-			}
-		} else if (marker === 0xed) {
-			// APP13
-			if (isIptcApp13(bytes, payloadStart)) {
-				skip = true;
-			}
-		} else if (marker === 0xe2) {
-			// APP2 の MPF は EOI 後の副画像を指す。副画像を落とすため索引も消す
-			if (matchAscii(bytes, payloadStart, MPF_ID_STR)) {
-				skip = true;
-			}
+		// 残すものを名指しする（#1101）。表示に要るセグメントだけを写し、それ以外
+		// （COM、JFXX、C2PA の APP11、メーカー独自の APPn など）は、中身を調べずに捨てる。
+		// 消すものを名指しする作りだと、知らない領域が「削除しました」のあとに残る。
+		let skip = !isDisplaySegment(bytes, marker, payloadStart);
+		if (skip && !isKnownMetadataSegment(bytes, marker, payloadStart)) {
+			droppedOther = true;
 		}
 		// 埋め込みのサムネイルや、長さが壊れて後ろの画像を飲み込んだセグメント
 		if (!skip && containsMetadata(bytes, payloadStart, segEnd)) skip = true;
+
+		// JFIF の APP0 は、ヘッダーの後ろにサムネイルを持てる。ヘッダーだけを写す
+		if (!skip && marker === 0xe0 && segLen > JFIF_HEADER_SEGMENT_LENGTH) {
+			const header = bytes.slice(i, i + 2 + JFIF_HEADER_SEGMENT_LENGTH);
+			header[2] = 0x00;
+			header[3] = JFIF_HEADER_SEGMENT_LENGTH;
+			header[16] = 0; // サムネイルの幅
+			header[17] = 0; // サムネイルの高さ
+			chunks.push(header);
+			droppedOther = true;
+			i = segEnd;
+			continue;
+		}
 
 		if (!skip) {
 			chunks.push(bytes.subarray(i, segEnd));
@@ -1009,6 +1054,8 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 			'ファイルの壊れている部分を取り除きました。画像が正しく表示されるか確認してください。',
 		);
 	}
+
+	if (droppedOther) warnings.push(OTHER_SEGMENTS_WARNING);
 
 	let totalLen = 0;
 	for (const c of chunks) totalLen += c.length;
