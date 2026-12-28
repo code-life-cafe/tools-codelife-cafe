@@ -13,8 +13,10 @@ import {
 	duplicateRecipe,
 	exportStoreJson,
 	getLastBrew,
+	getRawStoreString,
 	getRecentBeanNames,
 	importStore,
+	isStorePersisted,
 	loadSession,
 	loadStore,
 	parseImportJson,
@@ -432,4 +434,98 @@ test('loadSession: 壊れた形式はnullを返す（例外を投げない）', 
 		'{not valid json',
 	);
 	assert.strictEqual(loadSession(), null);
+});
+
+// --- 保存領域を使えないブラウザ（Cookie の全面ブロックなど。#1098） ---
+
+/** 読み書きのたびに SecurityError を出す保存領域に差し替えて fn を実行する。 */
+function withBlockedStorage(fn: () => void) {
+	const denied = () => {
+		throw new DOMException(
+			'Access is denied for this document.',
+			'SecurityError',
+		);
+	};
+	const blocked = { getItem: denied, setItem: denied, removeItem: denied };
+	const originals = {
+		local: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+		session: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage'),
+	};
+	Object.defineProperty(globalThis, 'localStorage', {
+		configurable: true,
+		get: () => blocked,
+	});
+	Object.defineProperty(globalThis, 'sessionStorage', {
+		configurable: true,
+		get: () => blocked,
+	});
+	try {
+		fn();
+	} finally {
+		if (originals.local) {
+			Object.defineProperty(globalThis, 'localStorage', originals.local);
+		}
+		if (originals.session) {
+			Object.defineProperty(globalThis, 'sessionStorage', originals.session);
+		}
+	}
+}
+
+test('保存領域を使えない: loadStore はプリセットだけの初期値を返す', () => {
+	withBlockedStorage(() => {
+		const store = loadStore();
+		assert.strictEqual(store.version, STORE_VERSION);
+		assert.deepStrictEqual(
+			store.recipes.map((r) => r.id).sort(),
+			Object.values(PRESET_RECIPE_IDS).sort(),
+		);
+		assert.deepStrictEqual(store.brews, []);
+	});
+});
+
+test('保存領域を使えない: 生データの取得とセッションの読み書き・破棄は例外を出さない', () => {
+	withBlockedStorage(() => {
+		assert.strictEqual(getRawStoreString(), null);
+		assert.strictEqual(loadSession(), null);
+		assert.doesNotThrow(() => clearSession());
+	});
+});
+
+test('isStorePersisted: 保存できたときだけ true', () => {
+	loadStore();
+	assert.strictEqual(isStorePersisted(), true);
+	withBlockedStorage(() => {
+		loadStore();
+		assert.strictEqual(isStorePersisted(), false);
+	});
+});
+
+test('初回の保存に失敗しても（容量不足）、loadStore は初期値を返す', () => {
+	const storage = globalThis.localStorage as unknown as MemoryStorage;
+	const original = storage.setItem;
+	storage.setItem = () => {
+		throw new DOMException('quota', 'QuotaExceededError');
+	};
+	try {
+		const store = loadStore();
+		assert.strictEqual(
+			store.recipes.length,
+			Object.keys(PRESET_RECIPE_IDS).length,
+		);
+		assert.strictEqual(isStorePersisted(), false);
+	} finally {
+		storage.setItem = original;
+	}
+});
+
+test('保存領域を使えない: 記録の保存は QuotaExceededStoreError で知らせる', () => {
+	const store = loadStore();
+	withBlockedStorage(() => {
+		assert.throws(
+			() => deleteBrew(store, 'none'),
+			(err: unknown) =>
+				err instanceof Error &&
+				err.message.includes('サイトデータの保存がブロックされている'),
+		);
+	});
 });
