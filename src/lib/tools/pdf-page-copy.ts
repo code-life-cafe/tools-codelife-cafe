@@ -56,6 +56,7 @@ const PRUNED_CATEGORIES = new Set([
 	'Font',
 	'ExtGState',
 	'Shading',
+	'Properties',
 ]);
 
 function setEntry(
@@ -465,6 +466,29 @@ function findPageDestination(
 	return null;
 }
 
+/**
+ * 分割のあとも残す、ページの項目。表示に要るものだけにする
+ * （ページを開いたときのアクション、アプリの編集用データ、サムネイルなどは持っていかない）。
+ */
+const PAGE_KEYS = new Set([
+	'Type',
+	'Parent',
+	'MediaBox',
+	'CropBox',
+	'BleedBox',
+	'TrimBox',
+	'ArtBox',
+	'Rotate',
+	'UserUnit',
+	'Contents',
+	'Resources',
+	'Annots',
+	'Group',
+	'Tabs',
+	'StructParents',
+	'LastModified',
+]);
+
 /** 分割のあとも残す、入力欄（Widget）の項目。見た目と、その場で読める値だけにする */
 const WIDGET_KEYS = new Set([
 	'Type',
@@ -587,6 +611,13 @@ function prepareSelectedPage(
 	if (page.node.has(PDFName.of('B'))) {
 		setEntry(undo, page.node, PDFName.of('B'), undefined);
 	}
+	if (options.isolate) {
+		for (const [key] of page.node.entries()) {
+			if (!PAGE_KEYS.has(latin1(key.asBytes()))) {
+				setEntry(undo, page.node, key, undefined);
+			}
+		}
+	}
 
 	const annots = context.lookup(page.node.get(PDFName.of('Annots')));
 	if (annots instanceof PDFArray) {
@@ -608,8 +639,22 @@ function prepareSelectedPage(
 			}
 			const destination = findPageDestination(lib, annot, pageRefs, named);
 			if (destination) {
-				// 選んでいないページへのリンクは、写しても行き先がないので外す
-				if (!selected.has(destination.target)) continue;
+				if (!selected.has(destination.target)) {
+					// 選んでいないページへのリンクは、写しても行き先がないので外す。
+					// リンク以外（ボタンなど）は見た目を残し、行き先だけを外す
+					if (annot.lookup(PDFName.of('Subtype')) === PDFName.of('Link')) {
+						continue;
+					}
+					setEntry(
+						undo,
+						annot,
+						PDFName.of(destination.via === 'Dest' ? 'Dest' : 'A'),
+						undefined,
+					);
+					kept.push(entry);
+					keptAnnots.push(annot);
+					continue;
+				}
 				// 行き先は、写したあとで新しいページに付け替える。それまでは null を置く
 				const placeholder = PDFArray.withContext(context);
 				placeholder.push(PDFNull);

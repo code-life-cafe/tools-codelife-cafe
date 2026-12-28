@@ -301,3 +301,25 @@ test('Annots が配列でないページがあっても、分割・結合でき�
 	]);
 	assert.equal((await inspect(merged)).doc.getPageCount(), 6);
 });
+
+test('分割: ページの項目は表示に要るものだけを写し、ボタンは見た目を残して行き先だけを外す', async () => {
+	const fixture = await makeFixture({ pageExtras: true });
+	const [first, both] = await splitPdf(fixture, [[1], [1, 2]]);
+	const one = await inspect(first.bytes);
+	assert.equal(one.pageObjects, 1);
+	assertOnlyPages(one.dump, [1]);
+	assert.ok(!one.dump.includes('/Hide'));
+	assert.ok(!one.dump.includes('/PieceInfo'));
+	assert.ok(!one.dump.includes('/AcroForm'));
+	// 2ページ目へ移動するボタンは、見た目だけが残る
+	assert.ok(one.dump.includes('BUTTON-MARKER-1'));
+	assert.ok(!one.dump.includes('/GoTo'));
+	assert.ok(one.doc.getPage(0).node.has(PDFName.of('MediaBox')));
+
+	// 行き先のページも選んだときは、ボタンの行き先を保つ
+	const two = await inspect(both.bytes);
+	assert.equal(two.pageObjects, 2);
+	assertOnlyPages(two.dump, [1, 2]);
+	assert.ok(two.dump.includes('BUTTON-MARKER-1'));
+	assert.ok(two.dump.includes('/GoTo'));
+});

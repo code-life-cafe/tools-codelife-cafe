@@ -31,6 +31,12 @@ export type FixtureOptions = {
 	annotationReferences?: boolean;
 	/** 1ページ目に、ほかのファイルへ移動するリンク（行き先の名前は p3）を足す */
 	remoteLink?: boolean;
+	/**
+	 * 1ページ目のページの辞書に、表示に要らない項目を足す（開いたときのアクションがフォームの項目を指す、
+	 * アプリの編集用データが2ページ目の内容を指す）。1ページ目に、2ページ目へ移動するボタン
+	 * （見た目は BUTTON-MARKER-1）も足す。
+	 */
+	pageExtras?: boolean;
 	/** 1ページ目の Annots を、配列でない形にする */
 	malformedAnnots?: boolean;
 	/** リンクの行き先を名前で持つ（dests: カタログの Dests、tree: Names の Dests） */
@@ -204,6 +210,28 @@ export async function makeFixture(
 			annots.push(link(page.ref, { Dest: destination(0, 'Fit') }));
 		}
 		annots.push(widget);
+		if (n === 1 && options.pageExtras) {
+			annots.push(
+				context.register(
+					context.obj({
+						Type: 'Annot',
+						Subtype: 'Widget',
+						FT: 'Btn',
+						Rect: [60, 0, 110, 20],
+						A: { S: 'GoTo', D: [pages[1].ref, 'Fit'] },
+						AP: {
+							N: context.register(
+								context.stream('BT (BUTTON-MARKER-1) Tj ET', {
+									Type: 'XObject',
+									Subtype: 'Form',
+									BBox: [0, 0, 50, 20],
+								}),
+							),
+						},
+					}),
+				),
+			);
+		}
 		if (n === 1 && options.remoteLink) {
 			annots.push(
 				link(page.ref, {
@@ -234,6 +262,18 @@ export async function makeFixture(
 			n === 1 && options.malformedAnnots ? context.obj({}) : annots,
 		);
 	});
+	if (options.pageExtras) {
+		pages[0].node.set(
+			PDFName.of('AA'),
+			context.obj({ O: { S: 'Hide', T: fieldRef } }),
+		);
+		pages[0].node.set(
+			PDFName.of('PieceInfo'),
+			context.obj({
+				App: { Private: pages[1].node.get(PDFName.of('Contents')) },
+			}),
+		);
+	}
 	if (pendingFirstPageAnnots && note2) {
 		const reset = { S: 'ResetForm', Fields: [fieldRef] };
 		const first = pages[0].ref;
