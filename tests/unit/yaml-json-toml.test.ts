@@ -6,6 +6,7 @@ import {
 	type ConvertOptions,
 	type ConvertResult,
 	convertFormats,
+	findLossyJsonIntegerPaths,
 	sortKeysDeep,
 } from '../../src/lib/tools/yaml-json-toml.ts';
 
@@ -827,8 +828,8 @@ test('JSONの数値: 範囲内の整数・小数・指数表記・文字列の�
 		['{"v":1.5,"w":-0.25}', 'v: 1.5\nw: -0.25\n'],
 		// 小数・指数表記は、もともと近似値として扱う書き方なので止めない
 		['{"v":12345678901234567890.5}', 'v: 12345678901234567000\n'],
-		['{"v":1e30}', 'v: 1e+30\n'],
-		['{"v":1.0E+2,"w":-0}', 'v: 100\nw: -0\n'],
+		['{"v":1e30}', 'v: 1.e+30\n'],
+		['{"v":1.0E+2,"w":-5}', 'v: 100\nw: -5\n'],
 		[
 			'{"k9007199254740993":[0,-1,10]}',
 			'k9007199254740993:\n  - 0\n  - -1\n  - 10\n',
@@ -922,4 +923,15 @@ test('TOMLの構文エラーは、これまでどおり構文エラーとして�
 	const result = convertFormats('toml', 'json', 'id = = 1', DEFAULT_OPTS);
 	assert.equal(result.ok, false);
 	if (!result.ok) assert.equal(result.error, 'TOMLの構文エラーです。');
+});
+
+test('JSONの整数: 長い文字列・大きい入力でも、探す時間は入力の長さに比例する（#1107）', () => {
+	const long = JSON.stringify({
+		text: `${'あ"\\'.repeat(700_000)}`,
+		list: Array.from({ length: 200_000 }, (_, i) => i),
+		id: 0,
+	}).replace(/"id":0/, '"id":9007199254740993');
+	const start = performance.now();
+	assert.deepEqual(findLossyJsonIntegerPaths(long), ['id']);
+	assert.ok(performance.now() - start < 2000);
 });

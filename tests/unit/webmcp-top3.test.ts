@@ -629,3 +629,28 @@ test('Mermaid: 1行で大量展開するtimelineと長い1文を描画前に拒�
 	});
 	assert.equal(longLabel.ok, false);
 });
+
+test('YAML/JSON/TOML: 桁が変わる整数は、JSON・TOML 入力でも画面と同じ理由で止める（#1107）', async () => {
+	const cases = [
+		{ from: 'json', to: 'yaml', text: '{"id": 12345678901234567890}' },
+		{ from: 'json', to: 'toml', text: '{"id": 9007199254740993}' },
+		{ from: 'toml', to: 'json', text: 'id = 9007199254740993' },
+		{ from: 'yaml', to: 'json', text: 'id: 12345678901234567890' },
+	];
+	for (const input of cases) {
+		const result = await formats.run(input);
+		assert.equal(result.ok, false, JSON.stringify(input));
+		if (!result.ok)
+			assert.match(
+				result.error,
+				/範囲（±9007199254740991）を超える整数があり、変換すると値が変わるため変換を中止しました: id。/,
+			);
+	}
+	const ok = await formats.run({
+		from: 'json',
+		to: 'yaml',
+		text: '{"id": 9007199254740991}',
+	});
+	assert.ok(ok.ok);
+	assert.equal(ok.value.output, 'id: 9007199254740991\n');
+});

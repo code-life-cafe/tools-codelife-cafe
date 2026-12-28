@@ -112,6 +112,16 @@ function yamlIntTokenToBigInt(token: string): bigint | null {
 	}
 }
 
+/**
+ * 整数を JavaScript の数値にして書き出すと、元の桁と違う値になるかどうか。
+ * 2^60（1152921504606846976）のように、数値としては丸めが起きなくても、
+ * 書き出すと 1152921504606847000 になる値も「変わる」に含める。
+ */
+function changesWhenWrittenAsNumber(exact: bigint, value: number): boolean {
+	if (Number.isSafeInteger(value)) return false;
+	return String(value) !== exact.toString();
+}
+
 // 既存のCOREスキーマで整数と判定されたトークンだけを検査する。
 // 丸めが生じる整数は一時的にbigintで保持する。mapTagはキーを正確な文字列に変換し、
 // 値として残ったbigintはシリアライズ前にパス付きエラーにする。
@@ -125,10 +135,112 @@ const EXACT_INTEGER_SCHEMA = yaml.CORE_SCHEMA.withTags(
 			if (typeof value !== 'number' || Number.isSafeInteger(value))
 				return value;
 			const exact = yamlIntTokenToBigInt(source);
-			return exact !== null && BigInt(value) !== exact ? exact : value;
+			return exact !== null && changesWhenWrittenAsNumber(exact, value)
+				? exact
+				: value;
 		},
 	}),
 );
+
+/**
+ * TOML の整数のうち、桁を変えずに数値にできるものを数値へ戻す。
+ * 変わるものは bigint のまま残し、あとでパス付きのエラーにする。
+ */
+function settleTomlIntegers(value: unknown): unknown {
+	if (typeof value === 'bigint') {
+		const asNumber = Number(value);
+		return changesWhenWrittenAsNumber(value, asNumber) ? value : asNumber;
+	}
+	if (Array.isArray(value)) return value.map(settleTomlIntegers);
+	if (isPlainObject(value)) {
+		const out: Record<string, unknown> = {};
+		for (const [key, child] of Object.entries(value)) {
+			Object.defineProperty(out, key, {
+				value: settleTomlIntegers(child),
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			});
+		}
+		return out;
+	}
+	return value;
+}
+
+const JSON_NUMBER = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+/**
+ * JSON のテキストから、数値にすると桁が変わる整数のパスを返す。
+ * JSON.parse は数値を読んだ時点で丸めるため、元の桁はテキストからしか分からない。
+ * JSON.parse が通ったテキストだけを渡すこと（構文の検査はしない）。
+ * 小数・指数表記（1e30 など）は、もともと近似値として扱う書き方なので対象外。
+ */
+export function findLossyJsonIntegerPaths(text: string, limit = 5): string[] {
+	// 17桁未満の整数は、数値にしても桁が変わらない。
+	if (!/\d{16}/.test(text)) return [];
+	const paths: string[] = [];
+	type Frame = { array: true; index: number } | { array: false; key: string };
+	const stack: Frame[] = [];
+	// オブジェクトの中で、次に来る文字列がキーかどうか
+	let expectKey = false;
+	const currentPath = () => {
+		let path = '';
+		for (const frame of stack) {
+			if (frame.array) path += `[${frame.index}]`;
+			else path += path ? `.${frame.key}` : frame.key;
+		}
+		return path || '(ルート)';
+	};
+	let i = 0;
+	while (i < text.length && paths.length < limit) {
+		const char = text[i];
+		if (char === '{') {
+			stack.push({ array: false, key: '' });
+			expectKey = true;
+			i++;
+		} else if (char === '[') {
+			stack.push({ array: true, index: 0 });
+			expectKey = false;
+			i++;
+		} else if (char === '}' || char === ']') {
+			stack.pop();
+			expectKey = false;
+			i++;
+		} else if (char === ',') {
+			const top = stack[stack.length - 1];
+			if (top?.array) top.index++;
+			else expectKey = true;
+			i++;
+		} else if (char === '"') {
+			// 正規表現は長い文字列でスタックがあふれることがあるため、手で閉じ引用符を探す。
+			let end = i + 1;
+			while (end < text.length && text[end] !== '"')
+				end += text[end] === '\\' ? 2 : 1;
+			if (end >= text.length) break;
+			const top = stack[stack.length - 1];
+			if (expectKey && top && !top.array) {
+				top.key = JSON.parse(text.slice(i, end + 1)) as string;
+				expectKey = false;
+			}
+			i = end + 1;
+		} else if (char === '-' || (char >= '0' && char <= '9')) {
+			JSON_NUMBER.lastIndex = i;
+			const match = JSON_NUMBER.exec(text);
+			if (!match) break;
+			const token = match[0];
+			if (
+				token.length >= 16 &&
+				/^-?\d+$/.test(token) &&
+				changesWhenWrittenAsNumber(BigInt(token), Number(token))
+			)
+				paths.push(currentPath());
+			i += token.length;
+		} else {
+			i++;
+		}
+	}
+	return paths;
+}
 
 /**
  * 型フックで保持した、丸めが生じる整数値のパスを返す。
@@ -273,7 +385,13 @@ function parseValue(
 					}) ?? null,
 			};
 		}
-		return { ok: true, value: normalizeTomlDates(parseToml(text)) };
+		// 範囲を超える整数は bigint で受け取り、構文エラーにしない（あとで理由を付けて止める）。
+		return {
+			ok: true,
+			value: settleTomlIntegers(
+				normalizeTomlDates(parseToml(text, { integersAsBigInt: 'asNeeded' })),
+			),
+		};
 	} catch (err) {
 		return { ok: false, ...mapParseError(format, err, text) };
 	}
@@ -491,14 +609,16 @@ export function convertFormats(
 	const error = checkSafeStructure(parsed.value, Boolean(options.safeMode));
 	if (error) return { ok: false, error };
 
-	if (from === 'yaml') {
-		const lossy = findLossyYamlIntegerPaths(parsed.value);
-		if (lossy.length > 0) {
-			return {
-				ok: false,
-				error: `JavaScriptで正確に扱える範囲（±9007199254740991）を超える整数があり、変換すると値が変わるため変換を中止しました: ${lossy.join(', ')}。値を引用符で囲んで文字列にしてください。`,
-			};
-		}
+	// YAML・TOML は bigint で残した値、JSON は元のテキストから、桁が変わる整数を探す。
+	const lossy =
+		from === 'json'
+			? findLossyJsonIntegerPaths(text)
+			: findLossyYamlIntegerPaths(parsed.value);
+	if (lossy.length > 0) {
+		return {
+			ok: false,
+			error: `JavaScriptで正確に扱える範囲（±9007199254740991）を超える整数があり、変換すると値が変わるため変換を中止しました: ${lossy.join(', ')}。値を引用符で囲んで文字列にしてください。`,
+		};
 	}
 
 	try {
