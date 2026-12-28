@@ -9,6 +9,7 @@ import {
 	MAX_TOTAL_DECOMPRESSED_BYTES,
 	parseXlsx,
 	parseXmlString,
+	stripPhoneticRuns,
 } from '../../src/lib/tools/xlsx-reader.ts';
 
 /** テスト用の最小ZIP（deflate、CRCは検証されないため0）を組み立てる */
@@ -310,4 +311,191 @@ test('parseXlsx - 展開対象外のエントリは上限を超えていても�
 		),
 	);
 	assert.deepEqual(result.sheets[0].rows, [['1']]);
+});
+
+// ---------------------------------------------------------------------------
+// #1103: ふりがな・日本語の組み込み日付書式・時刻だけのセル
+// ---------------------------------------------------------------------------
+
+/** 共有文字列・書式・セルのXMLを指定して1シートのブックを作る */
+function buildJapaneseWorkbook(parts: {
+	sharedStrings?: string;
+	cellXfs?: string;
+	numFmts?: string;
+	cells: string;
+}): ArrayBuffer {
+	const encoder = new TextEncoder();
+	const files = [
+		{
+			name: 'xl/workbook.xml',
+			data: encoder.encode(
+				'<workbook><sheets><sheet name="Sheet1" sheetId="1"/></sheets></workbook>',
+			),
+		},
+		{
+			name: 'xl/worksheets/sheet1.xml',
+			data: encoder.encode(
+				`<worksheet><sheetData><row>${parts.cells}</row></sheetData></worksheet>`,
+			),
+		},
+	];
+	if (parts.sharedStrings !== undefined) {
+		files.push({
+			name: 'xl/sharedStrings.xml',
+			data: encoder.encode(`<sst>${parts.sharedStrings}</sst>`),
+		});
+	}
+	if (parts.cellXfs !== undefined) {
+		files.push({
+			name: 'xl/styles.xml',
+			data: encoder.encode(
+				`<styleSheet>${parts.numFmts ? `<numFmts>${parts.numFmts}</numFmts>` : ''}<cellXfs>${parts.cellXfs}</cellXfs></styleSheet>`,
+			),
+		});
+	}
+	return buildZip(files);
+}
+
+test('parseXlsx - ふりがなつきの共有文字列は本文だけを読む（#1103）', async () => {
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			sharedStrings: [
+				// ふりがなが1つ
+				'<si><t>氏名</t><rPh sb="0" eb="2"><t>シメイ</t></rPh><phoneticPr fontId="1"/></si>',
+				// ふりがなが複数
+				'<si><t>山田太郎</t><rPh sb="0" eb="2"><t>ヤマダ</t></rPh><rPh sb="2" eb="4"><t>タロウ</t></rPh><phoneticPr fontId="1"/></si>',
+				// 装飾つきの r と rPh の両方
+				'<si><r><t>東京</t></r><r><rPr><b/><rFont val="游ゴシック"/></rPr><t xml:space="preserve">都 港区</t></r><rPh sb="0" eb="3"><t>トウキョウト</t></rPh><rPh sb="4" eb="6"><t>ミナトク</t></rPh><phoneticPr fontId="1"/></si>',
+				// ふりがななし
+				'<si><t>ABC</t></si>',
+			].join(''),
+			cells:
+				'<c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c>',
+		}),
+	);
+	assert.deepEqual(result.sheets[0].rows, [
+		['氏名', '山田太郎', '東京都 港区', 'ABC'],
+	]);
+});
+
+test('parseXlsx - ふりがなつきのインライン文字列は本文だけを読む（#1103）', async () => {
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			cells:
+				'<c r="A1" t="inlineStr"><is><t>佐藤</t><rPh sb="0" eb="2"><t>サトウ</t></rPh><phoneticPr fontId="1"/></is></c><c r="B1" t="inlineStr"><is><r><t>花</t></r><r><t>子</t></r><rPh sb="0" eb="2"><t>ハナコ</t></rPh></is></c>',
+		}),
+	);
+	assert.deepEqual(result.sheets[0].rows, [['佐藤', '花子']]);
+});
+
+test('stripPhoneticRuns - rPh だけを取り除き、ほかの要素と本文は変えない（#1103）', () => {
+	assert.equal(stripPhoneticRuns('<si><t>a</t></si>'), '<si><t>a</t></si>');
+	assert.equal(
+		stripPhoneticRuns(
+			'<si><t>a</t><rPh sb="0" eb="1"><t>x</t></rPh><rPh sb="1" eb="2"/><phoneticPr fontId="1"/></si><si><r><rPr><b/></rPr><t>b</t></r></si>',
+		),
+		'<si><t>a</t><phoneticPr fontId="1"/></si><si><r><rPr><b/></rPr><t>b</t></r></si>',
+	);
+	// rPhで始まる別の名前の要素と、閉じていない rPh は消さない
+	assert.equal(
+		stripPhoneticRuns('<rPhx><t>a</t></rPhx><rPh><t>b</t>'),
+		'<rPhx><t>a</t></rPhx><rPh><t>b</t>',
+	);
+});
+
+test('stripPhoneticRuns - 閉じていない rPh が大量に並んでも時間が2乗にならない（#1103）', () => {
+	const xml = '<rPh>'.repeat(400_000);
+	const start = performance.now();
+	assert.equal(stripPhoneticRuns(xml), xml);
+	assert.ok(performance.now() - start < 2000);
+});
+
+const JAPANESE_DATE_FORMAT_IDS = [
+	27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+];
+
+test('parseXlsx - 日本語環境の組み込み日付書式 27〜36・50〜58 は、14 と同じ形の日付になる（#1103）', async () => {
+	const ids = [14, ...JAPANESE_DATE_FORMAT_IDS];
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			cellXfs: ids.map((id) => `<xf numFmtId="${id}"/>`).join(''),
+			cells: ids
+				.map(
+					(_, i) =>
+						`<c r="${String.fromCharCode(65 + i)}1" s="${i}"><v>46384</v></c>`,
+				)
+				.join(''),
+		}),
+	);
+	assert.deepEqual(
+		result.sheets[0].rows,
+		[ids.map(() => '2026-12-28')],
+		`書式番号: ${ids.join(',')}`,
+	);
+});
+
+test('parseXlsx - 時刻だけの書式で1日未満の値は、時刻だけになる（#1103）', async () => {
+	// 18〜21・45〜47 と、日本語環境の 32・33（h"時"mm"分" など）、独自の時刻書式
+	const builtIn = [18, 19, 20, 21, 32, 33, 45, 46, 47];
+	const custom = ['h:mm', 'hh:mm:ss', 'h"時"mm"分"', '[h]:mm:ss', 'h:mm AM/PM'];
+	const xfs = [
+		...builtIn.map((id) => `<xf numFmtId="${id}"/>`),
+		...custom.map((_, i) => `<xf numFmtId="${164 + i}"/>`),
+	];
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			numFmts: custom
+				.map(
+					(code, i) =>
+						`<numFmt numFmtId="${164 + i}" formatCode="${code.replace(/"/g, '&quot;')}"/>`,
+				)
+				.join(''),
+			cellXfs: xfs.join(''),
+			cells: xfs
+				.map(
+					(_, i) =>
+						`<c r="${String.fromCharCode(65 + i)}1" s="${i}"><v>0.375</v></c>`,
+				)
+				.join(''),
+		}),
+	);
+	assert.deepEqual(result.sheets[0].rows, [xfs.map(() => '09:00:00')]);
+});
+
+test('parseXlsx - 時刻だけの書式の境界値（0・秒つき・23:59:59）（#1103）', async () => {
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			cellXfs: '<xf numFmtId="21"/>',
+			cells:
+				'<c r="A1" s="0"><v>0</v></c><c r="B1" s="0"><v>0.52431712962963</v></c><c r="C1" s="0"><v>0.999988425925926</v></c>',
+		}),
+	);
+	assert.deepEqual(result.sheets[0].rows, [
+		['00:00:00', '12:35:01', '23:59:59'],
+	]);
+});
+
+test('parseXlsx - 日付と時刻の両方を持つ書式・1日以上の値は、これまでどおり日付つきで出す（#1103）', async () => {
+	const result = await parseXlsx(
+		buildJapaneseWorkbook({
+			numFmts: '<numFmt numFmtId="164" formatCode="yyyy/m/d h:mm"/>',
+			cellXfs:
+				'<xf numFmtId="22"/><xf numFmtId="164"/><xf numFmtId="20"/><xf numFmtId="0"/>',
+			cells:
+				// 22（m/d/yy h:mm）と独自の日時書式は、1日未満でも日付つき
+				'<c r="A1" s="0"><v>46384.375</v></c><c r="B1" s="1"><v>0.375</v></c>' +
+				// 時刻だけの書式でも、値が1日以上なら日付を落とさない
+				'<c r="C1" s="2"><v>46384.375</v></c>' +
+				// 日付でも時刻でもない書式の小数はそのまま
+				'<c r="D1" s="3"><v>0.375</v></c>',
+		}),
+	);
+	assert.deepEqual(result.sheets[0].rows, [
+		[
+			'2026-12-28 09:00:00',
+			'1899-12-31 09:00:00',
+			'2026-12-28 09:00:00',
+			'0.375',
+		],
+	]);
 });
