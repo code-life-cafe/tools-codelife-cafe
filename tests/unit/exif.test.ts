@@ -10,7 +10,6 @@ import {
 	assertEncodedBlob,
 	bakeOrientation,
 	MAX_BATCH_FILES,
-	ORIENTATION_TRANSFORMS,
 	parseExif,
 	stripMetadata,
 	validateBatch,
@@ -795,65 +794,13 @@ for (const format of ['tiff', 'webp'] as const) {
 }
 
 // ---------------------------------------------------------------------------
-// bakeOrientation / ORIENTATION_TRANSFORMS / assertEncodedBlob テスト
+// bakeOrientation / assertEncodedBlob テスト
 //
 // canvas.toBlob が null を返す実エンコード失敗経路は Canvas API 依存のため
-// E2E で検証する。ここでは transform 行列の選択ロジックと、失敗時に
-// 0バイトを無音で返さないためのガード関数を対象とする。
+// E2E で検証する。向きの反映はブラウザのデコードに任せるため、これも E2E で
+// 検証する（#1084）。ここでは、反映が要らない値の扱いと、失敗時に0バイトを
+// 無音で返さないためのガード関数を対象とする。
 // ---------------------------------------------------------------------------
-
-function makeMockCtx(): {
-	ctx: CanvasRenderingContext2D;
-	calls: number[][];
-} {
-	const calls: number[][] = [];
-	const ctx = {
-		transform: (
-			a: number,
-			b: number,
-			c: number,
-			d: number,
-			e: number,
-			f: number,
-		) => {
-			calls.push([a, b, c, d, e, f]);
-		},
-	} as unknown as CanvasRenderingContext2D;
-	return { ctx, calls };
-}
-
-test('ORIENTATION_TRANSFORMS: Orientation 2〜8 それぞれが期待する変換行列とサイズを返す', () => {
-	const w = 100;
-	const h = 60;
-	const expected: Record<number, { cw: number; ch: number; matrix: number[] }> =
-		{
-			2: { cw: w, ch: h, matrix: [-1, 0, 0, 1, w, 0] },
-			3: { cw: w, ch: h, matrix: [-1, 0, 0, -1, w, h] },
-			4: { cw: w, ch: h, matrix: [1, 0, 0, -1, 0, h] },
-			5: { cw: h, ch: w, matrix: [0, 1, 1, 0, 0, 0] },
-			6: { cw: h, ch: w, matrix: [0, 1, -1, 0, h, 0] },
-			7: { cw: h, ch: w, matrix: [0, -1, -1, 0, h, w] },
-			8: { cw: h, ch: w, matrix: [0, -1, 1, 0, 0, w] },
-		};
-
-	for (const [key, exp] of Object.entries(expected)) {
-		const orientation = Number(key);
-		const transform = ORIENTATION_TRANSFORMS[orientation];
-		assert.ok(
-			transform,
-			`Orientation ${orientation} の変換が定義されているべき`,
-		);
-		const { ctx, calls } = makeMockCtx();
-		const { cw, ch } = transform(ctx, w, h);
-		assert.equal(cw, exp.cw, `Orientation ${orientation}: cw`);
-		assert.equal(ch, exp.ch, `Orientation ${orientation}: ch`);
-		assert.deepEqual(
-			calls[0],
-			exp.matrix,
-			`Orientation ${orientation}: transform行列`,
-		);
-	}
-});
 
 test('bakeOrientation: Orientation=1（無変換）は元のバイト列をそのまま返す', async () => {
 	const bytes = new Uint8Array([1, 2, 3, 4]);

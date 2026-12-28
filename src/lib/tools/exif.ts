@@ -1026,44 +1026,6 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 // Orientation 焼き込み（ブラウザ専用ヘルパー）
 // ---------------------------------------------------------------------------
 
-export const ORIENTATION_TRANSFORMS: Record<
-	number,
-	(
-		ctx: CanvasRenderingContext2D,
-		w: number,
-		h: number,
-	) => { cw: number; ch: number }
-> = {
-	2: (ctx, w, h) => {
-		ctx.transform(-1, 0, 0, 1, w, 0);
-		return { cw: w, ch: h };
-	},
-	3: (ctx, w, h) => {
-		ctx.transform(-1, 0, 0, -1, w, h);
-		return { cw: w, ch: h };
-	},
-	4: (ctx, w, h) => {
-		ctx.transform(1, 0, 0, -1, 0, h);
-		return { cw: w, ch: h };
-	},
-	5: (ctx, w, h) => {
-		ctx.transform(0, 1, 1, 0, 0, 0);
-		return { cw: h, ch: w };
-	},
-	6: (ctx, w, h) => {
-		ctx.transform(0, 1, -1, 0, h, 0);
-		return { cw: h, ch: w };
-	},
-	7: (ctx, w, h) => {
-		ctx.transform(0, -1, -1, 0, h, w);
-		return { cw: h, ch: w };
-	},
-	8: (ctx, w, h) => {
-		ctx.transform(0, -1, 1, 0, 0, w);
-		return { cw: h, ch: w };
-	},
-};
-
 /**
  * canvas.toBlob の結果を検証する。null または0バイトはエンコード失敗とみなし、
  * 呼び出し元に無音で空ファイルを渡さないよう例外を投げる。
@@ -1077,37 +1039,32 @@ export function assertEncodedBlob(blob: Blob | null): Blob {
 	return blob;
 }
 
+/**
+ * 回転情報（Orientation 2〜8）を画像そのものに反映した JPEG を返す。
+ *
+ * ブラウザのデコード（imageOrientation: 'from-image'）が向きを反映するので、
+ * 得られた画像をそのまま描く。ここで自前の回転を重ねると二重に回る（#1084）。
+ */
 export async function bakeOrientation(
 	bytes: Uint8Array,
 	orientation: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
-	const transform = ORIENTATION_TRANSFORMS[orientation];
-	if (!transform) return new Uint8Array(bytes);
+	if (!isRotatingOrientation(orientation)) return new Uint8Array(bytes);
 
 	const blob = new Blob([bytes.slice()], { type: 'image/jpeg' });
-	const bmp = await createImageBitmap(blob);
-	const w = bmp.width;
-	const h = bmp.height;
+	const bmp = await createImageBitmap(blob, {
+		imageOrientation: 'from-image',
+	});
 
 	const canvas = document.createElement('canvas');
+	canvas.width = bmp.width;
+	canvas.height = bmp.height;
 	const ctx2d = canvas.getContext('2d');
 	if (!ctx2d) {
 		bmp.close();
 		return new Uint8Array(bytes);
 	}
-
-	const { cw, ch } = transform(ctx2d, w, h);
-	canvas.width = cw;
-	canvas.height = ch;
-
-	// re-apply transform after resize
-	const ctx2 = canvas.getContext('2d');
-	if (!ctx2) {
-		bmp.close();
-		return new Uint8Array(bytes);
-	}
-	transform(ctx2, w, h);
-	ctx2.drawImage(bmp, 0, 0);
+	ctx2d.drawImage(bmp, 0, 0);
 	bmp.close();
 
 	const outBlob = await new Promise<Blob | null>((resolve) =>
