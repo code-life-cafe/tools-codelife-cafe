@@ -37,8 +37,10 @@ import {
 	cleanJpeg,
 	EXTRA_MARKERS,
 	findInPdf,
+	fromFrameHeader,
 	imageStreams,
 	jpegWithExtras,
+	jpegWithoutImageData,
 	KEPT_MARKERS,
 	pageContents,
 } from '../fixtures/jpeg-extras.ts';
@@ -520,6 +522,28 @@ test('buildImagePdf: JPEGは再圧縮せず、画像のデータをそのまま�
 	assert.deepEqual(await findInPdf(bytes, Object.values(KEPT_MARKERS)), [
 		KEPT_MARKERS.icc,
 	]);
+	// フレーム情報から後ろは、元のファイルの同じ範囲と1バイトも違わない
+	// （付帯情報を除く処理を通さずに、元のファイルと直接比べる）
+	assert.deepEqual(
+		Buffer.from(fromFrameHeader(images[0])),
+		Buffer.from(fromFrameHeader(base)),
+	);
+});
+
+test('buildImagePdf: 画像のデータまでたどれない JPEG は、ファイル名つきのエラーにして PDF を作らない', async () => {
+	await assert.rejects(
+		buildImagePdf(
+			[
+				{
+					name: 'empty.jpg',
+					bytes: jpegWithoutImageData(),
+					mime: 'image/jpeg',
+				},
+			],
+			settings(),
+		),
+		/empty\.jpg: 画像を読み込めませんでした/,
+	);
 });
 
 test('buildImagePdf: 写真の付帯情報（EXIF・XMP・IPTC・コメント・画像の後ろのデータ）は、出力のどこにも入らない', async () => {

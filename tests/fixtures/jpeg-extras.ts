@@ -108,6 +108,30 @@ export function jpegWithExtras(
 	return concat(parts);
 }
 
+/**
+ * フレーム情報（SOF）はあるが、画像のデータ（SOS 以降）がない JPEG。EXIF（目印つき）を持つ。
+ * 画像として表示できないので、PDF にはせずエラーにする入力。
+ */
+export function jpegWithoutImageData(): Uint8Array {
+	return concat([
+		Uint8Array.of(0xff, 0xd8),
+		exifSegment(6),
+		// SOF0: 8bit、48×64、3成分
+		segment(
+			0xc0,
+			Uint8Array.of(8, 0, 48, 0, 64, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1),
+		),
+		Uint8Array.of(0xff, 0xd9),
+	]);
+}
+
+/** JPEG のフレーム情報（最後の SOF0）から後ろのバイト列 */
+export function fromFrameHeader(jpeg: Uint8Array): Uint8Array {
+	const at = Buffer.from(jpeg).lastIndexOf(Buffer.from([0xff, 0xc0]));
+	if (at < 0) throw new Error('SOF0 が見つかりません');
+	return jpeg.subarray(at);
+}
+
 /** 付帯情報を取り除いた JPEG（PDF に入るはずのバイト列の基準。画像のデータは base と同じ） */
 export function cleanJpeg(base: Uint8Array): Uint8Array {
 	return stripMetadata(base, 'jpeg').data;

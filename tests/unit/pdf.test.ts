@@ -31,6 +31,7 @@ import {
 	findInPdf,
 	imageStreams,
 	jpegWithExtras,
+	jpegWithoutImageData,
 	KEPT_MARKERS,
 	pageContents,
 } from '../fixtures/jpeg-extras.ts';
@@ -438,5 +439,20 @@ test('mergePdfs: 画像として読めない JPEG は、ファイル名つきの
 			},
 		]),
 		/broken\.jpg: 画像を読み込めませんでした/,
+	);
+});
+
+test('mergePdfs: 画像のデータまでたどれない JPEG は、ファイル名つきのエラーにして PDF を作らない', async () => {
+	await assert.rejects(
+		mergePdfs([
+			{ kind: 'pdf', name: 'a.pdf', bytes: await makePdf(1) },
+			{
+				kind: 'image',
+				name: 'empty.jpg',
+				bytes: jpegWithoutImageData(),
+				mime: 'image/jpeg',
+			},
+		]),
+		/empty\.jpg: 画像を読み込めませんでした/,
 	);
 });
