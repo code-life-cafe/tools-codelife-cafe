@@ -971,3 +971,59 @@ test('共有URLに式がない・空・壊れた値でも、例外にならな�
 	const long = '*'.repeat(100_000);
 	assert.equal(readCronSharedExpression(`#expr=${long}`, ''), long);
 });
+
+// ---------------------------------------------------------------------------
+// crontab の @daily などの書き方（#1087）
+// ---------------------------------------------------------------------------
+
+for (const [macro, expanded] of [
+	['@yearly', '0 0 1 1 *'],
+	['@annually', '0 0 1 1 *'],
+	['@monthly', '0 0 1 * *'],
+	['@weekly', '0 0 * * 0'],
+	['@daily', '0 0 * * *'],
+	['@midnight', '0 0 * * *'],
+	['@hourly', '0 * * * *'],
+	['  @Daily  ', '0 0 * * *'],
+] as const) {
+	test(`parseCronExpression: 「${macro}」は「${expanded}」と同じに読む（#1087）`, () => {
+		const schedule = parseCronExpression(macro);
+		const same = parseCronExpression(expanded);
+		assert.equal(schedule.raw, expanded);
+		assert.deepEqual(schedule.macro, {
+			name: macro.trim().toLowerCase(),
+			expanded,
+		});
+		assert.equal(describeCronJapanese(schedule), describeCronJapanese(same));
+		const from = new Date('2026-12-28T03:04:05+09:00');
+		assert.deepEqual(
+			getNextRunTimes(schedule, { from, count: 3, timeZone: 'Asia/Tokyo' }),
+			getNextRunTimes(same, { from, count: 3, timeZone: 'Asia/Tokyo' }),
+		);
+	});
+}
+
+test('parseCronExpression: 通常の式では macro を付けない（#1087）', () => {
+	assert.equal(parseCronExpression('0 0 * * *').macro, undefined);
+});
+
+test('parseCronExpression: @reboot は次回の実行日時がない旨を知らせる（#1087）', () => {
+	assert.throws(
+		() => parseCronExpression('@reboot'),
+		(error: unknown) =>
+			error instanceof CronParseError &&
+			/起動/.test(error.message) &&
+			/次回/.test(error.message),
+	);
+});
+
+test('parseCronExpression: 知らない @ の書き方は、使える書き方を挙げて断る（#1087）', () => {
+	for (const bad of ['@every 5m', '@dayly', '@', '@daily 0 0 * * *']) {
+		assert.throws(
+			() => parseCronExpression(bad),
+			(error: unknown) =>
+				error instanceof CronParseError && /@daily/.test(error.message),
+			bad,
+		);
+	}
+});
