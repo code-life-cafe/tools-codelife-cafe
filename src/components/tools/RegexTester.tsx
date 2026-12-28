@@ -414,7 +414,9 @@ export default function RegexTester() {
 							onScroll={handleScroll}
 							resize="none"
 							wrap="off"
-							className="h-full min-h-0 w-full overflow-auto whitespace-pre field-sizing-fixed [scrollbar-gutter:stable] bg-transparent text-foreground font-mono-tool border-none ring-0 shadow-none focus-visible:ring-0 rounded-none"
+							// 行の高さは、重ね書き（text-sm）と行番号（leading-5）に合わせて 20px に固定する。
+							// 指定しないと、狭い幅では共通部品の text-base の 1.5 倍（21px）になり、1行ごとに 1px ずれる（#1089）
+							className="h-full min-h-0 w-full overflow-auto whitespace-pre field-sizing-fixed [scrollbar-gutter:stable] bg-transparent text-foreground font-mono-tool text-sm leading-5 border-none ring-0 shadow-none focus-visible:ring-0 rounded-none"
 							spellCheck={false}
 						/>
 					</div>
