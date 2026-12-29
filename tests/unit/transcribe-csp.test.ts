@@ -35,6 +35,12 @@ const FALLBACK: Record<string, string[]> = {
 	'frame-ancestors': [],
 };
 
+/** 下の緩さの比較で見ていない指示子。足されたら FALLBACK に加えて比べる */
+const uncovered = (policy: Map<string, string[]>) =>
+	[...policy.keys()].filter(
+		(name) => name !== 'default-src' && !Object.hasOwn(FALLBACK, name),
+	);
+
 function effective(policy: Map<string, string[]>, name: string): string[] {
 	const found = [name, ...FALLBACK[name]].find((d) => policy.has(d));
 	assert.ok(found, `${name} を制限する指示子がない`);
@@ -66,6 +72,18 @@ test('/transcribe の専用CSPが共通CSPより緩いのは、blob の音声だ
 			.map((value) => `${name} ${value}`);
 	});
 	assert.deepEqual(looser, ['media-src blob:']);
+});
+
+test('共通CSPに、上の比較で見ていない指示子がない', () => {
+	const common = cspFor('/');
+	assert.deepEqual(uncovered(parse(common)), []);
+	// 見張りが実際に働くこと: 一覧外の指示子が足されたら見つける
+	assert.deepEqual(
+		uncovered(
+			parse(`${common}; script-src-attr 'none'; upgrade-insecure-requests`),
+		),
+		['script-src-attr', 'upgrade-insecure-requests'],
+	);
 });
 
 test('/transcribe の接続先は同一オリジンだけ', () => {

@@ -14,6 +14,7 @@ import {
 	delayAudioSrc,
 	delayFirstAudioSrc,
 	FORCE_INFINITE_DURATION,
+	HOLD_FIRST_DECODE,
 	installMock,
 	RESOURCE_PROBE,
 } from './helpers/transcribe-mock-worker';
@@ -26,6 +27,8 @@ declare global {
 			ctxCreated: number;
 			ctxClosed: number;
 		};
+		__TRANSCRIBE_MOCK_REQUESTS__?: string[];
+		__releaseDecode?: () => void;
 	}
 }
 
@@ -99,6 +102,11 @@ async function dropGeneratedWav(
 
 async function probe(page: import('@playwright/test').Page) {
 	return page.evaluate(() => window.__probe);
+}
+
+/** Worker に送られた要求の種類。空なら、モデルの取得（load）も始まっていない */
+async function workerRequests(page: import('@playwright/test').Page) {
+	return page.evaluate(() => window.__TRANSCRIBE_MOCK_REQUESTS__);
 }
 
 /**
@@ -222,9 +230,83 @@ test('duration を事前取得できなくても、デコード後の長さが15
 
 	// デコード後の AudioBuffer 長で判定されて停止する
 	// （15分超のデコードが先に走るため、並列実行時の負荷を見込んで長めに待つ）
-	await slowExpect(page.getByTestId('transcribe-error')).toContainText(
-		'音声が長すぎます',
+	const error = page.getByTestId('transcribe-error');
+	await slowExpect(error).toContainText('音声が長すぎます');
+	expect(await workerRequests(page)).toEqual(['load']);
+
+	// デコードで長さが分かったので、再試行ではモデルの取得もデコードも繰り返さない
+	await error.getByRole('button', { name: '再試行' }).click();
+	expect(await workerRequests(page)).toEqual(['load']);
+	expect((await probe(page))?.ctxCreated).toBe(1);
+	await slowExpect(error).toContainText('音声が長すぎます');
+});
+
+// ---------------------------------------------------------------------------
+// 開始前の長さの確認（Issue #1148）
+// ---------------------------------------------------------------------------
+
+test('15分を超えると分かっていれば、開始・再試行を押してもモデルの取得とデコードを始めない', async ({
+	page,
+}) => {
+	await installMock(page, 'ok', [RESOURCE_PROBE]);
+	await page.goto('/transcribe');
+
+	await dropGeneratedWav(page, { seconds: 901, rate: 8000 });
+	const error = page.getByTestId('transcribe-error');
+	await slowExpect(error).toContainText('音声が長すぎます');
+
+	// 選んだ時点のエラーが残っているだけの状態と区別するため、モデルを替えて一度消す
+	await page.getByLabel('モデル').click();
+	await page.getByRole('option').nth(1).click();
+	await slowExpect(error).toHaveCount(0);
+
+	await page.getByTestId('transcribe-run').click();
+	await slowExpect(error).toContainText('音声が長すぎます');
+	expect(await workerRequests(page)).toEqual([]);
+
+	await error.getByRole('button', { name: '再試行' }).click();
+	expect(await workerRequests(page)).toEqual([]);
+	expect((await probe(page))?.ctxCreated).toBe(0);
+	await slowExpect(error).toContainText('音声が長すぎます');
+});
+
+test('デコード中にキャンセルしたら、遅れて終わったデコードは画面にも次のファイルにも影響しない', async ({
+	page,
+}) => {
+	test.slow();
+	await installMock(page, 'ok', [
+		RESOURCE_PROBE,
+		FORCE_INFINITE_DURATION,
+		HOLD_FIRST_DECODE,
+	]);
+	await page.goto('/transcribe');
+
+	// 1つ目（15分超）のデコード中にキャンセルし、短いファイルを選び直す
+	await dropGeneratedWav(page, { seconds: 901, rate: 8000 });
+	await page.getByTestId('transcribe-run').click();
+	await slowExpect.poll(async () => (await probe(page))?.ctxCreated).toBe(1);
+	await page.getByTestId('transcribe-cancel').click();
+	await dropGeneratedWav(page, { seconds: 3, name: 'short.wav' });
+	await slowExpect(page.getByText('short.wav')).toBeVisible();
+
+	// 1つ目のデコードを終わらせ、その結果が処理されるまで待つ
+	await page.evaluate(() => window.__releaseDecode?.());
+	await slowExpect.poll(async () => (await probe(page))?.ctxClosed).toBe(1);
+	await page.evaluate(
+		() =>
+			new Promise((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(resolve)),
+			),
 	);
+	await slowExpect(page.getByTestId('transcribe-error')).toHaveCount(0);
+	await slowExpect(page.getByText(/^長さ /)).toHaveCount(0);
+
+	await page.getByTestId('transcribe-run').click();
+	await slowExpect(page.getByTestId('transcribe-segments')).toContainText(
+		'テストです',
+	);
+	// キャンセルした分の transcribe は送られない
+	expect(await workerRequests(page)).toEqual(['load', 'load', 'transcribe']);
 });
 
 // ---------------------------------------------------------------------------
@@ -411,6 +493,7 @@ test.describe('本番と同じヘッダーでの事前確認（dist/_headers）'
 		await slowExpect(page.getByTestId('transcribe-error')).toContainText(
 			'必要メモリの見積もり',
 		);
+		expect(await workerRequests(page)).toEqual([]);
 		expect((await probe(page))?.ctxCreated).toBe(0);
 		expect(await violations(page)).toEqual([]);
 	});
