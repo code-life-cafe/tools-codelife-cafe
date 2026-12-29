@@ -151,6 +151,7 @@ export default function TranscribeApp() {
 		try {
 			decoded = await decodeAudioFile(target);
 		} catch (error) {
+			if (clientRef.current !== client) return;
 			fail(
 				'decode-failed',
 				error instanceof Error ? error.message : String(error),
@@ -158,14 +159,19 @@ export default function TranscribeApp() {
 			return;
 		}
 
+		// デコード中にキャンセル・クリアされていたら、結果を捨てる
+		if (clientRef.current !== client) return;
+
+		// 長さは判定の前に控える。15分超で止めたあとの再試行で、デコードを繰り返さないため
+		durationRef.current = decoded.durationSec;
+		setDurationSec(decoded.durationSec);
+
 		// duration が事前に取れなかった場合に備え、デコード後の実測値で再判定する
 		const durationCheck = assessDuration(decoded.durationSec);
 		if (!durationCheck.ok) {
 			fail(durationCheck.code, durationCheck.message);
 			return;
 		}
-		durationRef.current = decoded.durationSec;
-		setDurationSec(decoded.durationSec);
 
 		const memory = assessMemory({
 			estimatedBytes: estimatePeakMemoryBytes({
@@ -409,9 +415,14 @@ export default function TranscribeApp() {
 			setSegments([]);
 			setWarning(null);
 
-			// duration が事前に分かる場合は、デコード前にメモリ安全性も判定する
+			// 長さが分かっている場合は、モデルの取得とデコードの前に、長さとメモリを判定する
 			const seconds = durationRef.current;
 			if (seconds !== null) {
+				const durationCheck = assessDuration(seconds);
+				if (!durationCheck.ok) {
+					fail(durationCheck.code, durationCheck.message);
+					return;
+				}
 				const memory = assessMemory({
 					estimatedBytes: estimatePeakMemoryBytes({
 						durationSec: seconds,
@@ -443,7 +454,7 @@ export default function TranscribeApp() {
 			});
 			ensureClient().post({ type: 'load', modelId, device });
 		},
-		[device, deviceMemoryGb, ensureClient, modelId, cachedModelIds],
+		[device, deviceMemoryGb, ensureClient, fail, modelId, cachedModelIds],
 	);
 
 	useEffect(() => {

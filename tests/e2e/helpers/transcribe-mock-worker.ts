@@ -11,6 +11,8 @@ export const MOCK_WORKER = `
 window.__TRANSCRIBE_MOCK_MODE__ = window.__TRANSCRIBE_MOCK_MODE__ || 'ok';
 window.__TRANSCRIBE_MOCK_TERMINATED__ = 0;
 window.__TRANSCRIBE_MOCK_LOAD_ATTEMPTS__ = 0;
+// Worker に送られた要求の種類（送られた順）
+window.__TRANSCRIBE_MOCK_REQUESTS__ = [];
 window.__TRANSCRIBE_WORKER_FACTORY__ = () => {
 	const listeners = { message: [], error: [] };
 	let alive = true;
@@ -28,6 +30,7 @@ window.__TRANSCRIBE_WORKER_FACTORY__ = () => {
 		},
 		terminate() { alive = false; window.__TRANSCRIBE_MOCK_TERMINATED__++; },
 		postMessage(request) {
+			window.__TRANSCRIBE_MOCK_REQUESTS__.push(request.type);
 			const mode = window.__TRANSCRIBE_MOCK_MODE__;
 			if (request.type === 'load') {
 				if (mode === 'stall') return;
@@ -111,6 +114,26 @@ Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
 	configurable: true,
 	get() { return Infinity; },
 });
+`;
+
+/**
+ * 1回目の decodeAudioData だけ、`window.__releaseDecode()` を呼ぶまで完了させない。
+ * 「デコード中にキャンセルした」状態を、時間に頼らずに再現する。
+ */
+export const HOLD_FIRST_DECODE = `
+(() => {
+	const original = AudioContext.prototype.decodeAudioData;
+	const gate = new Promise((resolve) => { window.__releaseDecode = resolve; });
+	let held = false;
+	AudioContext.prototype.decodeAudioData = async function (...args) {
+		const decoded = await original.apply(this, args);
+		if (!held) {
+			held = true;
+			await gate;
+		}
+		return decoded;
+	};
+})();
 `;
 
 /**
