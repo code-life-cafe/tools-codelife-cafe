@@ -4,6 +4,7 @@ import {
 	stringify as stringifyToml,
 	TomlError,
 } from 'smol-toml';
+import { findJsonErrorPosition } from './json-error-position.ts';
 
 export type Format = 'yaml' | 'json' | 'toml';
 export type Indent = 2 | 4 | 0;
@@ -322,6 +323,17 @@ function mapTomlError(err: unknown): ParseError {
 
 function mapJsonError(text: string, err: unknown): ParseError {
 	const raw = err instanceof Error ? err.message : String(err);
+	// 位置は入力のテキストから求める。JSON.parse のエラー文はブラウザごとに形が違い、
+	// 位置が入らないものもある（#1133）。下の2つは念のための予備。
+	const found = findJsonErrorPosition(text);
+	if (found) {
+		return {
+			error: 'JSONの構文エラーです。',
+			row: found.line,
+			col: found.column,
+			raw,
+		};
+	}
 	const lineColMatch = raw.match(/\(line (\d+) column (\d+)\)/);
 	if (lineColMatch) {
 		return {
