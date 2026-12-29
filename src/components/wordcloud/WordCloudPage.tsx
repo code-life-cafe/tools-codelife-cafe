@@ -2,6 +2,7 @@ import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import {
+	dismissAssetLoadNotice,
 	isWorkerLoadError,
 	reportAssetLoadFailure,
 } from '@/lib/asset-load-error';
@@ -96,6 +97,8 @@ export function WordCloudPage() {
 				if (currentRunId !== runIdRef.current) return;
 				const data = e.data;
 				if (data.type === 'SUCCESS') {
+					// 解析の部品を読み込めたので、前の失敗で出した案内が残っていれば消す（#1125）
+					dismissAssetLoadNotice();
 					setFrequencies(data.result.frequencies);
 					// 有効な頻度結果が得られた解析のみ計測する
 					if (data.result.frequencies.length > 0) trackRun();

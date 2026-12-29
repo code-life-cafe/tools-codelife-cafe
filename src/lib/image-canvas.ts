@@ -45,3 +45,20 @@ export function mimeForFormat(format: RasterOutputFormat): string {
 			return 'image/png';
 	}
 }
+
+/** WebP を書き出せないブラウザで、PNG に切り替えて保存したときの知らせ（#1134） */
+export const WEBP_FALLBACK_NOTICE =
+	'このブラウザは WebP の書き出しに対応していないため、PNG で保存しました。';
+
+/**
+ * 実際に書き出された形式を返す（#1134）。
+ * ブラウザは、書き出せない形式を頼まれると、エラーにせず PNG を返す（HTML の仕様）。
+ * WebP を頼んで PNG が返ったときは、拡張子と中身が食い違わないよう PNG として扱う。
+ * PNG は透過を保つので、描き直さずにそのまま使える。
+ */
+export function resolveEncodedFormat<T extends RasterOutputFormat>(
+	blob: Blob,
+	requested: T,
+): T | 'png' {
+	return requested === 'webp' && blob.type === 'image/png' ? 'png' : requested;
+}

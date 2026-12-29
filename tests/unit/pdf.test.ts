@@ -8,6 +8,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { PDFDocument } from 'pdf-lib';
+import {
+	buildImagePdf,
+	DEFAULT_IMAGE_TO_PDF_SETTINGS,
+} from '../../src/lib/tools/image-to-pdf.ts';
 import {
 	hasPdfSignature,
 	loadPdfInfo,
@@ -20,6 +25,16 @@ import {
 	validateMergeFileCount,
 	validateTotalInputSize,
 } from '../../src/lib/tools/pdf.ts';
+import {
+	cleanJpeg,
+	EXTRA_MARKERS,
+	findInPdf,
+	imageStreams,
+	jpegWithExtras,
+	jpegWithoutImageData,
+	KEPT_MARKERS,
+	pageContents,
+} from '../fixtures/jpeg-extras.ts';
 
 const ENCRYPTED_PDF = path.join(
 	process.cwd(),
@@ -326,4 +341,118 @@ test('parsePageRanges: 記号の前後の空白は、これまでどおり無視
 		[1, 2],
 		[4, 5],
 	]);
+});
+
+// ---------------------------------------------------------------------------
+// 写真（JPEG）のページ（#1123、#1124）
+// ---------------------------------------------------------------------------
+
+const ORIENT_JPEG = new Uint8Array(
+	fs.readFileSync(
+		path.join(process.cwd(), 'tests/e2e/fixtures/image-to-pdf-orient6.jpg'),
+	),
+);
+
+test('mergePdfs: Orientation 1〜8 の JPEG は、/image-to-pdf/ と同じページの大きさ・向きで入る', async () => {
+	for (let orientation = 1; orientation <= 8; orientation++) {
+		const jpeg = jpegWithExtras(ORIENT_JPEG, { orientation });
+		const merged = await mergePdfs([
+			{ kind: 'image', name: 'photo.jpg', bytes: jpeg, mime: 'image/jpeg' },
+		]);
+		const reference = await buildImagePdf(
+			[{ name: 'photo.jpg', bytes: jpeg, mime: 'image/jpeg' }],
+			{ ...DEFAULT_IMAGE_TO_PDF_SETTINGS, pageSize: 'fit', margin: 'none' },
+		);
+		const page = (await PDFDocument.load(merged)).getPage(0).getSize();
+		// 保存画素は 64×48（96dpi 換算で 48×36pt）。5〜8 は縦横が入れ替わる
+		assert.deepEqual(
+			page,
+			orientation >= 5 ? { width: 36, height: 48 } : { width: 48, height: 36 },
+			`orientation ${orientation}`,
+		);
+		assert.deepEqual(
+			page,
+			(await PDFDocument.load(reference)).getPage(0).getSize(),
+		);
+		assert.deepEqual(
+			await pageContents(merged),
+			await pageContents(reference),
+			`orientation ${orientation}`,
+		);
+	}
+});
+
+test('mergePdfs: Orientation がない JPEG と PNG のページは、画素の大きさ・向きのまま', async () => {
+	const merged = await mergePdfs([
+		{
+			kind: 'image',
+			name: 'plain.jpg',
+			bytes: jpegWithExtras(ORIENT_JPEG, { orientation: null }),
+			mime: 'image/jpeg',
+		},
+		{ kind: 'image', name: 'tiny.png', bytes: TINY_PNG, mime: 'image/png' },
+	]);
+	const doc = await PDFDocument.load(merged);
+	assert.deepEqual(doc.getPage(0).getSize(), { width: 48, height: 36 });
+	assert.deepEqual(doc.getPage(1).getSize(), { width: 0.75, height: 0.75 });
+	const contents = await pageContents(merged);
+	assert.match(contents[0], /^q\n48 0 0 36 0 0 cm\n/);
+	assert.match(contents[1], /^q\n0\.75 0 0 0\.75 0 0 cm\n/);
+});
+
+test('mergePdfs: JPEG は再圧縮せず、写真の付帯情報（EXIF・XMP・IPTC・コメント・画像の後ろのデータ）は出力のどこにも入らない', async () => {
+	const merged = await mergePdfs([
+		{ kind: 'pdf', name: 'a.pdf', bytes: await makePdf(2) },
+		{
+			kind: 'image',
+			name: 'photo.jpg',
+			bytes: jpegWithExtras(ORIENT_JPEG, { colorSegments: true }),
+			mime: 'image/jpeg',
+		},
+	]);
+	assert.deepEqual(await findInPdf(merged, Object.values(EXTRA_MARKERS)), []);
+	assert.deepEqual(await findInPdf(merged, ['Exif', 'ns.adobe.com']), []);
+	// 色の再現に要る情報は残り、画像のデータは入力のまま
+	assert.deepEqual(await findInPdf(merged, Object.values(KEPT_MARKERS)), [
+		KEPT_MARKERS.icc,
+	]);
+	const images = await imageStreams(merged);
+	const tail = cleanJpeg(ORIENT_JPEG).subarray(2);
+	assert.equal(
+		images.filter((image) =>
+			Buffer.from(image.subarray(image.length - tail.length)).equals(
+				Buffer.from(tail),
+			),
+		).length,
+		1,
+	);
+});
+
+test('mergePdfs: 画像として読めない JPEG は、ファイル名つきの日本語のエラーになる', async () => {
+	await assert.rejects(
+		mergePdfs([
+			{
+				kind: 'image',
+				name: 'broken.jpg',
+				bytes: Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0x00, 0x02),
+				mime: 'image/jpeg',
+			},
+		]),
+		/broken\.jpg: 画像を読み込めませんでした/,
+	);
+});
+
+test('mergePdfs: 画像のデータまでたどれない JPEG は、ファイル名つきのエラーにして PDF を作らない', async () => {
+	await assert.rejects(
+		mergePdfs([
+			{ kind: 'pdf', name: 'a.pdf', bytes: await makePdf(1) },
+			{
+				kind: 'image',
+				name: 'empty.jpg',
+				bytes: jpegWithoutImageData(),
+				mime: 'image/jpeg',
+			},
+		]),
+		/empty\.jpg: 画像を読み込めませんでした/,
+	);
 });

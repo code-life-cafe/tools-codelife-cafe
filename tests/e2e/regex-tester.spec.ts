@@ -506,7 +506,6 @@ test.describe('Regex Tester Tool', () => {
 		await page.setViewportSize({ width: 1280, height: 900 });
 
 		const textarea = page.locator('#regex-test-string-textarea');
-		const overlay = page.locator('#highlight-overlay');
 
 		// 縦スクロールバーが出るのに十分な行数、かつ横スクロールも発生する長さの行を用意する
 		await textarea.fill(
@@ -520,12 +519,20 @@ test.describe('Regex Tester Tool', () => {
 		// textarea（フォームコントロール）とoverlay（div）はブラウザ内部の
 		// サブピクセル丸めが異なるため、数px程度の差は許容する。
 		const PIXEL_TOLERANCE_PX = 20;
-		const [textareaClientWidth, overlayClientWidth] = await Promise.all([
-			textarea.evaluate((el) => el.clientWidth),
-			overlay.evaluate((el) => el.clientWidth),
-		]);
+		// 2つの幅は、同じ瞬間に読む（1回の evaluate）。表示幅を変えた直後は本文の幅がしばらく動くので、
+		// 別々に読むと、読み取りの間に進んだぶんが2つの幅の差に見えてしまう（#1097）
+		const widths = await page.evaluate(() => {
+			const width = (selector: string) =>
+				(document.querySelector(selector) as HTMLElement).clientWidth;
+			return {
+				textarea: width('#regex-test-string-textarea'),
+				overlay: width('#highlight-overlay'),
+			};
+		});
+		expect(widths.textarea).toBeGreaterThan(0);
 		expect(
-			Math.abs(textareaClientWidth - overlayClientWidth),
+			Math.abs(widths.textarea - widths.overlay),
+			`入力欄 ${widths.textarea}px / 重ね書き ${widths.overlay}px`,
 		).toBeLessThanOrEqual(PIXEL_TOLERANCE_PX);
 
 		// テキストエリアを横方向の最右端まで移動する
@@ -541,14 +548,23 @@ test.describe('Regex Tester Tool', () => {
 		// evaluate() はブラウザ内で独立実行されるため、外側の定数は
 		// 使わずNode側で比較する。
 		await expect(async () => {
-			const [textareaEndGap, overlayScrollLeft, overlayMaxScrollLeft] =
-				await Promise.all([
-					textarea.evaluate(
-						(el) => el.scrollWidth - (el.scrollLeft + el.clientWidth),
-					),
-					overlay.evaluate((el) => el.scrollLeft),
-					overlay.evaluate((el) => el.scrollWidth - el.clientWidth),
-				]);
+			// ここも、3つの値を同じ瞬間に読む（#1097）
+			const { textareaEndGap, overlayScrollLeft, overlayMaxScrollLeft } =
+				await page.evaluate(() => {
+					const textareaEl = document.querySelector(
+						'#regex-test-string-textarea',
+					) as HTMLElement;
+					const overlayEl = document.querySelector(
+						'#highlight-overlay',
+					) as HTMLElement;
+					return {
+						textareaEndGap:
+							textareaEl.scrollWidth -
+							(textareaEl.scrollLeft + textareaEl.clientWidth),
+						overlayScrollLeft: overlayEl.scrollLeft,
+						overlayMaxScrollLeft: overlayEl.scrollWidth - overlayEl.clientWidth,
+					};
+				});
 			expect(textareaEndGap).toBeLessThanOrEqual(PIXEL_TOLERANCE_PX);
 			expect(
 				Math.abs(overlayScrollLeft - overlayMaxScrollLeft),

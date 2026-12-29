@@ -1,3 +1,4 @@
+import { JSON_SYNTAX_ERROR_CASES } from '../fixtures/json-syntax-errors';
 import { expect, test } from './fixtures/base';
 
 test.describe('JSON diff（構造比較）', () => {
@@ -73,6 +74,18 @@ test.describe('JSON diff（構造比較）', () => {
 		await expect(page.getByTestId('json-diff-status')).toContainText(
 			'差分はありません',
 		);
+	});
+
+	test('書き間違いの種類によらず、位置（行・列）を表示する（#1133）', async ({
+		page,
+	}) => {
+		await page.getByLabel('変更後のJSON').fill('{"a":1}');
+		for (const item of JSON_SYNTAX_ERROR_CASES) {
+			await page.getByLabel('変更前のJSON').fill(item.input);
+			await expect(page.getByRole('alert'), item.name).toContainText(
+				`変更前: JSONの構文エラーです（${item.line}行目 ${item.column}文字目付近）。`,
+			);
+		}
 	});
 
 	test('構文エラーは入力欄ごとに位置付きで表示する', async ({ page }) => {

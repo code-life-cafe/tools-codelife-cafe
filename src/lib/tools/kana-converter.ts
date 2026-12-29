@@ -561,13 +561,13 @@ export function romajiToKana(
 	text: string,
 	target: 'hiragana' | 'katakana' = 'hiragana',
 ): string {
-	if (!/[A-Z]/.test(text)) return convertRomajiRun(text, target);
+	if (!UPPERCASE_LETTER.test(text)) return convertRomajiRun(text, target);
 	// 大文字を含む語は、語の全体をかなにできるときだけ変換する（TOKYO → ときょ、Yamada → やまだ）。
 	// かなにできない字が残る語（ABC・NHK・iPhone など）は略語や英語とみなし、そのまま残す。
 	// 「-」は長音の書き方でもあるので、「-」でつないだ語（Tokyo-NHK など）は1つの語として扱う
 	return text.replace(ROMAJI_WORD, (word) => {
 		const converted = convertRomajiRun(word, target);
-		return /[A-Z]/.test(word) && UNCONVERTED_LETTER.test(converted)
+		return UPPERCASE_LETTER.test(word) && UNCONVERTED_LETTER.test(converted)
 			? word
 			: converted;
 	});
@@ -577,6 +577,8 @@ export function romajiToKana(
 const ROMAJI_WORD = /[A-Za-z\u00c0-\u017f'-]+/g;
 // かなにできずに残った英字（é などの、符号つきの字を含む）
 const UNCONVERTED_LETTER = /\p{Script=Latin}/u;
+// 大文字（É・Ü などの、符号つきの字を含む）
+const UPPERCASE_LETTER = /\p{Lu}/u;
 
 function convertRomajiRun(
 	text: string,

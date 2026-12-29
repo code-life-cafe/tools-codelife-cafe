@@ -32,7 +32,10 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { reportAssetLoadFailure } from '@/lib/asset-load-error';
+import {
+	dismissAssetLoadNotice,
+	reportAssetLoadFailure,
+} from '@/lib/asset-load-error';
 import { downloadBlob } from '@/lib/download';
 import { useSharedUrlOpenTracking } from '@/lib/hooks/useSharedUrlOpenTracking';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
@@ -122,6 +125,7 @@ export default function SqlFormatter() {
 			const fn = await loadFormatSql();
 			setFormatSql(() => fn);
 			setLoadError(null);
+			dismissAssetLoadNotice();
 			return fn;
 		} catch {
 			setLoadError(reportAssetLoadFailure());
