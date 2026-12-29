@@ -7,10 +7,12 @@ import {
 	adaptiveBinarize,
 	addMargin,
 	binarize,
+	DARK_BACKGROUND_STEP,
 	dilate3,
 	erode3,
 	type GrayImage,
 	grayToRgba,
+	hasTransparency,
 	invert,
 	limitPixels,
 	MAX_RESTORE_PIXELS,
@@ -31,6 +33,7 @@ import {
 	renderQr,
 	saltPepperQr,
 	whiteGapsQr,
+	whiteOnTransparentQr,
 } from '../helpers/qr-damage.ts';
 
 function gray(width: number, height: number, values: number[]): GrayImage {
@@ -53,6 +56,39 @@ describe('rgbaToGray / grayToRgba', () => {
 		]);
 		const g = rgbaToGray(rgba, 2, 2);
 		assert.deepEqual([...g.data], [76, 150, 29, 255]);
+	});
+
+	test('背景の明るさを指定すると、透明部分をその明るさに重ねる（0 は黒い背景。#1089）', () => {
+		const rgba = Uint8ClampedArray.from([
+			// 不透明な白、透明、半透明（約50%）の白、不透明な黒
+			255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 128, 0, 0, 0, 255,
+		]);
+		assert.deepEqual([...rgbaToGray(rgba, 2, 2, 0).data], [255, 0, 128, 0]);
+		// 白い背景（既定）では、白で描いた部分と透明部分の区別がなくなる
+		assert.deepEqual([...rgbaToGray(rgba, 2, 2).data], [255, 255, 255, 0]);
+		assert.deepEqual(
+			[...rgbaToGray(rgba, 2, 2, 255).data],
+			[...rgbaToGray(rgba, 2, 2).data],
+		);
+	});
+
+	test('hasTransparency: 透明・半透明の画素が1つでもあれば true（#1089）', () => {
+		const opaque = Uint8ClampedArray.from([0, 0, 0, 255, 255, 255, 255, 255]);
+		assert.equal(hasTransparency(opaque), false);
+		assert.equal(
+			hasTransparency(Uint8ClampedArray.from([0, 0, 0, 255, 9, 9, 9, 254])),
+			true,
+		);
+		assert.equal(
+			hasTransparency(Uint8ClampedArray.from([0, 0, 0, 0, 9, 9, 9, 255])),
+			true,
+		);
+		// 色の値が 255 未満でも、alpha が 255 なら透明ではない
+		assert.equal(
+			hasTransparency(Uint8ClampedArray.from([1, 2, 3, 255])),
+			false,
+		);
+		assert.equal(hasTransparency(new Uint8ClampedArray(0)), false);
 	});
 
 	test('幅・高さとデータの長さが合わない場合はエラー', () => {
@@ -247,6 +283,65 @@ describe('runRestore（デコーダーを差し替えて確認）', () => {
 		assert.equal(outcome.attempts[0].found, false);
 	});
 
+	test('黒い背景に重ねた画像を渡すと、13通りの後に「黒い背景に重ねる」を試す（#1089）', async () => {
+		const progress: string[] = [];
+		const seen: number[] = [];
+		const outcome = await runRestore(
+			uniform(10, 10, 255),
+			async (img) => {
+				// 手法に渡った画像の左上の明るさ（どちらの画像から作ったかの目印）
+				seen.push(img.data[0]);
+				return [];
+			},
+			{
+				onDark: uniform(10, 10, 0),
+				onProgress: (p) => progress.push(`${p.index + 1}/${p.total}`),
+			},
+		);
+		assert.equal(outcome.status, 'failed');
+		assert.equal(outcome.attempts.length, RESTORE_STEPS.length + 1);
+		assert.deepEqual(outcome.attempts.at(-1), {
+			id: 'dark-background',
+			label: '黒い背景に重ねる',
+			found: false,
+		});
+		assert.equal(DARK_BACKGROUND_STEP.id, 'dark-background');
+		assert.ok(
+			!RESTORE_STEPS.some((s) => s.id === DARK_BACKGROUND_STEP.id),
+			'13通りの一覧には入れない',
+		);
+		assert.equal(progress[0], '1/14');
+		assert.equal(progress.at(-1), '14/14');
+		// 最初の手法（元の画像）は白い背景の画像から、最後の手法は黒い背景の画像から作る
+		assert.equal(seen[0], 255);
+		assert.equal(seen.length, 14);
+	});
+
+	test('黒い背景に重ねた画像を渡さなければ（透明部分のない画像）、13通りだけを試す（#1089）', async () => {
+		const progress: string[] = [];
+		const outcome = await runRestore(uniform(10, 10, 255), async () => [], {
+			onProgress: (p) => progress.push(`${p.index + 1}/${p.total}`),
+		});
+		assert.equal(outcome.status, 'failed');
+		assert.equal(outcome.attempts.length, 13);
+		assert.equal(progress.at(-1), '13/13');
+	});
+
+	test('上限を超える画像は、黒い背景に重ねた画像も縮小してから渡す（#1089）', async () => {
+		const sizes: number[] = [];
+		await runRestore(
+			uniform(20, 20, 255),
+			async (img) => {
+				sizes.push(img.width * img.height);
+				return [];
+			},
+			{ steps: [], onDark: uniform(1700, 1700, 0) },
+		);
+		assert.equal(sizes.length, 1);
+		// 余白を足した後の画素数なので、上限に余白ぶんを見込む
+		assert.ok(sizes[0] <= MAX_RESTORE_PIXELS * 1.4, String(sizes[0]));
+	});
+
 	test('上限を超える画像は縮小してから各手法へ渡す', async () => {
 		const sizes: number[] = [];
 		await runRestore(
@@ -316,5 +411,43 @@ describe('実際の zxing-wasm での読み取り（回帰）', () => {
 	test('QRコードを含まない画像は failed', async () => {
 		const outcome = await runRestore(uniform(120, 120, 200), decode);
 		assert.equal(outcome.status, 'failed');
+	});
+
+	test('透明な背景に白で描いたQR: 白い背景に重ねた画像だけでは読めず、黒い背景に重ねた画像を渡すと読める（#1089）', async () => {
+		const { rgba, width, height } = whiteOnTransparentQr();
+		assert.equal(hasTransparency(rgba), true);
+		const onWhite = rgbaToGray(rgba, width, height);
+		assert.ok(
+			onWhite.data.every((v) => v === 255),
+			'前提: 白い背景に重ねると全面が白になる',
+		);
+		const before = await runRestore(onWhite, decode);
+		assert.equal(before.status, 'failed', '前提: 13通りでは読めない');
+
+		const outcome = await runRestore(onWhite, decode, {
+			onDark: rgbaToGray(rgba, width, height, 0),
+		});
+		assert.equal(outcome.status, 'success');
+		if (outcome.status !== 'success') return;
+		assert.deepEqual(outcome.texts, [DAMAGED_QR_TEXT]);
+		assert.equal(outcome.step.id, 'dark-background');
+		assert.equal(outcome.step.label, '黒い背景に重ねる');
+		assert.equal(outcome.attempts.length, 14);
+		// 補正後の画像は、白い地に黒のQRコード（四隅は白い余白）
+		assert.equal(outcome.image.data[0], 255);
+		assert.ok(outcome.image.data.includes(0));
+	});
+
+	test('透明な背景に黒で描いたQRは、これまでどおり元の画像で読める（黒い背景の手法まで進まない。#1089）', async () => {
+		const { rgba, width, height } = whiteOnTransparentQr();
+		// 白で描いた部分を黒にする（alpha はそのまま）
+		for (let i = 0; i < rgba.length; i += 4) rgba.fill(0, i, i + 3);
+		const outcome = await runRestore(rgbaToGray(rgba, width, height), decode, {
+			onDark: rgbaToGray(rgba, width, height, 0),
+		});
+		assert.equal(outcome.status, 'success');
+		if (outcome.status !== 'success') return;
+		assert.equal(outcome.step.id, 'original');
+		assert.deepEqual(outcome.texts, [DAMAGED_QR_TEXT]);
 	});
 });

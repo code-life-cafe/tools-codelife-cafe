@@ -3,6 +3,8 @@
  * 追加・削除・変更をJSONパス付きで返す（純粋関数）。
  */
 
+import { findJsonErrorPosition } from './json-error-position.ts';
+
 /** 入力1つあたりの文字数の上限 */
 export const MAX_INPUT_LENGTH = 1_000_000;
 /** ネストの深さの上限（再帰でスタックを使い切らないため） */
@@ -85,6 +87,13 @@ function exceedsDepth(root: JsonValue, limit: number): boolean {
 }
 
 function describeSyntaxError(text: string, error: unknown): string {
+	// 位置は入力のテキストから求める。JSON.parse のエラー文はブラウザごとに形が違い、
+	// 位置が入らないものもある（#1133）。
+	const found = findJsonErrorPosition(text);
+	if (found) {
+		return `JSONの構文エラーです（${found.line}行目 ${found.column}文字目付近）。`;
+	}
+	// 念のための予備（自前の読み取りが間違いを見つけられなかったとき）
 	const message = error instanceof Error ? error.message : String(error);
 	const match = /position (\d+)/.exec(message);
 	if (match) {
@@ -94,7 +103,6 @@ function describeSyntaxError(text: string, error: unknown): string {
 		const column = position - (before.lastIndexOf('\n') + 1) + 1;
 		return `JSONの構文エラーです（${line}行目 ${column}文字目付近）。`;
 	}
-	// Firefox は「at line 2 column 5 of the JSON data」の形式で位置を返す
 	const lineColumn = /line (\d+) column (\d+)/.exec(message);
 	if (lineColumn) {
 		return `JSONの構文エラーです（${lineColumn[1]}行目 ${lineColumn[2]}文字目付近）。`;

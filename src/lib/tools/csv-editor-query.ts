@@ -1,6 +1,6 @@
 import Papa from 'papaparse';
 import { exceedsMaxCharacters } from '../string-length.ts';
-import { exportCsv, getColumnLabel } from './csv-editor.ts';
+import { getColumnLabel } from './csv-editor.ts';
 import { type Column, type FilterOperator, queryRows } from './table-query.ts';
 
 export const MAX_CSV_QUERY_TEXT = 100_000;
@@ -187,10 +187,10 @@ export function queryCsv(input: CsvQueryInput): CsvQueryOutput {
 	});
 	const outputRows = indices.map((i) => data[i]);
 	return {
-		result: exportCsv(
-			{ rows: header ? [header, ...outputRows] : outputRows, colCount: width },
+		// 末尾改行を維持する仕様のため、最後の空の行を "" に直す exportCsv は使わない（#1131）
+		result: Papa.unparse(header ? [header, ...outputRows] : outputRows, {
 			delimiter,
-		),
+		}),
 		inputRows,
 		outputRows: outputRows.length,
 		columns: width,

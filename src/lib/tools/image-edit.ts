@@ -10,7 +10,11 @@ import {
 	FILE_SIZE_LIMITS_MB,
 } from '../constants.ts';
 import { downloadBlob } from '../download.ts';
-import { mimeForFormat } from '../image-canvas.ts';
+import {
+	mimeForFormat,
+	resolveEncodedFormat,
+	WEBP_FALLBACK_NOTICE,
+} from '../image-canvas.ts';
 import { buildZip, dedupeZipNames } from './zip.ts';
 
 export { mimeForFormat };
@@ -287,7 +291,10 @@ export async function applyEdit(
 
 	const canvas = renderEditedCanvas(bitmap, edit);
 	const blob = await encodeEditedCanvas(canvas, edit.output, edit.quality);
-	const fileName = buildEditedFilename(originalName, edit.output);
+	// WebP を書き出せないブラウザは PNG を返す。名前は実際の形式から付ける（#1134）
+	const encoded = resolveEncodedFormat(blob, edit.output);
+	if (encoded !== edit.output) warnings.push(WEBP_FALLBACK_NOTICE);
+	const fileName = buildEditedFilename(originalName, encoded);
 
 	return { fileName, blob, warnings };
 }
