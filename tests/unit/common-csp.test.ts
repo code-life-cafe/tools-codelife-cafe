@@ -39,15 +39,17 @@ test('共通CSPの許可は使っている配信元・計測だけ（#751 で js
 });
 
 test('専用CSPのページでも補強した制限が外れない', () => {
-	// /transcribe は共通CSPに専用CSPが連結される（両方が適用される）。
+	// /transcribe・/mermaid は共通CSPを解除して専用CSPだけを設定する。専用側が同じ制限を持つ。
 	const transcribe =
 		pagesHeadersForPath(headers, '/transcribe').get(
 			'Content-Security-Policy',
 		) ?? '';
 	for (const directive of REQUIRED) {
-		assert.ok(transcribe.includes(directive), `/transcribe: ${directive}`);
+		assert.ok(
+			directives(transcribe).includes(directive),
+			`/transcribe: ${directive}`,
+		);
 	}
-	// /mermaid は共通CSPを解除して専用CSPだけを設定する。専用側が同じ制限を持つ。
 	const mermaid =
 		pagesHeadersForPath(headers, '/mermaid').get('Content-Security-Policy') ??
 		'';

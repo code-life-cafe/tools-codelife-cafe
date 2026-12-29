@@ -1,11 +1,14 @@
 // csp.ts — /transcribe に適用する追加 Content-Security-Policy
 //
-// なぜページ単位で meta を出すのか:
-// - `public/_headers` はサイト全体に効くが、Cloudflare Pages でしか適用されない。
-//   ローカルプレビュー（astro preview）と Playwright の E2E では効かないため、
-//   「/transcribe だけ connect-src を self に絞る」ことを実際に検証できない。
-// - meta の CSP はヘッダーの CSP と **両方が独立に適用される**（＝積集合）。
-//   したがってここで絞れば、本番でも実効的に厳しい方が勝つ。
+// 同じ内容を2か所で配る:
+// - 本番: `public/_headers` の /transcribe。共通の CSP を解除し、この内容に
+//   `frame-ancestors 'self'`（meta では働かない）を足したものだけを配る。共通の CSP と
+//   重ねると、media-src のない共通側の `default-src 'self'` が blob の音声を止め、
+//   長さの事前確認が働かなくなる（#1145）。
+// - ページの meta: ローカルプレビュー（astro preview）と E2E では `_headers` が効かないため、
+//   こちらが実効ポリシーになる。
+// ヘッダーとの一致と、共通の CSP より緩いのが blob の音声だけであることは、
+// tests/unit/transcribe-csp.test.ts が見張る。
 //
 // 許可する追加通信は同一オリジンのみ:
 //   - `/models/transcribe/**`（Cloudflare 経由で R2）
@@ -25,7 +28,10 @@ export const TRANSCRIBE_CSP = [
 	"connect-src 'self'",
 	"worker-src 'self' blob:",
 	"child-src 'self' blob:",
+	// child-src の blob: は Worker のため。iframe には許さない
+	"frame-src 'self'",
 	"manifest-src 'self'",
+	"object-src 'none'",
 	"base-uri 'self'",
 	"form-action 'self'",
 ].join('; ');

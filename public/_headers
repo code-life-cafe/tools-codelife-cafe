@@ -11,14 +11,17 @@
   Cross-Origin-Embedder-Policy: credentialless
 
 # /transcribe（ローカル文字起こし）は「音声・テキストを一切外部へ出さない」ことが不変条件のため、
-# サイト共通ポリシーより厳しい CSP を重ねる（connect-src を self に限定し、jsDelivr / Hugging Face /
-# 計測エンドポイントへの接続を塞ぐ）。ページ側でも同等の meta を出力しており、
-# astro preview / E2E ではそちらが実効ポリシーになる（src/lib/transcribe/csp.ts が正本）。
+# サイト共通ポリシーより厳しい CSP にする（connect-src を self に限定し、jsDelivr / Hugging Face /
+# 計測エンドポイントへの接続を塞ぐ）。複数ルールの同名ヘッダーは連結され、共通 CSP の default-src が
+# blob の音声（長さの事前確認）を止めるため、共通 CSP を解除してから設定する（#1145）。
+# 内容は src/lib/transcribe/csp.ts（ページの meta と同じ）に frame-ancestors を足したもの。
 /transcribe
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
 
 /transcribe/*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
 
 # Mermaid は HTML ラベル・CSS url() を含め、外部画像を CSP で遮断する（#650）。
 # 複数ルールの同名ヘッダーは連結されるため、共通 CSP を解除してから設定する。
