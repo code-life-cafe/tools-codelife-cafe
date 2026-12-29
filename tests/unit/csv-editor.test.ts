@@ -7,6 +7,7 @@ import {
 	getColumnLabel,
 	parseCsv,
 } from '../../src/lib/tools/csv-editor.ts';
+import { queryCsv } from '../../src/lib/tools/csv-editor-query.ts';
 
 test('decodeCsvBytes: Shift-JISの再現バイト列を文字化けせず読み込む（#615）', () => {
 	const bytes = Uint8Array.from([0x6e, 0x61, 0x6d, 0x65, 0x0a, 0x82, 0xa0]);
@@ -146,4 +147,122 @@ test('exportCsv: 列追加後のデータから列数不整合や不要な末尾
 	// Papa.unparse が各行を正しくクオート/カンマ出力し、不正な行数・列数にならないこと
 	assert.ok(output.includes('A,B,C,D'));
 	assert.ok(output.includes('1,2,3,'));
+});
+
+test('parseCsv: 最後の改行（LF・CRLF・CR）で空の行を増やさない（#1131）', () => {
+	const expected = [
+		['a', 'b'],
+		['1', '2'],
+	];
+	for (const eol of ['\n', '\r\n', '\r']) {
+		const body = `a,b${eol}1,2`;
+		assert.deepEqual(parseCsv(body).data.rows, expected);
+		assert.deepEqual(parseCsv(body + eol).data, {
+			rows: expected,
+			colCount: 2,
+		});
+	}
+	assert.deepEqual(parseCsv('a\tb\n1\t2\n', '\t').data.rows, expected);
+	assert.deepEqual(parseCsv('a\n').data.rows, [['a']]);
+});
+
+test('parseCsv: 元のファイルにある空の行・空のセル・引用符の中の改行は残す（#1131）', () => {
+	const cases: [string, string[][]][] = [
+		// 途中の空行と、最後の改行の前にある空行
+		[
+			'a,b\n\n1,2\n',
+			[
+				['a', 'b'],
+				['', ''],
+				['1', '2'],
+			],
+		],
+		[
+			'a,b\n1,2\n\n',
+			[
+				['a', 'b'],
+				['1', '2'],
+				['', ''],
+			],
+		],
+		// 区切り文字だけの行
+		[
+			'a,b\n,\n',
+			[
+				['a', 'b'],
+				['', ''],
+			],
+		],
+		[
+			'a,b\n,',
+			[
+				['a', 'b'],
+				['', ''],
+			],
+		],
+		// 引用符で書かれた空のセル（1列）
+		['a\n""', [['a'], ['']]],
+		['a\n""\n', [['a'], ['']]],
+		// 最後のセルの中の改行
+		[
+			'a,b\n1,"2\n"',
+			[
+				['a', 'b'],
+				['1', '2\n'],
+			],
+		],
+		[
+			'a,b\n1,"2\n"\n',
+			[
+				['a', 'b'],
+				['1', '2\n'],
+			],
+		],
+	];
+	for (const [text, rows] of cases)
+		assert.deepEqual(parseCsv(text).data.rows, rows, JSON.stringify(text));
+});
+
+test('parseCsv & exportCsv: 変えずに保存して読み直しても、行の数が変わらない（#1131）', () => {
+	for (const text of [
+		'a,b\r\n1,2\r\n',
+		'a,b\n1,2\n\n',
+		'a,b\n,\n',
+		'a\n1\n',
+		// 1列で最後が空の行。改行だけで終わると、読み直したときに行が消える
+		'a\n\n',
+		'a\n""',
+	]) {
+		const { data } = parseCsv(text);
+		assert.deepEqual(
+			parseCsv(exportCsv(data)).data,
+			data,
+			JSON.stringify(text),
+		);
+	}
+	assert.equal(exportCsv(parseCsv('a,b\r\n1,2\r\n').data), 'a,b\r\n1,2');
+	assert.equal(exportCsv(parseCsv('a\n\n').data), 'a\r\n""');
+});
+
+test('queryCsv（WebMCP）: 空行と末尾改行を維持する仕様は変えない（#1131）', () => {
+	const query = (text: string) =>
+		queryCsv({
+			text,
+			format: 'csv',
+			hasHeader: true,
+			filterColumn: '',
+			filterOperator: 'none',
+			filterValue: '',
+			filterCompare: 'text',
+			sortColumn: '',
+			sortDirection: 'asc',
+			sortCompare: 'text',
+		});
+	assert.deepEqual(query('a,b\n1,2\n'), {
+		result: 'a,b\r\n1,2\r\n,',
+		inputRows: 2,
+		outputRows: 2,
+		columns: 2,
+	});
+	assert.equal(query('a\n1\n').result, 'a\r\n1\r\n');
 });

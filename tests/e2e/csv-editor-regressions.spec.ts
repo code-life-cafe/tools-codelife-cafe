@@ -424,6 +424,22 @@ test.describe('保存の文字コードとファイル名（#1105）', () => {
 		);
 	});
 
+	test('最後が改行で終わる CSV を読み込んでも空の行が増えず、変えずに保存すると行の数が同じ（#1131）', async ({
+		page,
+	}) => {
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'trailing.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from('name,price\r\napple,100\r\npear,200\r\n', 'utf-8'),
+		});
+		await expect(page.getByText('全 2 行中 2 行表示 (2 列)')).toBeVisible();
+		await expect(page.locator('table tbody input[type="text"]')).toHaveCount(4);
+		const saved = await save(page);
+		expect(saved.bytes.toString('utf-8')).toBe(
+			'name,price\r\napple,100\r\npear,200',
+		);
+	});
+
 	test('貼り付けたテキストは、Excel で開ける BOM 付きの UTF-8 で edited.csv に保存する', async ({
 		page,
 	}) => {
