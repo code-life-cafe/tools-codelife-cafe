@@ -155,6 +155,10 @@ wrangler r2 bucket cors set codelife-models --file scripts/r2-cors.json
 限定しています。クロスオリジンの `models.tools.codelife.cafe` を直接叩く方式はこれと両立しないため、
 **同一オリジン `/models/transcribe/**` 経由で R2 をプロキシ**します。
 
+CSP の内容は `src/lib/transcribe/csp.ts` が正本で、ページの meta と `public/_headers` の両方で配ります。`_headers` では
+共通の CSP を解除してから設定します。重ねると、共通側の `default-src 'self'` が blob の音声（デコード前の長さの確認に使う）を
+止めるためです（#1145）。共通の CSP の制限を増やすときは、文字起こし用にも同じ制限を足します（unit が、緩いのは blob の音声だけであることを確かめます）。
+
 ### 3.1 配信パスの規約（revision を含める）
 
 モデルと ONNX Runtime WASM の配信 URL には、**内容を一意に決める識別子をパスへ含めます**。
