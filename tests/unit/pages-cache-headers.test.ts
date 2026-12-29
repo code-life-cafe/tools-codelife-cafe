@@ -10,6 +10,10 @@ import { pagesHeadersForPath } from '../helpers/pages-headers.ts';
 // 古い中身が利用者の端末に最長1年残る。成果物の全ファイルで、付く先を確かめる。
 const DIST = 'dist';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+// Cloudflare のエッジ（独自ドメインのゾーンのキャッシュ）には保存させない。長く持つのはブラウザだけにする。
+// Pages は _headers を 404 以外の応答（406・308・405）にも付けるので、エッジが持つと、
+// ファイルの中身でない応答が、ほかの利用者に最長1年返る。
+const EDGE_NO_STORE = 'no-store';
 // 名前の最後が「.ハッシュ8文字.拡張子」か「-ハッシュ8文字.拡張子」。
 // 見ているのは形だけで、末尾が8文字の語の名前（video-compress.js など）は、ハッシュがなくても通る。
 // 本物のハッシュも英小文字だけになりうるので、形を厳しくすると、変更と関係なく落ちる。
@@ -55,6 +59,15 @@ test('/_astro/ のファイルは、名前にハッシュが入り、確認し�
 		),
 		[],
 	);
+	assert.deepEqual(
+		files.filter(
+			(path) =>
+				pagesHeadersForPath(headers, path).get('CDN-Cache-Control') !==
+				EDGE_NO_STORE,
+		),
+		[],
+		'/_astro/ の応答は、エッジに保存させない',
+	);
 	// public/ からそのまま写すファイルの名前には、ハッシュが入らない
 	assert.equal(existsSync('public/_astro'), false);
 	// 無い URL にこの指定が付かないのは、Pages が 404 の Cache-Control を no-store に置き換えるため。
@@ -64,6 +77,36 @@ test('/_astro/ のファイルは、名前にハッシュが入り、確認し�
 		existsSync(join(DIST, '404.html')),
 		true,
 		'成果物に /404.html がない',
+	);
+});
+
+// ファイルが在っても無くても、/_astro/ の下の URL には同じ規則が当たる。Pages が自分で返す
+// 406・308・405 も、この形の URL への応答で、同じヘッダーが付く。
+test('/_astro/ の下は、ファイルでない URL でも、エッジに保存させない', async () => {
+	const headers = await readFile(join(DIST, '_headers'), 'utf8');
+	for (const url of [
+		'/_astro/',
+		'/_astro/index',
+		'/_astro/x/index/',
+		'/_astro/no-such-file.abcdefgh.js',
+		'/_astro/..%2fsw.js',
+	]) {
+		assert.equal(
+			pagesHeadersForPath(headers, url).get('CDN-Cache-Control'),
+			EDGE_NO_STORE,
+			url,
+		);
+	}
+	// エッジ向けの指定を、ほかのパスには広げない（HTML などの配り方は変えない）
+	const others = (await distPaths())
+		.filter((path) => !path.startsWith('/_astro/'))
+		.flatMap(urlsOf);
+	assert.deepEqual(
+		others.filter(
+			(url) =>
+				pagesHeadersForPath(headers, url).get('CDN-Cache-Control') !== null,
+		),
+		[],
 	);
 });
 

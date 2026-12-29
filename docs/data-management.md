@@ -186,6 +186,12 @@ runtime の取得に、`Content-Length` を前提にした処理を足さない�
 R2 のオブジェクトに付けている `Cache-Control`（配置スクリプトが `no-transform` 付きで書く）は、
 配信には使いません。runtime の Function は、ヘッダーをコードで組み立てます。
 
+**`/_astro/` のキャッシュ（Issue #1086）**: 名前に内容のハッシュが入る `/_astro/` のファイルも、
+ブラウザには同じ `immutable` で配ります（`public/_headers`）。ただし、Cloudflare のエッジ（独自ドメインの
+ゾーンのキャッシュ）には `CDN-Cache-Control: no-store` で保存させません。Pages は `_headers` を、
+ファイルの中身でない応答（406・308・405）にも付けます。エッジがそれを長く持つと、ほかの利用者にも
+同じ応答が返り、Pages の公開でも設定を戻しても消えません。外すときの注意は `public/_headers` のコメントにあります。
+
 transformers.js の `pipeline()` へ渡すモデル識別子も同じ `<model>/<revision>` です
 （`isValidHfModelId` の正規表現はスラッシュ1個までを許可するため、この形が通ります）。
 暗黙のパス変換には依存せず、すべてマニフェストから導出しています。
