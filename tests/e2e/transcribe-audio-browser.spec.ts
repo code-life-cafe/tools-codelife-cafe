@@ -7,6 +7,8 @@
 // 推論だけは Mock Worker に差し替える（実 Whisper モデルは CI へ持ち込まない）。
 // 音声ファイルはページ内で生成し、UI 経由で `audio-browser.ts` を実行させる。
 
+import { readFileSync } from 'node:fs';
+import { pagesHeadersForPath } from '../helpers/pages-headers';
 import { expect, test } from './fixtures/base';
 import {
 	delayAudioSrc,
@@ -325,4 +327,91 @@ test('解析中に別ファイルを選び直すと、旧ファイルの結果�
 	await slowExpect(page.getByText('長さ 0分03秒')).toBeVisible();
 	await slowExpect(page.getByText('長さ 0分05秒')).toHaveCount(0);
 	await slowExpect(page.getByTestId('transcribe-run')).toBeEnabled();
+});
+
+// ---------------------------------------------------------------------------
+// 本番と同じ配信ヘッダー（Issue #1145）
+// ---------------------------------------------------------------------------
+
+// astro preview は _headers を配信に適用しない。ページの meta の CSP だけを見ていると、
+// 本番のヘッダーが blob の音声を止めても気づけないので、成果物の _headers を文書の応答に当てる。
+test.describe('本番と同じヘッダーでの事前確認（dist/_headers）', () => {
+	test.beforeEach(async ({ page }) => {
+		await page.route('**/transcribe/', async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({
+				response,
+				headers: {
+					...response.headers(),
+					...Object.fromEntries(
+						pagesHeadersForPath(
+							readFileSync('dist/_headers', 'utf8'),
+							'/transcribe/',
+						),
+					),
+				},
+			});
+		});
+		await page.addInitScript(() => {
+			Object.assign(window, { __cspViolations: [] });
+			document.addEventListener('securitypolicyviolation', (event) => {
+				(
+					window as unknown as { __cspViolations: string[] }
+				).__cspViolations.push(
+					`${event.effectiveDirective} ${event.blockedURI}`,
+				);
+			});
+		});
+		await installMock(page, 'ok', [RESOURCE_PROBE]);
+		const response = await page.goto('/transcribe/');
+		expect(response?.headers()['content-security-policy']).toContain(
+			"frame-ancestors 'self'",
+		);
+	});
+
+	const violations = (page: import('@playwright/test').Page) =>
+		page.evaluate(
+			() =>
+				(window as unknown as { __cspViolations: string[] }).__cspViolations,
+		);
+
+	test('選んだ時点で長さが表示され、文字起こしまで CSP 違反が出ない', async ({
+		page,
+	}) => {
+		await dropGeneratedWav(page, { seconds: 4 });
+		await slowExpect(page.getByText('長さ 0分04秒')).toBeVisible();
+
+		await page.getByTestId('transcribe-run').click();
+		await slowExpect(page.getByTestId('transcribe-segments')).toContainText(
+			'テストです',
+		);
+		expect(await violations(page)).toEqual([]);
+	});
+
+	test('15分を超えるファイルは、選んだ時点でエラーになる', async ({ page }) => {
+		await dropGeneratedWav(page, { seconds: 16 * 60 });
+		await slowExpect(page.getByTestId('transcribe-error')).toContainText(
+			'音声が長すぎます',
+		);
+		expect((await probe(page))?.ctxCreated).toBe(0);
+		expect(await violations(page)).toEqual([]);
+	});
+
+	test('メモリが足りない見込みなら、モデルの取得とデコードの前に止まる', async ({
+		page,
+	}) => {
+		await page.addInitScript(() => {
+			Object.defineProperty(navigator, 'deviceMemory', { value: 1 });
+		});
+		await page.reload();
+		await dropGeneratedWav(page, { seconds: 14 * 60 });
+		await slowExpect(page.getByText('長さ 14分00秒')).toBeVisible();
+
+		await page.getByTestId('transcribe-run').click();
+		await slowExpect(page.getByTestId('transcribe-error')).toContainText(
+			'必要メモリの見積もり',
+		);
+		expect((await probe(page))?.ctxCreated).toBe(0);
+		expect(await violations(page)).toEqual([]);
+	});
 });
