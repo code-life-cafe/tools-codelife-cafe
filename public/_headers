@@ -42,6 +42,27 @@
 /vendor/onnx-wasm/*
   Cache-Control: public, max-age=31536000, immutable
 
+# /_astro/ のファイルは、名前に内容のハッシュが入る（Astro のビルドが付ける）。同じ URL の中身は
+# 変わらないので、ブラウザは確認し直さずに1年使える。ハッシュのない名前のファイルを /_astro/ に置いてはいけない
+# （tests/unit/pages-cache-headers.test.ts が、成果物の全ファイルの名前の形を確かめる。見るのは形だけで、
+# 末尾が8文字の語の名前は見分けられない）。
+# ファイルがないときの 404 には付かない（Pages が Cache-Control を no-store に置き換える）。これは成果物に
+# /404.html があることが前提で、無いと Pages は無い URL にも /index.html を 200 で返し、それが1年残る。
+# 本体と一緒に、応答のほかのヘッダー（上の /* の CSP・COEP など）も利用者の端末に最長1年残る。
+# /_astro/ の応答に付くヘッダーを変えても、名前が変わらないファイルには、すぐには届かない。
+#
+# CDN-Cache-Control: no-store は、Cloudflare のエッジ（独自ドメインのゾーンのキャッシュ）に /_astro/ の応答を
+# 保存させない指定。長く持つのはブラウザだけにする（Issue #1086）。エッジは Cache-Control より先にこれを読み、
+# Cache-Control はそのままブラウザへ渡す。
+# - Pages は、ここのヘッダーを 404 以外の応答にも付ける（Accept-Encoding が identity を拒むときの 406、
+#   /index で終わるパスの 308、GET・HEAD 以外の 405）。エッジがそれを1年持つと、ほかの利用者にも同じ応答が返る。
+# - エッジのキャッシュは、Pages の公開でも、設定を戻しても消えない。
+# この指定を外すとき、ゾーンにキャッシュの規則（配信元の指定を上書きする Edge TTL など）を足すときは、
+# 406 などの応答がエッジに残らないことを、本番で確かめ直す。
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+  CDN-Cache-Control: no-store
+
 # AIエージェント向けディスカバリー（RFC 8288 Link ヘッダー）。
 # 機械可読リソース（llms.txt / Agent Skills index）の場所をトップページで通知する。
 /
