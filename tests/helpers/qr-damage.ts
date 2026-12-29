@@ -37,6 +37,24 @@ export function renderQr(
 	return { width: side, height: side, data };
 }
 
+/**
+ * 透明な背景に、白でモジュールを描いた画像（暗い背景に置くために作ったQRコード）。
+ * 透明部分があるので、RGBA（ImageData.data と同じ並び）で返す。
+ */
+export function whiteOnTransparentQr(text = DAMAGED_QR_TEXT): {
+	width: number;
+	height: number;
+	rgba: Uint8ClampedArray;
+} {
+	// モジュールの位置だけ 255 にした図から、白（不透明）と透明に塗り分ける
+	const mask = renderQr(text, { dark: 255, light: 0 });
+	const rgba = new Uint8ClampedArray(mask.data.length * 4);
+	for (let p = 0, i = 0; p < mask.data.length; p++, i += 4) {
+		if (mask.data[p] === 255) rgba.fill(255, i, i + 4);
+	}
+	return { width: mask.width, height: mask.height, rgba };
+}
+
 /** 線形合同法による決定論的な乱数（0以上1未満） */
 export function seededRandom(seed: number): () => number {
 	let state = seed >>> 0;

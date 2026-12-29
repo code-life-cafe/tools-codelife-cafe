@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { PDFDocument } from 'pdf-lib';
+import {
+	EXTRA_MARKERS,
+	findInPdf,
+	jpegWithExtras,
+} from '../fixtures/jpeg-extras.ts';
 import { expect, test } from './fixtures/base';
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'e2e', 'fixtures');
@@ -144,6 +149,25 @@ test.describe('画像→PDF変換', () => {
 			[36, 48],
 			[48, 36],
 		]);
+	});
+
+	test('写真の付帯情報は PDF に入らず、向きは見たままになる', async ({
+		page,
+	}) => {
+		await fileInput(page).setInputFiles({
+			name: 'photo.jpg',
+			mimeType: 'image/jpeg',
+			buffer: Buffer.from(
+				jpegWithExtras(new Uint8Array(fs.readFileSync(ORIENT6_JPG))),
+			),
+		});
+		await expect(list(page).getByRole('listitem')).toHaveCount(1);
+		const download = await convert(page);
+		const bytes = new Uint8Array(fs.readFileSync(await download.path()));
+		expect(await findInPdf(bytes, Object.values(EXTRA_MARKERS))).toEqual([]);
+		// 既定は A4・自動。見た目が縦長なので縦向きのページ
+		const [size] = await downloadedPageSizes(download);
+		expect(size[0]).toBeLessThan(size[1]);
 	});
 
 	test('1枚だけなら元のファイル名.pdf、余白20mmでA4縦の内側に収まる', async ({

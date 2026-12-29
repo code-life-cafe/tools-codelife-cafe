@@ -70,11 +70,17 @@ test.describe('ツールの解析ライブラリの遅延読み込み', () => {
 					.locator('main')
 					.getByText('機能を読み込めませんでした', { exact: false }),
 			).toBeVisible();
+			const notice = page.getByRole('alert').filter({
+				hasText: '必要なファイルを読み込めませんでした',
+			});
+			await expect(notice).toBeVisible();
 			restore();
 			await textarea.fill('select id from users where id = 1');
 			await expect(page.locator('.shimmer code')).toContainText(
 				'SELECT\n  id\nFROM\n  users\nWHERE\n  id = 1',
 			);
+			// 読み込めたあとは、再読み込みの案内を残さない（#1125）
+			await expect(notice).toHaveCount(0);
 		});
 
 		test('電話番号（単一）: 日本語のエラーを表示し、入力し直すと変換する', async ({

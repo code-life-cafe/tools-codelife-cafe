@@ -138,6 +138,33 @@ function buildGpsWebp(): Buffer {
 		...rational(35),
 		...rational(139),
 	];
+	return webpWithExif(tiff);
+}
+
+/** 回転情報（Orientation）の EXIF チャンクだけを持つ WebP */
+function buildOrientationWebp(orientation: number): Buffer {
+	const u16 = (v: number) => [v & 0xff, v >> 8];
+	const u32 = (v: number) => [...u16(v & 0xffff), ...u16(v >>> 16)];
+	return webpWithExif([
+		0x49,
+		0x49,
+		0x2a,
+		0x00,
+		...u32(8),
+		...u16(1),
+		...u16(0x0112),
+		...u16(3),
+		...u32(1),
+		...u16(orientation),
+		...u16(0),
+		...u32(0),
+	]);
+}
+
+/** EXIF チャンクだけを持つ WebP（画像データなし）を組み立てる */
+function webpWithExif(tiff: number[]): Buffer {
+	const u16 = (v: number) => [v & 0xff, v >> 8];
+	const u32 = (v: number) => [...u16(v & 0xffff), ...u16(v >>> 16)];
 	const chunk = (id: string, body: number[]) => [
 		...Buffer.from(id),
 		...u32(body.length),
@@ -233,6 +260,74 @@ test.describe('EXIF メタデータ閲覧・削除 (/exif)', () => {
 
 		expect(parseExif(cleaned).hasExif).toBe(false);
 		expect(await displayedSize(page, cleaned)).toEqual(before);
+	});
+
+	test('JPEG 以外だけを読み込んだときは、回転情報の注記とチェックボックスを出さない（#1089）', async ({
+		page,
+	}) => {
+		// WebP・TIFF は削除そのものができないので、「回転情報だけは残します」は当てはまらない
+		const webp = buildOrientationWebp(6);
+		expect(parseExif(webp).orientation).toBe(6);
+
+		await page.getByTestId('exif-input').setInputFiles({
+			name: 'rotated.webp',
+			mimeType: 'image/webp',
+			buffer: webp,
+		});
+		await expect(page.getByTestId('strip-button')).toBeVisible({
+			timeout: 10_000,
+		});
+		await expect(page.getByTestId('orientation-kept-note')).toHaveCount(0);
+		await expect(
+			page.getByRole('checkbox', { name: /回転情報も消す/ }),
+		).toHaveCount(0);
+	});
+
+	test('回転情報つきの JPEG と WebP を一緒に読み込むと、注記とチェックボックスを出す（#1089）', async ({
+		page,
+	}) => {
+		const { readFile } = await import('node:fs/promises');
+		await page.getByTestId('exif-input').setInputFiles([
+			{
+				name: 'rotated.webp',
+				mimeType: 'image/webp',
+				buffer: buildOrientationWebp(6),
+			},
+			{
+				name: 'rotated.jpg',
+				mimeType: 'image/jpeg',
+				buffer: await readFile(ORIENT6_JPG),
+			},
+		]);
+		await expect(page.getByTestId('orientation-kept-note')).toBeVisible({
+			timeout: 10_000,
+		});
+		await expect(
+			page.getByRole('checkbox', { name: /回転情報も消す/ }),
+		).not.toBeChecked();
+	});
+
+	test('「回転情報も消す」を選ぶと、「再圧縮しない」の注記を、再圧縮する説明に替える（#1089）', async ({
+		page,
+	}) => {
+		const lossless = page.getByText(
+			'削除は再圧縮せずメタデータ領域のみを除去するため画質は劣化しません',
+		);
+		const recompress = page.getByText(
+			'回転情報のある写真は、向きを画像そのものに反映するために再圧縮します',
+		);
+		await page.getByTestId('exif-input').setInputFiles(ORIENT6_JPG);
+		await expect(lossless).toBeVisible({ timeout: 10_000 });
+		await expect(recompress).toHaveCount(0);
+
+		const checkbox = page.getByRole('checkbox', { name: /回転情報も消す/ });
+		await checkbox.check();
+		await expect(recompress).toBeVisible();
+		await expect(lossless).toHaveCount(0);
+
+		await checkbox.uncheck();
+		await expect(lossless).toBeVisible();
+		await expect(recompress).toHaveCount(0);
 	});
 
 	for (const orientation of [2, 3, 4, 5, 6, 7, 8]) {

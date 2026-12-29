@@ -168,8 +168,11 @@ test('romajiToKana: かなにできない文字は残す', () => {
 	assert.equal(romajiToKana('q c'), 'q c');
 	// 既存のかなはそのまま（カタカナ出力でも入力のひらがなは変えない）
 	assert.equal(romajiToKana('ka か', 'katakana'), 'カ か');
-	// 小文字化で長さが変わる文字があっても位置がずれない
-	assert.equal(romajiToKana('İka'), 'İか');
+	// #1089: İ（U+0130）は大文字なので、かなにできない字が残る語としてそのまま残す（以前は「İか」）。
+	// İ は小文字にすると長さが変わる字で、以前はこの行が位置のずれを見張っていた。
+	// いまは İ を含む語が語ごとそのまま残るので、位置がずれても出力は変わらない（この2行では見張れない）
+	assert.equal(romajiToKana('İka'), 'İka');
+	assert.equal(romajiToKana('İka ka'), 'İka か');
 	assert.equal(romajiToKana(''), '');
 });
 
@@ -277,6 +280,19 @@ test('romajiToKana: 大文字を含む語は、全体をかなにできるとき
 	assert.equal(romajiToKana('Aé'), 'Aé');
 	assert.equal(romajiToKana('Café'), 'Café');
 	assert.equal(romajiToKana('ÉCOLE'), 'ÉCOLE');
+});
+
+test('romajiToKana: 符号つきの大文字（É・Ü など）で始まる語も、大文字を含む語として扱う（#1089）', () => {
+	// 以前は ASCII の大文字（A〜Z）だけを見ていたので、École は「Écおぇ」になっていた
+	assert.equal(romajiToKana('École'), 'École');
+	assert.equal(romajiToKana('Über'), 'Über');
+	assert.equal(romajiToKana('Ña'), 'Ña');
+	// 語ごとに決める（小文字だけの語は、これまでどおり変換できるところまで変換する）
+	assert.equal(romajiToKana('École no namae'), 'École の なまえ');
+	assert.equal(romajiToKana('école'), 'écおぇ');
+	// 全体をかなにできる語は、符号つきの大文字で始まっても変換する
+	assert.equal(romajiToKana('Ōsaka'), 'おーさか');
+	assert.equal(romajiToKana('Ōsaka', 'katakana'), 'オーサカ');
 });
 
 test('romajiToKana: 大文字を含む語の決まりで、残している限界（#1089）', () => {

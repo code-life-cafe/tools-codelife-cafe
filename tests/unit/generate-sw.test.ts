@@ -207,6 +207,9 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 			'dist/_astro/pdf.worker-BgH7xQ2z.mjs': 'worker',
 			// 名前にハッシュがないものは、内容のハッシュを持たせる
 			'dist/_astro/plain.js': 'plain',
+			// 末尾の8文字が単語かハッシュか見分けられないものも、内容のハッシュを持たせる（#1118）
+			'dist/_astro/chunk-settings.js': 'settings',
+			'dist/_astro/page.abc-defg.css': 'css',
 			'dist/data/zipcode/10.json': '[]',
 		};
 		for (const [name, content] of Object.entries(files))
@@ -241,6 +244,8 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 		const first = read(await generate());
 		assert.deepEqual(Object.keys(first.revisions).sort(), [
 			'/',
+			'/_astro/chunk-settings.js',
+			'/_astro/page.abc-defg.css',
 			'/_astro/plain.js',
 			'/data/zipcode/10.json',
 			'/hash/',
