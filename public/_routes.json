@@ -8,6 +8,7 @@
 		"/vendor/ocr/*",
 		"/vendor/pdfjs-dist/*",
 		"/models/ocr/*",
+		"/models/LICENSE-Real-ESRGAN.txt",
 		"/models/README.md",
 		"/models/realesr-general-x4v3.onnx",
 		"/.well-known/*",

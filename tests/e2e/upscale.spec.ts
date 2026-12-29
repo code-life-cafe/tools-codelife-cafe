@@ -1,6 +1,12 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './fixtures/base.ts';
 import { serveUpscaleOrtFromNodeModules } from './helpers/upscale-ort.ts';
+import {
+	disableWebpExport,
+	isPng,
+	isWebp,
+	WEBP_FALLBACK_TEXT,
+} from './helpers/webp-unsupported.ts';
 
 // 推論は重くモデル/ランタイムを取得するため、待機時間を長めに確保する。
 const RESULT_TIMEOUT = 120_000;
@@ -137,6 +143,41 @@ test.describe('画像アップスケール', () => {
 		const dl = await dlPromise;
 		expect(dl.suggestedFilename()).toBe('tiny_upscaled_4x.png');
 	});
+
+	for (const supported of [false, true]) {
+		const ext = supported ? 'webp' : 'png';
+		test(`WebP を書き出せ${supported ? 'る' : 'ない'}ブラウザで WebP を選ぶと、名前も中身も ${ext} になる（#1134）`, async ({
+			page,
+			createToolPage,
+		}) => {
+			test.slow();
+			if (!supported) {
+				await disableWebpExport(page);
+				await createToolPage('upscale').goto();
+			}
+			await uploadGeneratedImage(page, 64, 64);
+			await page.getByRole('combobox', { name: '出力形式' }).click();
+			await page.getByRole('option', { name: 'WebP', exact: true }).click();
+			await page.getByTestId('upscale-run').click();
+			await expect(page.getByTestId('upscale-download')).toBeVisible({
+				timeout: RESULT_TIMEOUT,
+			});
+			const notice = page.getByTestId('upscale-format-fallback');
+			await expect(notice).toHaveAttribute('role', 'status');
+			await expect(notice).toHaveText(supported ? '' : WEBP_FALLBACK_TEXT);
+
+			const downloadPromise = page.waitForEvent('download');
+			await page.getByTestId('upscale-download').click();
+			const download = await downloadPromise;
+			expect(download.suggestedFilename()).toBe(`tiny_upscaled_4x.${ext}`);
+			const stream = await download.createReadStream();
+			const chunks: Buffer[] = [];
+			for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+			const data = new Uint8Array(Buffer.concat(chunks));
+			expect(isPng(data)).toBe(!supported);
+			expect(isWebp(data)).toBe(supported);
+		});
+	}
 
 	test('最高品質モデルは固定リビジョンから取得し、内容が一致しなければ推論に使わない', async ({
 		page,

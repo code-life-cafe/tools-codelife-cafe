@@ -7,6 +7,14 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import {
+	AUTO_RETRY_KEY,
+	autoRetryAllowed,
+	decideOnStatus,
+	fillOutcome,
+	nextRetryRecord,
+	parseRetryRecord,
+} from '@/lib/offline-badge';
 import { prefetchWhenControlled } from '@/lib/prefetch-when-controlled';
 import type { BadgeState, OfflineBadgePanelProps } from './offline-badge-types';
 
@@ -36,6 +44,37 @@ function prefersReducedData(): boolean {
 	return connection?.saveData === true;
 }
 
+// ダウンロード中に、進み具合の知らせがこの時間届かなければ、状態を聞き直す。
+// Service Worker は長い処理の途中でブラウザに止められることがあり、そのとき完了の知らせは来ない。
+const WATCHDOG_MS = 20_000;
+
+function readRetryRecord() {
+	try {
+		return parseRetryRecord(localStorage.getItem(AUTO_RETRY_KEY));
+	} catch {
+		return null;
+	}
+}
+
+// 取り直しの結果を覚える。失敗が続く端末で、ページを開くたびに取り直さないため。
+function rememberFillResult(outcome: 'success' | 'failure' | 'ignore') {
+	try {
+		if (outcome === 'ignore') return;
+		if (outcome === 'failure') {
+			localStorage.setItem(
+				AUTO_RETRY_KEY,
+				JSON.stringify(nextRetryRecord(readRetryRecord(), Date.now())),
+			);
+		} else {
+			localStorage.removeItem(AUTO_RETRY_KEY);
+		}
+	} catch {
+		// 保存できなくても動作は続ける（このページの読み込みでは autoUpdateTriedRef が止める）
+	}
+}
+
+type PrecacheMode = 'manual' | 'auto' | 'resume';
+
 export default function OfflineBadge() {
 	const [state, setState] = useState<BadgeState>('checking');
 	const [progress, setProgress] = useState({
@@ -53,6 +92,12 @@ export default function OfflineBadge() {
 	// ダウンロードを頼んでから完了の知らせまで true。途中の状態確認の結果で表示を戻さない
 	const downloadingRef = useRef(false);
 	const [updating, setUpdating] = useState(false);
+	// 進み具合が止まったときの聞き直し（タイマー、最後に送った問い合わせの番号、続きを頼んだか）
+	const watchdogTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+		undefined,
+	);
+	const watchdogIdRef = useRef(0);
+	const resumeTriedRef = useRef(false);
 
 	const [Panel, setPanel] = useState<PanelComponent | null>(null);
 	const openPanel = useCallback(() => {
@@ -75,7 +120,7 @@ export default function OfflineBadge() {
 	const stateRef = useRef<BadgeState>(state);
 	stateRef.current = state;
 
-	const checkCacheStatus = useCallback(async (force = false) => {
+	const checkCacheStatus = useCallback(async (force = false, id?: number) => {
 		if (typeof window === 'undefined') return;
 		if (stateRef.current === 'downloading' && !force) return;
 		if (!('serviceWorker' in navigator)) {
@@ -91,7 +136,11 @@ export default function OfflineBadge() {
 			const reg = await navigator.serviceWorker.ready;
 			const sw = reg.active || navigator.serviceWorker.controller;
 			if (sw) {
-				sw.postMessage({ type: 'CHECK_PRECACHE_STATUS' });
+				sw.postMessage(
+					id === undefined
+						? { type: 'CHECK_PRECACHE_STATUS' }
+						: { type: 'CHECK_PRECACHE_STATUS', id },
+				);
 			} else {
 				setState('available');
 			}
@@ -101,26 +150,50 @@ export default function OfflineBadge() {
 		}
 	}, []);
 
-	const requestPrecache = useCallback(async (auto: boolean) => {
-		if (typeof window === 'undefined' || !('serviceWorker' in navigator))
-			return;
-		try {
-			const reg = await navigator.serviceWorker.ready;
-			const sw = reg.active || navigator.serviceWorker.controller;
-			if (sw) {
-				downloadingRef.current = true;
-				setState('downloading');
-				setUpdating(auto);
-				if (!auto) setProgress({ loaded: 0, total: 100, percentage: 0 });
-				sw.postMessage({ type: 'PRECACHE_ALL' });
-			} else {
-				setState(auto ? 'stale' : 'error');
-			}
-		} catch (err) {
-			console.error('Failed to start precaching:', err);
-			setState(auto ? 'stale' : 'error');
-		}
+	const disarmWatchdog = useCallback(() => {
+		clearTimeout(watchdogTimerRef.current);
+		watchdogTimerRef.current = undefined;
 	}, []);
+	const armWatchdog = useCallback(() => {
+		clearTimeout(watchdogTimerRef.current);
+		watchdogTimerRef.current = setTimeout(() => {
+			if (!downloadingRef.current) return;
+			watchdogIdRef.current += 1;
+			checkCacheStatus(true, watchdogIdRef.current);
+			armWatchdog();
+		}, WATCHDOG_MS);
+	}, [checkCacheStatus]);
+
+	const requestPrecache = useCallback(
+		async (mode: PrecacheMode) => {
+			if (typeof window === 'undefined' || !('serviceWorker' in navigator))
+				return;
+			try {
+				const reg = await navigator.serviceWorker.ready;
+				const sw = reg.active || navigator.serviceWorker.controller;
+				if (sw) {
+					downloadingRef.current = true;
+					setState('downloading');
+					// 続きを頼むときは、表示（ダウンロード中 / 更新中）を変えない
+					if (mode !== 'resume') setUpdating(mode === 'auto');
+					if (mode === 'manual')
+						setProgress({ loaded: 0, total: 100, percentage: 0 });
+					sw.postMessage({ type: 'PRECACHE_ALL' });
+					// 前のダウンロードについての聞き直しの答えを、このダウンロードのものと取り違えない
+					watchdogIdRef.current += 1;
+					armWatchdog();
+				} else {
+					downloadingRef.current = false;
+					setState(mode === 'manual' ? 'error' : 'stale');
+				}
+			} catch (err) {
+				console.error('Failed to start precaching:', err);
+				downloadingRef.current = false;
+				setState(mode === 'manual' ? 'error' : 'stale');
+			}
+		},
+		[armWatchdog],
+	);
 
 	useEffect(() => {
 		if (typeof window === 'undefined') return;
@@ -149,30 +222,56 @@ export default function OfflineBadge() {
 					totalCount: data.totalCount,
 					totalBytes: data.totalBytes ?? 0,
 				});
-				if (data.isComplete) {
+				const action = decideOnStatus(
+					{
+						isComplete: data.isComplete === true,
+						wanted: data.wanted === true,
+						filling: data.filling === true,
+					},
+					{
+						downloading: downloadingRef.current,
+						autoTried: autoUpdateTriedRef.current,
+						online: navigator.onLine,
+						reducedData: prefersReducedData(),
+						retryAllowed: autoRetryAllowed(readRetryRecord(), Date.now()),
+						// 聞き直しは PRECACHE_ALL を送ってから WATCHDOG_MS 以上あとなので、
+						// この番号の答えが「進行中でない」なら、頼んだダウンロードは止まっている。
+						watchdogReply:
+							typeof data.id === 'number' && data.id === watchdogIdRef.current,
+						resumeTried: resumeTriedRef.current,
+					},
+				);
+				if (action === 'ready') {
 					downloadingRef.current = false;
+					disarmWatchdog();
 					setState('ready');
-				} else if (downloadingRef.current) {
+				} else if (action === 'wait') {
 					// 進行中のダウンロードの完了を待つ
-				} else if (data.filling) {
+				} else if (action === 'join') {
 					// 別のタブが始めたダウンロードに加わり、進み具合と完了の知らせを受け取る
-					requestPrecache(true);
-				} else if (!data.wanted) {
+					requestPrecache('auto');
+				} else if (action === 'available') {
 					setState('available');
-				} else if (
-					!autoUpdateTriedRef.current &&
-					navigator.onLine &&
-					!prefersReducedData()
-				) {
+				} else if (action === 'auto-update') {
 					// 一括ダウンロード済みの人の保存が、サイトの更新で不完全になった。
 					// 足りない分だけを自動で取り直す（Issue #1099）。
 					autoUpdateTriedRef.current = true;
-					requestPrecache(true);
+					requestPrecache('auto');
+				} else if (action === 'resume') {
+					// 止められた Service Worker は、完了を知らせない。続きを1回だけ頼む（Issue #1118）。
+					resumeTriedRef.current = true;
+					requestPrecache('resume');
 				} else {
+					// 続きを頼んだダウンロードも止まった。完了の知らせは来ないので、ここで失敗に数える。
+					if (downloadingRef.current)
+						rememberFillResult(fillOutcome(-1, navigator.onLine));
+					downloadingRef.current = false;
+					disarmWatchdog();
 					setState('stale');
 				}
 			} else if (data.type === 'PRECACHE_PROGRESS') {
 				downloadingRef.current = true;
+				armWatchdog();
 				setState('downloading');
 				setProgress({
 					loaded: data.loaded,
@@ -183,6 +282,10 @@ export default function OfflineBadge() {
 				// 完了の知らせだけでは「対応済み」にしない。キャッシュの実際の状態で決める。
 				autoUpdateTriedRef.current = true;
 				downloadingRef.current = false;
+				disarmWatchdog();
+				rememberFillResult(
+					fillOutcome(Number(data.failed ?? 0), navigator.onLine),
+				);
 				checkCacheStatus(true);
 			}
 		};
@@ -191,6 +294,7 @@ export default function OfflineBadge() {
 		// 前の Service Worker の答え（対応済み）を表示したままにしない。
 		const handleControllerChange = () => {
 			downloadingRef.current = false;
+			disarmWatchdog();
 			checkCacheStatus(true);
 		};
 
@@ -222,11 +326,12 @@ export default function OfflineBadge() {
 			);
 			clearTimeout(retryTimer);
 			clearTimeout(fallbackTimer);
+			disarmWatchdog();
 		};
-	}, [checkCacheStatus, requestPrecache]);
+	}, [checkCacheStatus, requestPrecache, armWatchdog, disarmWatchdog]);
 
 	const startPrecache = () => {
-		requestPrecache(false);
+		requestPrecache('manual');
 	};
 
 	if (state === 'offline') {

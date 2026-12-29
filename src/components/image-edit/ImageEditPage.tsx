@@ -7,6 +7,7 @@ import { BatchOutcomeNotice } from '@/components/common/BatchOutcomeNotice';
 import { BatchProgressBar } from '@/components/common/BatchProgressBar';
 import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import { FormatFallbackNotice } from '@/components/common/FormatFallbackNotice';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { useBatchProcessing } from '@/lib/hooks/useBatchProcessing';
@@ -70,6 +71,8 @@ export default function ImageEditPage() {
 	const processRef = useRef<HTMLButtonElement>(null);
 	// 動く画像を入れたときの知らせ（エラーではない。#1117）
 	const [notice, setNotice] = useState<string | null>(null);
+	// WebP を書き出せず、PNG で保存した回かどうか（#1134）
+	const [formatFellBack, setFormatFellBack] = useState(false);
 
 	const {
 		items,
@@ -111,6 +114,8 @@ export default function ImageEditPage() {
 
 	const handleFilesSelect = useCallback(
 		async (files: File[]) => {
+			// 選び直したら、前の回の保存についての知らせは消す
+			setFormatFellBack(false);
 			const batchCheck = validateEditBatch(files);
 			if (!batchCheck.ok) {
 				setError(batchCheck.message);
@@ -207,6 +212,7 @@ export default function ImageEditPage() {
 	const handleProcess = useCallback(() => {
 		// 回ごとの配列に貯め、中断した回の遅れた結果が次の回のダウンロードへ混ざらないようにする
 		const results: EditResult[] = [];
+		setFormatFellBack(false);
 		const processItem = async (item: EditItem) => {
 			if (!item.bitmap) {
 				throw new Error('画像の読み込みに失敗しました');
@@ -247,13 +253,21 @@ export default function ImageEditPage() {
 		reprocess(
 			(it) => ({ ...it, status: 'pending' as const, error: undefined }),
 			processItem,
-			() => prepareDownload(results),
+			async () => {
+				const download = await prepareDownload(results);
+				// 知らせは、実際に保存するときに出す。ZIP の作成中にキャンセル・失敗した回では出さない
+				return () => {
+					setFormatFellBack(results.some((r) => r.warnings.length > 0));
+					download();
+				};
+			},
 		);
 	}, [reprocess, editOps, crop, isBatch, aspectPreset]);
 
 	const handleClear = useCallback(() => {
 		clearBatch();
 		setNotice(null);
+		setFormatFellBack(false);
 		setCrop(null);
 		setEditOps(DEFAULT_EDIT_OPS);
 		setAspectPreset('free');
@@ -367,7 +381,11 @@ export default function ImageEditPage() {
 							editOps={editOps}
 							aspectPreset={aspectPreset}
 							isBatch={isBatch}
-							onChange={setEditOps}
+							onChange={(next) => {
+								// 設定を変えたら、前の回の保存についての知らせは消す
+								setFormatFellBack(false);
+								setEditOps(next);
+							}}
 							onAspectChange={handleAspectChange}
 						/>
 
@@ -416,6 +434,10 @@ export default function ImageEditPage() {
 							}
 							savableCount={null}
 							data-testid="edit-completion"
+						/>
+						<FormatFallbackNotice
+							show={formatFellBack && !processing}
+							data-testid="edit-format-fallback"
 						/>
 						{/* 失敗した画像ごとの理由。件数だけだと、何を直せばよいか分からない（#1117） */}
 						{!processing && failedItems.length > 0 && (

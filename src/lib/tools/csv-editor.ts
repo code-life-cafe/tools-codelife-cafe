@@ -166,6 +166,11 @@ export function parseCsv(
 		}
 
 		const rows = results.data;
+		// 最後の改行は行の終わりの印で、次の空の行ではない。Papa が足す空の行を1つだけ外す（#1131）
+		const last = rows[rows.length - 1];
+		if (/[\r\n]$/.test(text) && last?.length === 1 && last[0] === '') {
+			rows.pop();
+		}
 		const maxCols = Math.max(...rows.map((r) => r.length), 1);
 
 		// Normalize all rows to have exactly `maxCols` elements
@@ -195,5 +200,7 @@ export function parseCsv(
 
 export function exportCsv(data: CsvData, delimiter: string = ','): string {
 	if (data.rows.length === 0) return '';
-	return Papa.unparse(data.rows, { delimiter });
+	const text = Papa.unparse(data.rows, { delimiter });
+	// 1列の表の最後が空の行だと、改行で終わる。読み直すと最後の改行と区別できず行が消えるので、"" と書く（#1131）
+	return /[\r\n]$/.test(text) ? `${text}""` : text;
 }

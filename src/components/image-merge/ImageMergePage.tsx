@@ -7,10 +7,12 @@ import { Copy, Download, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import { FormatFallbackNotice } from '@/components/common/FormatFallbackNotice';
 import { Button } from '@/components/ui/button';
 import { downloadBlob } from '@/lib/download';
 import { useSingleResultProcessing } from '@/lib/hooks/useSingleResultProcessing.ts';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { resolveEncodedFormat } from '@/lib/image-canvas';
 import {
 	extractPastedImages,
 	shouldLeavePasteToTarget,
@@ -70,6 +72,8 @@ export function ImageMergePage() {
 	// 正常分のプレビューが完成しても拒否したファイルの通知が消えないようにする。
 	// 次のファイル追加か「すべてクリア」で更新・解除する。
 	const [fileError, setFileError] = useState<string | null>(null);
+	// WebP を書き出せず、PNG で保存したかどうか（#1134）
+	const [formatFellBack, setFormatFellBack] = useState(false);
 	// 結果（結合画像）はダウンロード後にUIで参照しないため、React状態に保持しない
 	const { processing, error, setError, run } = useSingleResultProcessing<void>({
 		fallbackErrorMessage: '画像の書き出しに失敗しました。',
@@ -100,8 +104,9 @@ export function ImageMergePage() {
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
-		// 画像や設定が変わったら、前の結果に対するコピー通知は消す
+		// 画像や設定が変わったら、前の結果に対するコピー通知と、保存形式の知らせは消す
 		setCopyNotice(null);
+		setFormatFellBack(false);
 		if (items.length === 0) {
 			const ctx = canvas.getContext('2d');
 			canvas.width = 0;
@@ -278,12 +283,14 @@ export function ImageMergePage() {
 		setFileError(null);
 		setError(null);
 		setOutputSize(null);
+		setFormatFellBack(false);
 	}, [setError]);
 
 	const handleDownload = useCallback(async () => {
 		const canvas = canvasRef.current;
 		if (!canvas || items.length === 0) return;
 
+		setFormatFellBack(false);
 		await run(1, async () => {
 			// 処理中の表示を先に描き、フル解像度の結合はその後に行う（#816。スマホのINP対策）
 			await waitForNextPaint();
@@ -299,7 +306,10 @@ export function ImageMergePage() {
 			);
 			try {
 				const blob = await exportCanvas(merged, options);
-				downloadBlob(blob, buildMergedFilename(options.output));
+				// WebP を書き出せないブラウザは PNG を返す。名前は実際の形式から付ける（#1134）
+				const encoded = resolveEncodedFormat(blob, options.output);
+				setFormatFellBack(encoded !== options.output);
+				downloadBlob(blob, buildMergedFilename(encoded));
 			} finally {
 				releaseCanvas(merged);
 			}
@@ -475,6 +485,10 @@ export function ImageMergePage() {
 				>
 					{copyNotice?.message ?? ''}
 				</p>
+				<FormatFallbackNotice
+					show={formatFellBack}
+					data-testid="merge-format-fallback"
+				/>
 				<div className="min-h-[200px] overflow-auto rounded-lg border border-border bg-[repeating-conic-gradient(#0001_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-4">
 					{!outputSize && (
 						<p className="flex h-[166px] items-center justify-center text-center text-sm text-muted-foreground">

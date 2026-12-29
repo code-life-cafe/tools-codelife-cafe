@@ -119,7 +119,7 @@ function buildIdOf(sw: string) {
 test('#1099: 一括保存のあとで公開があっても、変わったファイルだけを取り直してオフラインで使える', async ({
 	browser,
 }, testInfo) => {
-	test.setTimeout(240_000);
+	test.setTimeout(360_000);
 	const builds = {
 		a: resolve('dist'),
 		b: await makeNextBuild(testInfo.outputPath('build-b'), 'B'),
@@ -135,6 +135,8 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 	let current: keyof typeof builds = 'a';
 	// 公開後のビルドで変わったファイルの取得を失敗させる（取り直しの失敗を模す）
 	let failChanged = false;
+	// 増えたファイルの応答を、解除するまで返さない（ダウンロードの途中を作る）
+	let held: Promise<void> | null = null;
 	let requests: string[] = [];
 	const runtime = new Set(listAllowedRuntimePaths());
 	const server = createServer(async (request, response) => {
@@ -145,6 +147,7 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 				response.writeHead(503).end();
 				return;
 			}
+			if (held && path === NEW_ASSET) await held;
 			const root = runtime.has(path) ? resolve('public') : builds[current];
 			let file = resolve(root, `.${decodeURIComponent(path)}`);
 			if (!file.startsWith(`${root}${sep}`) && file !== root) {
@@ -291,11 +294,24 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 			});
 			await expect(stale).toBeVisible({ timeout: 60_000 });
 			await expect(ready(page)).toHaveCount(0);
-			// 次のページでも、不完全なあいだは「対応済み」にならない
+			// 次のページでも、不完全なあいだは「対応済み」にならない。
+			// 失敗した直後なので、ページを開いても自動では取り直さない（#1118）
+			requests = [];
 			await page.goto('/base64/');
 			await waitForClientLoadIslands(page);
 			await expect(stale).toBeVisible({ timeout: 60_000 });
 			await expect(ready(page)).toHaveCount(0);
+			await page.goto('/uuid/');
+			await waitForClientLoadIslands(page);
+			await expect(stale).toBeVisible({ timeout: 60_000 });
+			expect(requests).not.toContain('/hash/');
+			expect(
+				await page.evaluate(
+					() =>
+						JSON.parse(localStorage.getItem('offline_auto_retry') ?? 'null')
+							?.failures,
+				),
+			).toBe(1);
 
 			failChanged = false;
 			await stale.click();
@@ -305,6 +321,10 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 				.getByRole('button', { name: '足りないファイルをダウンロード' })
 				.click();
 			await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+			// 成功したら、失敗の記録を消す
+			expect(
+				await page.evaluate(() => localStorage.getItem('offline_auto_retry')),
+			).toBeNull();
 
 			await context.setOffline(true);
 			await page.goto('/hash/');
@@ -312,6 +332,65 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 				'content',
 				'C',
 			);
+			await context.setOffline(false);
+		});
+
+		const dropNewAsset = () =>
+			page.evaluate(
+				async ([name, url]) => (await caches.open(name)).delete(url),
+				[CACHE_NAME, NEW_ASSET],
+			);
+
+		await test.step('#1118: ダウンロード中に Service Worker が止められても、続きを取り直して「対応済み」になる', async () => {
+			await page.goto('/base64/');
+			await waitForClientLoadIslands(page);
+			await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+			expect(await dropNewAsset()).toBe(true);
+			let release = () => {};
+			held = new Promise<void>((accept) => {
+				release = accept;
+			});
+			requests = [];
+			await page.goto('/uuid/');
+			await waitForClientLoadIslands(page);
+			await expect(
+				page.getByRole('button', { name: /オフライン保存を更新中/ }),
+			).toBeVisible({ timeout: 60_000 });
+			await expect.poll(() => requests).toContain(NEW_ASSET);
+			// ブラウザが Service Worker を止めた場合を模す。完了の知らせは届かない
+			const cdp = await context.newCDPSession(page);
+			await cdp.send('ServiceWorker.enable');
+			await cdp.send('ServiceWorker.stopAllWorkers');
+			await cdp.detach();
+			held = null;
+			release();
+			await expect(ready(page)).toBeVisible({ timeout: 90_000 });
+			expect(requests.filter((path) => path === NEW_ASSET)).toHaveLength(2);
+		});
+
+		await test.step('#1118: データセーバーが有効なら自動では取り直さず、ボタンで取り直せる', async () => {
+			expect(await dropNewAsset()).toBe(true);
+			await context.addInitScript(() => {
+				Object.defineProperty(navigator, 'connection', {
+					configurable: true,
+					get: () => ({ saveData: true }),
+				});
+			});
+			requests = [];
+			await page.goto('/base64/');
+			await waitForClientLoadIslands(page);
+			const stale = page.getByRole('button', {
+				name: 'オフライン保存の更新が必要',
+			});
+			await expect(stale).toBeVisible({ timeout: 60_000 });
+			expect(requests).not.toContain(NEW_ASSET);
+			await stale.click();
+			await page
+				.getByRole('dialog')
+				.getByRole('button', { name: '足りないファイルをダウンロード' })
+				.click();
+			await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+			expect(requests).toContain(NEW_ASSET);
 		});
 
 		// 保存したキャッシュは1つだけで、前のビルドごとのキャッシュを残していない
