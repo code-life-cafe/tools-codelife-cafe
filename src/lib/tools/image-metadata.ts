@@ -3,6 +3,7 @@ import {
 	FILE_SIZE_LIMITS_MB,
 	IMAGE_METADATA_MAX_FILE_COUNT,
 } from '../constants.ts';
+import { resolveEncodedFormat, WEBP_FALLBACK_NOTICE } from '../image-canvas.ts';
 import {
 	describeExportFailure,
 	detectAnimatedImage,
@@ -30,6 +31,8 @@ export interface StripMetadataResult {
 	blob: Blob;
 	fileName: string;
 	mimeType: MetadataImageType;
+	/** 利用者に知らせること（WebP を書き出せず PNG にした、など） */
+	warnings: string[];
 	originalSize: number;
 	resultSize: number;
 	removedBytes: number;
@@ -107,11 +110,17 @@ export async function stripImageMetadata(
 		context.drawImage(bitmap, 0, 0);
 
 		const blob = await canvasToBlob(canvas, outputType, options.quality);
+		// WebP を書き出せないブラウザは PNG を返す。名前と形式は実際の中身に合わせる（#1134）
+		const fellBack =
+			outputType === 'image/webp' &&
+			resolveEncodedFormat(blob, 'webp') === 'png';
+		const encodedType: MetadataImageType = fellBack ? 'image/png' : outputType;
 		const removedBytes = Math.max(0, file.size - blob.size);
 		return {
 			blob,
-			fileName: buildMetadataOutputFileName(file.name, outputType),
-			mimeType: outputType,
+			fileName: buildMetadataOutputFileName(file.name, encodedType),
+			mimeType: encodedType,
+			warnings: fellBack ? [WEBP_FALLBACK_NOTICE] : [],
 			originalSize: file.size,
 			resultSize: blob.size,
 			removedBytes,
