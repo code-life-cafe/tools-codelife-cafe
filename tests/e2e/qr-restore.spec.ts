@@ -5,6 +5,7 @@ import {
 	DAMAGED_QR_TEXT,
 	lowContrastNoisyQr,
 	seededRandom,
+	whiteOnTransparentQr,
 } from '../helpers/qr-damage';
 import { expect, test } from './fixtures/base';
 
@@ -115,6 +116,32 @@ test.describe('QRコード復元', () => {
 		await expect(failed).toContainText('読み取れませんでした');
 		await expect(failed).toContainText('13通りの補正を試しました');
 		await expect(failed).toContainText('位置検出パターン');
+	});
+
+	test('透明な背景に白で描いたQRは、黒い背景に重ねて読み取る（#1089）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('qr-restore').goto();
+		const { rgba, width, height } = whiteOnTransparentQr();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'white-on-transparent.png',
+			mimeType: 'image/png',
+			buffer: await sharp(Buffer.from(rgba), {
+				raw: { width, height, channels: 4 },
+			})
+				.png()
+				.toBuffer(),
+		});
+
+		const success = page.getByTestId('qr-restore-success');
+		await expect(success).toBeVisible({ timeout: 60_000 });
+		await expect(page.getByTestId('qr-restore-text')).toHaveText(
+			DAMAGED_QR_TEXT,
+		);
+		await expect(success).toContainText('成功した手法: 黒い背景に重ねる');
+		// 透明部分のある画像だけ、13通りの後にこの手法を試す
+		await expect(success).toContainText('試した手法（14件）');
 	});
 
 	test('処理中は進捗（n/13・手法名）を表示し、中止すると結果を出さずに次の画像を選べる', async ({

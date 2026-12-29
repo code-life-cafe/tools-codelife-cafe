@@ -1,12 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
+import {
+	EXTRA_MARKERS,
+	findInPdf,
+	jpegWithExtras,
+	pageContents,
+} from '../fixtures/jpeg-extras.ts';
 import { expect, test } from './fixtures/base.ts';
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'e2e', 'fixtures');
 const PDF_3PAGES = path.join(FIXTURES, 'sample-3pages.pdf'); // 300x200pt
 const PDF_5PAGES = path.join(FIXTURES, 'sample-5pages.pdf'); // 400x300pt
 const PNG_SAMPLE = path.join(FIXTURES, 'sample-400x300.png');
+const ORIENT6_JPG = path.join(FIXTURES, 'image-to-pdf-orient6.jpg');
 const ENCRYPTED = path.join(FIXTURES, 'encrypted.pdf');
 const TXT_SAMPLE = path.join(FIXTURES, 'hash-sample.txt');
 
@@ -213,6 +220,37 @@ test.describe('PDF結合', () => {
 		const imagePage = merged.getPage(3).getSize();
 		expect(Math.round(imagePage.width)).toBe(300);
 		expect(Math.round(imagePage.height)).toBe(225);
+	});
+
+	test('縦向きに撮った写真（JPEG）は見たままの向きのページになり、写真の付帯情報は PDF に入らない', async ({
+		page,
+	}) => {
+		// 保存画素は 64×48、Orientation 6（表示のときに時計回りに90度回す）
+		const photo = Buffer.from(
+			jpegWithExtras(new Uint8Array(fs.readFileSync(ORIENT6_JPG))),
+		);
+		await fileInput(page).setInputFiles([
+			{ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo },
+			{
+				name: 'sample-3pages.pdf',
+				mimeType: 'application/pdf',
+				buffer: fs.readFileSync(PDF_3PAGES),
+			},
+		]);
+		await expect(
+			page.getByTestId('merge-file-row').filter({ hasText: /\dページ/ }),
+		).toHaveCount(1);
+		const downloadPromise = page.waitForEvent('download');
+		await mergeButton(page).click();
+		const bytes = new Uint8Array(
+			fs.readFileSync(await (await downloadPromise).path()),
+		);
+		const merged = await PDFDocument.load(bytes);
+		expect(merged.getPageCount()).toBe(4);
+		// 見た目は 48×64px（96dpi 換算で 36×48pt）の縦長
+		expect(merged.getPage(0).getSize()).toEqual({ width: 36, height: 48 });
+		expect((await pageContents(bytes))[0]).toContain('0 -48 36 0 0 48 cm');
+		expect(await findInPdf(bytes, Object.values(EXTRA_MARKERS))).toEqual([]);
 	});
 
 	test('暗号化PDFは行内エラーで除外され、他ファイルの結合は継続する', async ({

@@ -1042,9 +1042,10 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 		}
 	}
 
-	// 画像データまでたどれない画像や、壊れた部分と一緒に画像の寸法（SOF）を失った画像は
-	// 開けないので、「削除しました」と渡さない
-	if (!hasImageData || (droppedBroken && !hasFrameHeader)) {
+	// 画像データまでたどれない画像や、画像の寸法（SOF）を1つも写せなかった画像は
+	// 開けないので、「削除しました」と渡さない。SOF を写せないのは、壊れた部分と一緒に
+	// 失った場合と、残す対象にないフレームのマーカー（JPEG-LS の 0xF7 など）の場合
+	if (!hasImageData || !hasFrameHeader) {
 		throw new Error(
 			'画像データが見つからないため、処理できません。ファイルが壊れている可能性があります。',
 		);
@@ -1070,7 +1071,7 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 }
 
 // ---------------------------------------------------------------------------
-// Orientation 焼き込み（ブラウザ専用ヘルパー）
+// Orientation を画像そのものに反映する（ブラウザ専用ヘルパー）
 // ---------------------------------------------------------------------------
 
 /**
@@ -1080,7 +1081,7 @@ function stripJpegMetadata(bytes: Uint8Array): StripResult {
 export function assertEncodedBlob(blob: Blob | null): Blob {
 	if (!blob || blob.size === 0) {
 		throw new Error(
-			'画像のエンコードに失敗しました（回転情報の焼き込み）。別の画像でお試しください。',
+			'回転情報を画像に反映できませんでした（画像のエンコードに失敗）。別の画像でお試しください。',
 		);
 	}
 	return blob;

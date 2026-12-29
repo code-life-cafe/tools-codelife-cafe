@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
+	dismissAssetLoadNotice,
 	isAssetLoadError,
 	reportAssetLoadFailure,
 } from '@/lib/asset-load-error';
@@ -92,6 +93,7 @@ export function MarkdownPreviewPage() {
 					if (cancelled) return;
 					setHtml(result);
 					setError(null);
+					dismissAssetLoadNotice();
 					// 変換結果が出た時のみ計測する
 					if (result) trackRunDebounced();
 				})

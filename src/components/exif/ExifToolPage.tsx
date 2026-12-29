@@ -128,8 +128,9 @@ export function ExifToolPage() {
 		onRunComplete: () => trackRun(),
 	});
 
-	const hasNonTrivialOrientation = items.some((it) =>
-		isRotatingOrientation(it.exif.orientation),
+	// 回転情報を残す・消すを選べるのは JPEG だけ（ほかの形式は削除そのものができない）
+	const hasNonTrivialOrientation = items.some(
+		(it) => it.format === 'jpeg' && isRotatingOrientation(it.exif.orientation),
 	);
 	const hasAnyGps = items.some((it) => it.exif.hasGps);
 
@@ -348,7 +349,9 @@ export function ExifToolPage() {
 					</div>
 
 					<p className="text-xs text-muted-foreground">
-						削除は再圧縮せずメタデータ領域のみを除去するため画質は劣化しません（一部形式を除く）。
+						{bakeOri && hasNonTrivialOrientation
+							? '回転情報のある写真は、向きを画像そのものに反映するために再圧縮します（画質が少し変わります）。そのほかの写真は再圧縮せず、メタデータ領域だけを取り除きます。'
+							: '削除は再圧縮せずメタデータ領域のみを除去するため画質は劣化しません（一部形式を除く）。'}
 					</p>
 
 					{processing && (

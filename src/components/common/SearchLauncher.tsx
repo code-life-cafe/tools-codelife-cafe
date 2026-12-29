@@ -1,5 +1,8 @@
 import { type ComponentType, useEffect, useState } from 'react';
-import { reportAssetLoadFailure } from '@/lib/asset-load-error';
+import {
+	dismissAssetLoadNotice,
+	reportAssetLoadFailure,
+} from '@/lib/asset-load-error';
 import { prefetchWhenControlled } from '@/lib/prefetch-when-controlled';
 import { canOpenSearch } from '@/lib/search-open';
 
@@ -27,6 +30,8 @@ function requestOpen() {
 	if (!canOpenSearch()) return;
 	loadSearchModal().then(
 		(Component) => {
+			// 前の操作で出した案内が残っていれば消す（#1125）
+			dismissAssetLoadNotice();
 			// 読み込みを待つ間にダイアログが開いた場合
 			if (!canOpenSearch()) return;
 			// ハイドレーション前に押された場合は、マウント時に開く

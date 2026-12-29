@@ -107,6 +107,15 @@ export function showAssetLoadNotice(): void {
 }
 
 /**
+ * 画面の下の案内を消す。読み込みに成功したとき（一時的な通信の失敗から戻った、など）に呼ぶ。
+ * 直っているのに、入力が消える再読み込みを勧め続けないようにする（#1125）。出ていなければ何もしない。
+ */
+export function dismissAssetLoadNotice(): void {
+	if (typeof document === 'undefined') return;
+	document.getElementById(NOTICE_ID)?.remove();
+}
+
+/**
  * 利用者の操作で部品の読み込みに失敗したときに呼ぶ。画面の下に案内を出し、ツールの画面に出す文言を返す。
  * 先読み（ポインターを乗せただけ、など）の失敗では呼ばない。
  */

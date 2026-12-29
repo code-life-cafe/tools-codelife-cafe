@@ -110,8 +110,8 @@ Service Worker（`sw.js`）はビルド時に自動生成されます。
    - プレースホルダー（`__HASH__`, `/* __ALL_PAGES__ */`, `/* __ALL_ASSETS__ */`, `/* __REVISIONS__ */`, `/* __PRECACHE_BYTES__ */`）を含んだ Service Worker テンプレートとして管理されます。
 2. **ビルドフェーズ (`npm run build`):**
    - `astro build` 実行後、ポストビルドスクリプト `scripts/generate-sw.mjs` が自動起動します。
-   - `dist/` ディレクトリを走査し、全ページ（`/` およびツール個別ページ）と、`dist/_astro/` 配下の全静的アセット（JS, CSS, 画像など）、文字起こしマニフェストに基づく ONNX Runtime の配信パス（`listAllowedRuntimePaths()`）、および郵便番号検索のチャンク（`dist/data/zipcode/NN.json`）のURL一覧を収集します。郵便番号チャンクはURLが固定のため、内容も `CACHE_NAME` のハッシュに含めます。
-   - URL が変わらないまま中身が変わるファイル（ページの HTML、郵便番号データ）は、内容のハッシュを `REVISIONS` に入れます。`/_astro/`（ファイル名に内容のハッシュ）と ONNX Runtime（URL に版）は、URL が同じなら中身も同じとして扱います。
+   - `dist/` ディレクトリを走査し、全ページ（`/` およびツール個別ページ）と、`dist/_astro/` 配下の全静的アセット（JS, CSS, 画像など）、文字起こしマニフェストに基づく ONNX Runtime の配信パス（`listAllowedRuntimePaths()`）、および郵便番号検索のチャンク（`dist/data/zipcode/NN.json`）のURL一覧を収集します。郵便番号チャンクはURLが固定のため、内容のハッシュを `REVISIONS` に入れ、ビルドの識別子 `BUILD_ID` にも反映します。
+   - URL が変わらないまま中身が変わるファイル（ページの HTML、郵便番号データ）は、内容のハッシュを `REVISIONS` に入れます。`/_astro/`（ファイル名に内容のハッシュ）と ONNX Runtime（URL に版）は、URL が同じなら中身も同じとして扱います。`/_astro/` のファイルでも、名前の末尾にハッシュがないもの、末尾の8文字が英小文字と区切りだけでハッシュか単語か見分けられないものには、内容のハッシュを入れます（Issue #1118）。
    - 一覧と `REVISIONS` からビルドの識別子 `BUILD_ID` を、対象ファイルの大きさの合計から `PRECACHE_BYTES` を計算します。
    - プレースホルダーを置換し、最終的な `dist/sw.js` を生成します。
 
@@ -121,8 +121,10 @@ Service Worker（`sw.js`）はビルド時に自動生成されます。
 - 前の方式のキャッシュ（`cl-tools-` で始まり `cl-tools-offline-v2` と異なるもの）は、`/_astro/` と ONNX Runtime だけを引き継いでから削除します。OCR言語データ（`ocr-models-v1`）など別用途のキャッシュは削除しません。
 - Service Worker のインストール（install）時は最小限のアセット（`MIN_ASSETS`）のみをキャッシュし、全ページ・全静的アセット（`ALL_PAGES` / `ALL_ASSETS`）の完全なプリキャッシュはページ側から `PRECACHE_ALL` メッセージを受信した際に実行されます。取得するのはキャッシュにないものだけで、同時に6件までです。
 - 利用者が一括ダウンロードを頼んだことは、キャッシュの中の印（`/__sw/offline-wanted`）に残します。公開のあと、ヘッダーのバッジ（`OfflineBadge`）は、Service Worker が入れ替わったら状態を聞き直し、印があって保存が不完全なら、足りない分だけを自動で取り直します（データセーバーが有効なとき・取り直しに失敗したときは「オフライン保存の更新が必要」と表示し、ボタンで取り直せます）。
+- 取り直しが失敗したら、バッジは回数と時刻を `localStorage`（`offline_auto_retry`）に覚え、次の自動の取り直しまで1時間、以後は倍にして最長24時間空けます（Issue #1118）。成功したら消します。ボタンでの取り直しはいつでもできます。判断は `src/lib/offline-badge.ts` の純粋関数にあります。
+- ダウンロード中に進み具合の知らせが20秒届かなければ、バッジは番号を付けて状態を聞き直します。Service Worker がブラウザに止められていた場合（完了の知らせは来ません）は、ページの読み込みごとに1回だけ続きを頼み、それも止まったら「オフライン保存の更新が必要」と表示します。
 - 復旧するときは `public/sw.js` と `scripts/generate-sw.mjs` を元に戻して公開します。前の方式の sw.js は、自分の名前以外の `cl-tools-*` を消すので、`cl-tools-offline-v2` も消えます。
-- 静的アセット（`/_astro/`、`/vendor/onnx-wasm/`、画像・フォント・CSS・JS・JSON・webmanifest等の拡張子）は **Cache First** でキャッシュから即座に応答します。
+- 静的アセット（`/_astro/`、`/vendor/onnx-wasm/`、画像・フォント・CSS・JS・JSON・webmanifest等の拡張子）は **Cache First** でキャッシュから即座に応答します。キャッシュになくて配信元へ取りに行くとき、`REVISIONS` にある URL（郵便番号データ）は `cache: 'no-cache'` で確認し直します。
 - ページ要求（ブラウザナビゲーションや拡張子のないパス）は **Network First** で処理され、成功したナビゲーションをキャッシュし、オフライン時はキャッシュ、さらに `/offline/` フォールバックページへと順に解決します（その他のリクエストも Network First でキャッシュへフォールバック）。
 
 ---
