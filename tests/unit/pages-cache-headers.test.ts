@@ -10,7 +10,9 @@ import { pagesHeadersForPath } from '../helpers/pages-headers.ts';
 // 古い中身が利用者の端末に最長1年残る。成果物の全ファイルで、付く先を確かめる。
 const DIST = 'dist';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
-// 名前の最後が「.ハッシュ8文字.拡張子」か「-ハッシュ8文字.拡張子」
+// 名前の最後が「.ハッシュ8文字.拡張子」か「-ハッシュ8文字.拡張子」。
+// 見ているのは形だけで、末尾が8文字の語の名前（video-compress.js など）は、ハッシュがなくても通る。
+// 本物のハッシュも英小文字だけになりうるので、形を厳しくすると、変更と関係なく落ちる。
 const HASHED_NAME = /^.+[.-][A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 // URL に版が入っていて、中身が変わらないパス（public/_headers の既存の指定）
 const VERSIONED = ['/models/transcribe/', '/vendor/onnx-wasm/'];
@@ -55,6 +57,14 @@ test('/_astro/ のファイルは、名前にハッシュが入り、確認し�
 	);
 	// public/ からそのまま写すファイルの名前には、ハッシュが入らない
 	assert.equal(existsSync('public/_astro'), false);
+	// 無い URL にこの指定が付かないのは、Pages が 404 の Cache-Control を no-store に置き換えるため。
+	// 成果物に /404.html が無いと、Pages は無い URL にも /index.html を 200 で返す（SPA として扱う）。
+	// その 200 にはこの指定が付き、無い /_astro/ の URL に HTML が1年残る。
+	assert.equal(
+		existsSync(join(DIST, '404.html')),
+		true,
+		'成果物に /404.html がない',
+	);
 });
 
 test('中身が変わる URL には、長いキャッシュを付けない', async () => {

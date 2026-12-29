@@ -269,3 +269,43 @@ test('確認し直しの ETag は、W/ の有無を区別せずに比べる（#1
 		assert.equal(await response.text(), 'fixture');
 	}
 });
+
+// #1086: 304 は、いま配れる本体があるときだけ返す。オブジェクトが無い・大きさが違う・R2 が失敗した
+// ときは、If-None-Match が一致しても（* を含む）、304 にせず失敗として返す。
+// 304 を先に返すと、本体を持っていない利用者に「手元のものを使ってよい」と答えることになる。
+test('オブジェクトが無い・大きさが違うときは、If-None-Match が一致しても 304 にしない（#1086）', async () => {
+	const file = UPSCALE_ORT_FILES[0];
+	const url = `https://tools.codelife.cafe${UPSCALE_ORT_WASM_BASE}${file.path}`;
+	for (const [get, status] of [
+		[async () => null, 404],
+		[
+			async () => ({
+				body: new Blob(['x']).stream(),
+				size: file.bytes + 1,
+				httpEtag: '"fixture"',
+			}),
+			503,
+		],
+		[
+			async () => {
+				throw new Error('R2 unavailable');
+			},
+			503,
+		],
+	] as const) {
+		for (const method of ['GET', 'HEAD']) {
+			for (const value of ['*', '"fixture"', 'W/"fixture"']) {
+				const response = await onRequest({
+					request: new Request(url, {
+						method,
+						headers: { 'If-None-Match': value },
+					}),
+					env: { TRANSCRIBE_MODELS: { get, head: get } },
+				});
+				assert.equal(response.status, status, `${method} ${value}`);
+				assert.equal(response.headers.get('Cache-Control'), 'no-store');
+				assert.equal(response.headers.get('ETag'), null);
+			}
+		}
+	}
+});
