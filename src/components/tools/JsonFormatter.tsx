@@ -170,24 +170,12 @@ export default function JsonFormatter() {
 
 	return (
 		<div className="space-y-6">
-			<TypingErrorStatus
-				message={
-					error && currentErrorLine
-						? `${error} （${currentErrorLine}行目付近）`
-						: error
-				}
-				resetKey={input}
-			/>
+			<TypingErrorStatus message={error} resetKey={input} />
 			{/* Error Banner */}
 			{error && (
 				<div className="flex items-start gap-2 rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive">
 					<AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-					<p id="json-error">
-						{error}{' '}
-						{currentErrorLine && (
-							<span className="font-bold">（{currentErrorLine}行目付近）</span>
-						)}
-					</p>
+					<p id="json-error">{error}</p>
 				</div>
 			)}
 

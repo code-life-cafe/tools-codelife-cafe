@@ -32,7 +32,8 @@ const CASES: Case[] = [
 	{
 		name: 'JSON整形',
 		path: 'json-formatter',
-		message: /JSON構文エラー.*（1行目付近）/,
+		// 位置は「（N行目 M文字目付近）」の形で、文の中に入る（#1135）
+		message: /JSON構文エラー.*（1行目 \d+文字目付近）/,
 		invalid: ['{"a":', '{"a":1'],
 		valid: '{"a":1}',
 		input: (page) => page.locator('#json-input-textarea'),

@@ -4,6 +4,7 @@ import { BatchOutcomeNotice } from '@/components/common/BatchOutcomeNotice';
 import { BatchProgressBar } from '@/components/common/BatchProgressBar';
 import { BusyButton } from '@/components/common/BusyButton';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import { FormatFallbackNotice } from '@/components/common/FormatFallbackNotice';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -269,6 +270,13 @@ export function ImageMetadataPage() {
 				}
 				savableCount={doneCount}
 				data-testid="metadata-completion"
+			/>
+			<FormatFallbackNotice
+				show={
+					!processing &&
+					items.some((item) => (item.result?.warnings.length ?? 0) > 0)
+				}
+				data-testid="metadata-format-fallback"
 			/>
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">

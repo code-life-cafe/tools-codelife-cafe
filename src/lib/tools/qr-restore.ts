@@ -35,11 +35,15 @@ function assertValidSize(width: number, height: number): void {
 	}
 }
 
-/** RGBA（ImageData.data）をグレースケールへ変換する。透明部分は白として扱う */
+/**
+ * RGBA（ImageData.data）をグレースケールへ変換する。
+ * 透明部分は background の明るさの背景に重ねる（既定は白。0 を渡すと黒い背景）。
+ */
 export function rgbaToGray(
 	rgba: Uint8ClampedArray,
 	width: number,
 	height: number,
+	background = 255,
 ): GrayImage {
 	assertValidSize(width, height);
 	if (rgba.length !== width * height * 4) {
@@ -49,9 +53,17 @@ export function rgbaToGray(
 	for (let i = 0, p = 0; p < out.data.length; i += 4, p++) {
 		const alpha = rgba[i + 3] / 255;
 		const luma = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
-		out.data[p] = Math.round(luma * alpha + 255 * (1 - alpha));
+		out.data[p] = Math.round(luma * alpha + background * (1 - alpha));
 	}
 	return out;
+}
+
+/** 透明・半透明の画素があるか（RGBA の alpha が 255 未満の画素が1つでもあれば true） */
+export function hasTransparency(rgba: Uint8ClampedArray): boolean {
+	for (let i = 3; i < rgba.length; i += 4) {
+		if (rgba[i] < 255) return true;
+	}
+	return false;
 }
 
 /** グレースケールをRGBA（不透明）へ戻す。デコーダーや canvas へ渡すため */
@@ -491,6 +503,17 @@ export const RESTORE_STEPS: readonly RestoreStep[] = [
 	},
 ];
 
+/**
+ * 透明部分を黒い背景に重ねた画像から読む手法。透明部分のある画像だけで、13通りの後に試す。
+ * 透明な背景に白で描いたQRコード（暗い背景に置くための画像）は、白い背景に重ねると全面が白になり、
+ * ほかの手法では読めない。黒い背景に重ねてから明暗を反転し、白地に黒のQRコードにする。
+ */
+export const DARK_BACKGROUND_STEP: RestoreStep = {
+	id: 'dark-background',
+	label: '黒い背景に重ねる',
+	apply: (img) => addMargin(invert(stretchContrast(img)), marginFor(img)),
+};
+
 export type RestoreAttempt = {
 	id: string;
 	label: string;
@@ -518,22 +541,34 @@ export type RestoreProgress = {
  * 前処理を順に試し、最初にQRコードを読み取れた結果を返す。
  * decode は前処理後の画像を受け取り、読み取れた文字列の配列（なければ空配列）を返す。
  * decode が例外を投げた手法は「読み取れなかった」として次へ進む。
+ * onDark（透明部分を黒い背景に重ねた画像）を渡すと、最後に DARK_BACKGROUND_STEP も試す。
+ * 透明部分のない画像では、source と同じ画像になるだけなので渡さない。
  */
 export async function runRestore(
 	source: GrayImage,
 	decode: (image: GrayImage) => Promise<string[]>,
 	options: {
 		steps?: readonly RestoreStep[];
+		onDark?: GrayImage;
 		onProgress?: (progress: RestoreProgress) => void;
 	} = {},
 ): Promise<RestoreOutcome> {
-	const steps = options.steps ?? RESTORE_STEPS;
 	const base = limitPixels(source);
+	const plan = (options.steps ?? RESTORE_STEPS).map((step) => ({
+		step,
+		image: base,
+	}));
+	if (options.onDark) {
+		plan.push({
+			step: DARK_BACKGROUND_STEP,
+			image: limitPixels(options.onDark),
+		});
+	}
 	const attempts: RestoreAttempt[] = [];
-	for (let i = 0; i < steps.length; i++) {
-		const step = steps[i];
-		options.onProgress?.({ index: i, total: steps.length, label: step.label });
-		const processed = step.apply(base);
+	for (let i = 0; i < plan.length; i++) {
+		const { step, image } = plan[i];
+		options.onProgress?.({ index: i, total: plan.length, label: step.label });
+		const processed = step.apply(image);
 		let texts: string[] = [];
 		try {
 			texts = (await decode(processed)).filter((t) => t.length > 0);

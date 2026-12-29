@@ -1,3 +1,4 @@
+import { JSON_SYNTAX_ERROR_CASES } from '../fixtures/json-syntax-errors';
 import { expect, test } from './fixtures/base';
 
 test.describe('JSON→型定義生成', () => {
@@ -78,6 +79,18 @@ test.describe('JSON→型定義生成', () => {
 		);
 		await page.getByLabel('ルートの型名').fill('');
 		await expect(output).toContainText('export type Root = RootItem[];');
+	});
+
+	test('書き間違いの種類によらず、位置（行・列）を表示する（#1133）', async ({
+		page,
+	}) => {
+		const input = page.getByLabel('JSON', { exact: true });
+		for (const item of JSON_SYNTAX_ERROR_CASES) {
+			await input.fill(item.input);
+			await expect(page.getByRole('alert'), item.name).toContainText(
+				`JSONの構文エラーです（${item.line}行目 ${item.column}文字目付近）。`,
+			);
+		}
 	});
 
 	test('構文エラーは位置付きで表示する', async ({ page }) => {

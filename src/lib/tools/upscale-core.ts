@@ -304,7 +304,7 @@ const MEMORY_FAILURE =
 	/out of memory|(?:could not|cannot|failed to|unable to) allocate|allocation (?:failed|size overflow)|bad_alloc|\bOOM\b|cannot enlarge memory/i;
 // WASM・分割したスクリプト・モデルを取得または初期化できなかったときの文（ブラウザと推論ライブラリ）
 const LOAD_FAILURE =
-	/CompileError|LinkError|WebAssembly|\bwasm\b|failed to fetch|NetworkError|load failed|dynamically imported module|importing a module script|no available backend|previous call to/i;
+	/CompileError|LinkError|WebAssembly|\bwasm\b|failed to fetch|network ?error|load failed|dynamically imported module|importing a module script|no available backend|previous call to/i;
 // 画像やファイルを開けなかったときの文（createImageBitmap、File の読み取り）
 const DECODE_FAILURE =
 	/could not be decoded|InvalidStateError|EncodingError|NotReadableError|NotFoundError/i;

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { FileDropzone } from '@/components/common/FileDropzone';
+import { FormatFallbackNotice } from '@/components/common/FormatFallbackNotice';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -22,6 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { downloadBlob } from '@/lib/download';
 import { useObjectUrl } from '@/lib/hooks/useObjectUrl';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
+import { resolveEncodedFormat } from '@/lib/image-canvas';
 import {
 	buildUpscaledFilename,
 	computeOutputDimensions,
@@ -52,6 +54,9 @@ export function UpscalePage() {
 	);
 	const [resultUrl, setResultUrl] = useObjectUrl();
 	const [resultBlob, setResultBlob] = useState<Blob | null>(null);
+	// 結果が実際に書き出された形式。WebP を書き出せないブラウザでは PNG になる（#1134）
+	const [resultFormat, setResultFormat] = useState<OutputFormat | null>(null);
+	const [formatFellBack, setFormatFellBack] = useState(false);
 
 	const [status, setStatus] = useState<Status>('idle');
 	const [progress, setProgress] = useState<ProgressInfo | null>(null);
@@ -73,6 +78,8 @@ export function UpscalePage() {
 	const resetResult = useCallback(() => {
 		setResultUrl(null);
 		setResultBlob(null);
+		setResultFormat(null);
+		setFormatFellBack(false);
 		setStatus('idle');
 		setProgress(null);
 		setCompare(50);
@@ -133,7 +140,10 @@ export function UpscalePage() {
 					setProgress(info);
 				},
 			);
+			const encoded = resolveEncodedFormat(blob, output);
 			setResultBlob(blob);
+			setResultFormat(encoded);
+			setFormatFellBack(encoded !== output);
 			setResultUrl(URL.createObjectURL(blob));
 			setStatus('done');
 			// アップスケール実行の分析計測
@@ -148,9 +158,10 @@ export function UpscalePage() {
 		if (!resultBlob || !sourceFile) return;
 		downloadBlob(
 			resultBlob,
-			buildUpscaledFilename(sourceFile.name, scale, output),
+			// 名前は、結果が実際に書き出された形式から付ける（#1134）
+			buildUpscaledFilename(sourceFile.name, scale, resultFormat ?? output),
 		);
-	}, [resultBlob, sourceFile, scale, output]);
+	}, [resultBlob, sourceFile, scale, output, resultFormat]);
 
 	const busy = status === 'loading' || status === 'processing';
 	const outDims = sourceDims
@@ -275,6 +286,11 @@ export function UpscalePage() {
 							: '\u00a0'}
 				</p>
 			</div>
+
+			<FormatFallbackNotice
+				show={hasResult && formatFellBack}
+				data-testid="upscale-format-fallback"
+			/>
 
 			{error && (
 				<Alert variant="destructive">

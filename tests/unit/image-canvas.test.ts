@@ -5,6 +5,8 @@ import {
 	canvasToBlob,
 	createCanvas,
 	mimeForFormat,
+	resolveEncodedFormat,
+	WEBP_FALLBACK_NOTICE,
 } from '../../src/lib/image-canvas.ts';
 
 type Globals = { OffscreenCanvas?: unknown; document?: unknown };
@@ -104,5 +106,33 @@ describe('mimeForFormat', () => {
 		assert.equal(mimeForFormat('png'), 'image/png');
 		assert.equal(mimeForFormat('jpeg'), 'image/jpeg');
 		assert.equal(mimeForFormat('webp'), 'image/webp');
+	});
+});
+
+describe('resolveEncodedFormat（#1134）', () => {
+	const blobOf = (type: string) => new Blob([new Uint8Array(1)], { type });
+
+	it('WebP を頼んで PNG が返ったら（書き出せないブラウザ）、PNG として扱う', () => {
+		assert.equal(resolveEncodedFormat(blobOf('image/png'), 'webp'), 'png');
+	});
+
+	it('頼んだ形式で返ったら、そのまま', () => {
+		assert.equal(resolveEncodedFormat(blobOf('image/webp'), 'webp'), 'webp');
+		assert.equal(resolveEncodedFormat(blobOf('image/png'), 'png'), 'png');
+		assert.equal(resolveEncodedFormat(blobOf('image/jpeg'), 'jpeg'), 'jpeg');
+	});
+
+	it('JPEG を頼んだときは、PNG に読み替えない', () => {
+		// JPEG はどのブラウザも書き出せる。type が合わないのは別の異常なので、ここでは扱わない
+		assert.equal(resolveEncodedFormat(blobOf('image/png'), 'jpeg'), 'jpeg');
+	});
+
+	it('type が空の Blob は、頼んだ形式のまま', () => {
+		assert.equal(resolveEncodedFormat(blobOf(''), 'webp'), 'webp');
+	});
+
+	it('知らせの文は、切り替えた形式を日本語で伝える', () => {
+		assert.match(WEBP_FALLBACK_NOTICE, /WebP/);
+		assert.match(WEBP_FALLBACK_NOTICE, /PNG で保存しました/);
 	});
 });

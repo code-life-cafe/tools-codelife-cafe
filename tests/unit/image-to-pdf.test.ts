@@ -350,7 +350,7 @@ test('orientationMatrix: Orientation 6 は保存画像の上辺が見た目の�
 	near(Math.abs(m[0] * m[3] - m[1] * m[2]), 48 * 64);
 });
 
-test('orientationMatrix: 既存の焼き込み処理（exif.ts の canvas 変換）と同じ向きになる', () => {
+test('orientationMatrix: 回転情報を画像に反映する既存の処理（exif.ts の canvas 変換）と同じ向きになる', () => {
 	// canvas の transform(a,b,c,d,e,f) を記録する最小のスタブ
 	const w = 64;
 	const h = 48;

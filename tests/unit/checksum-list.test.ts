@@ -10,6 +10,7 @@ import {
 	parseChecksumList,
 	requiredAlgorithmsForFile,
 } from '../../src/lib/tools/checksum-list.ts';
+import { parseExpectedHash } from '../../src/lib/tools/hash.ts';
 
 // 期待値は実装と独立に node:crypto で求める
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -99,9 +100,33 @@ test('BSD形式でアルゴリズム名と長さが食い違う行、未対応�
 		[
 			[1, 'algorithm-mismatch'],
 			[2, 'algorithm-mismatch'],
-			[3, 'unknown-length'],
+			// 名前を書いた行は、桁数がどれにも当たらなくても「名前と長さの食い違い」（#1089）
+			[3, 'algorithm-mismatch'],
 		],
 	);
+});
+
+test('BSD形式の行を拒否する理由は、単一の照合（parseExpectedHash）と同じ（#1089）', () => {
+	const lines = [
+		// 知っている名前で、桁数がどのアルゴリズムにも当たらない
+		'SHA256 (c.zip) = abcdef',
+		// 知っている名前で、別のアルゴリズムの桁数
+		`SHA256 (a.zip) = ${md5('x')}`,
+		// 知らない名前で、桁数はどれかに当たる
+		`SHA384 (b.zip) = ${A}`,
+		// 知らない名前で、桁数もどれにも当たらない
+		'SHA384 (d.zip) = abcdef',
+	];
+	for (const line of lines) {
+		const single = parseExpectedHash(line);
+		assert.equal(single.ok, false, line);
+		assert.equal(!single.ok && single.reason, 'algorithm-mismatch', line);
+		assert.deepEqual(
+			parseChecksumList(line).errors.map((e) => e.reason),
+			['algorithm-mismatch'],
+			line,
+		);
+	}
 });
 
 test('空行・# のコメント・CRLF を扱い、行番号は元の入力どおり', () => {
