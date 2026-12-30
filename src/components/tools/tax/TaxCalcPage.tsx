@@ -387,7 +387,7 @@ function SingleAmountPanel({
 	onRoundingChange: (value: RoundingMode) => void;
 }) {
 	return (
-		<>
+		<div className="space-y-6">
 			{/* 入力エリア */}
 			<div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 				<div className="space-y-2 md:col-span-1">
@@ -445,7 +445,7 @@ function SingleAmountPanel({
 
 			{/* 端数処理の注記 */}
 			{result && direction === 'inclusive-to-exclusive' && <InclusiveNote />}
-		</>
+		</div>
 	);
 }
 
