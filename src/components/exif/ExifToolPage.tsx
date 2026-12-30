@@ -184,8 +184,14 @@ export function ExifToolPage() {
 
 			// 回転情報まで消すと、縦に撮った写真が横倒しで開く。
 			// 既定は回転情報だけを残し（再圧縮なし）、選ばれたときだけ画素に写して消す（#1084）
+			// JPEG 以外は削除そのものができない。前の一覧で付けた印が残っていても、
+			// 画素に写す処理は試さず、形式の案内を出す（#1137）
 			const { orientation } = item.exif;
-			if (bakeOri && isRotatingOrientation(orientation)) {
+			if (
+				item.format === 'jpeg' &&
+				bakeOri &&
+				isRotatingOrientation(orientation)
+			) {
 				bytes = await bakeOrientation(bytes, orientation);
 			}
 

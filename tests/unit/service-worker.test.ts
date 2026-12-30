@@ -359,6 +359,57 @@ test('#1099: 公開のあとの照合は、変わっていないファイルを�
 	assert.equal(reply.totalBytes, 2000);
 });
 
+test('#1146: 使ったときに保存した一覧（KEEP_ASSETS）のファイルは、公開のあとも残し、一括保存の数には入れない', async () => {
+	const kept = '/vendor/ocr/7.0.0/worker.min.js';
+	const old = '/vendor/ocr/6.0.0/worker.min.js';
+	const storage = await precachedWithA();
+	storage.get(CACHE_NAME)?.set(kept, 'engine').set(old, 'old engine');
+	const build = { ...buildB, keep: [kept, '/vendor/ocr/7.0.0/core.js'] };
+	const sw = await bootServiceWorker({
+		build,
+		storage,
+		fetch: serve(buildB),
+	});
+	await sw.installAndActivate();
+	assert.equal(storage.get(CACHE_NAME)?.text(kept), 'engine');
+	assert.equal(storage.get(CACHE_NAME)?.text(old), undefined);
+	// 一覧にあるだけで取得はしない
+	await sw.message({ type: 'PRECACHE_ALL' });
+	assert.equal(
+		sw.networkRequests.some((entry) => entry.url.includes('/vendor/ocr/')),
+		false,
+	);
+	const reply = await status(sw);
+	assert.equal(reply.isComplete, true);
+	assert.equal(reply.totalCount, urlsOf(buildB).length);
+});
+
+test('#1146: 固定URLのモデルは、オフラインでは保存したものを返し、中身が変わる公開のあとは古いものを返さない', async () => {
+	const model = '/models/model.onnx';
+	const withModel = (build: Build, revision: string): Build => ({
+		...build,
+		assets: [...build.assets, model],
+		revisions: { ...build.revisions, [model]: revision },
+	});
+	const a = withModel(buildA, 'model-a');
+	const b = withModel(buildB, 'model-b');
+	const storage = new Map<string, FakeCache>();
+	const first = await bootServiceWorker({ build: a, storage, fetch: serve(a) });
+	await first.installAndActivate();
+	await first.message({ type: 'PRECACHE_ALL' });
+	const offline = await bootServiceWorker({ build: a, storage });
+	const saved = await offline.request(model, 'cors');
+	assert.equal(await saved.response?.text(), `build-a:${model}`);
+
+	const next = await bootServiceWorker({ build: b, storage, fetch: serve(b) });
+	await next.installAndActivate();
+	assert.equal(storage.get(CACHE_NAME)?.text(model), undefined);
+	await next.message({ type: 'PRECACHE_ALL' });
+	const offlineAfter = await bootServiceWorker({ build: b, storage });
+	const updated = await offlineAfter.request(model, 'cors');
+	assert.equal(await updated.response?.text(), `build-b:${model}`);
+});
+
 test('#1099: 公開のあとの取り直しは足りないファイルだけで、固定URLは配信元に確認し直す', async () => {
 	const storage = await precachedWithA();
 	const sw = await bootServiceWorker({

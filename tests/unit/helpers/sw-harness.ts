@@ -67,6 +67,8 @@ export type Build = {
 	id: string;
 	pages: string[];
 	assets: string[];
+	/** 一括保存はしないが、保存されていれば残すファイル */
+	keep?: string[];
 	/** 固定 URL のファイルの内容ハッシュ */
 	revisions: Record<string, string>;
 	bytes?: number;
@@ -86,6 +88,10 @@ export async function renderServiceWorker(build: Build) {
 		.replace(
 			/\[\s*\/\*\s*__ALL_ASSETS__\s*\*\/\s*\]/,
 			JSON.stringify(build.assets),
+		)
+		.replace(
+			/\[\s*\/\*\s*__KEEP_ASSETS__\s*\*\/\s*\]/,
+			JSON.stringify(build.keep ?? []),
 		)
 		.replace(
 			/\{\s*\/\*\s*__REVISIONS__\s*\*\/\s*\}/,

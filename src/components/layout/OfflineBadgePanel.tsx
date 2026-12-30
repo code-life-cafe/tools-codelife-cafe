@@ -14,6 +14,15 @@ import {
 } from '@/components/ui/popover';
 import type { OfflineBadgePanelProps } from './offline-badge-types';
 
+/** 一括ダウンロードだけでは使えない機能の案内（#1146） */
+function AiModelNote() {
+	return (
+		<p className="text-xs text-muted-foreground leading-relaxed">
+			背景削除・文字起こし・画像の文字認識は、AIのモデルやデータが大きいため、一括ダウンロードに含みません。オンラインで一度使うと、そのとき使ったモデルが保存され、オフラインでも使えます。画像アップスケールの「最高品質」は、オフラインでは使えません。
+		</p>
+	);
+}
+
 /**
  * ヘッダーのオフライン表示の説明パネル。
  * Radix Popover を含むため、OfflineBadge から初回に開く操作で遅延読み込みする。
@@ -35,7 +44,11 @@ export default function OfflineBadgePanel({
 	return (
 		<Popover defaultOpen={defaultOpen}>
 			<PopoverTrigger asChild>{trigger}</PopoverTrigger>
-			<PopoverContent className="w-80" align="end">
+			{/* 背の低い画面では、はみ出した分をパネルの中でスクロールして読めるようにする */}
+			<PopoverContent
+				className="w-80 max-h-(--radix-popover-content-available-height) overflow-y-auto"
+				align="end"
+			>
 				<div className="space-y-3">
 					{state === 'ready' ? (
 						<>
@@ -44,9 +57,10 @@ export default function OfflineBadgePanel({
 								オフラインの準備が完了しました
 							</h4>
 							<p className="text-sm text-muted-foreground leading-relaxed">
-								すべてのツール（計{cacheInfo.totalCount}
+								ツールと画面（計{cacheInfo.totalCount}
 								ファイル）がブラウザにキャッシュされました。これでインターネットに接続していなくてもツールをご利用いただけます。
 							</p>
+							<AiModelNote />
 							<p className="text-xs text-muted-foreground leading-relaxed">
 								サイトが更新されたときは、次にオンラインで開いたときに、変わったファイルだけを自動でダウンロードします。
 							</p>
@@ -125,7 +139,7 @@ export default function OfflineBadgePanel({
 								オフラインでツールを使う
 							</h4>
 							<p className="text-sm text-muted-foreground leading-relaxed font-sans">
-								すべてのツールと画面（約{cacheInfo.totalCount || '---'}
+								ツールと画面（約{cacheInfo.totalCount || '---'}
 								アセット{sizeLabel ? `、${sizeLabel}` : ''}
 								）を一括ダウンロードし、インターネット接続がない状態でも利用できるようにします。
 							</p>
@@ -135,10 +149,11 @@ export default function OfflineBadgePanel({
 									: 'モバイル回線では通信量にご注意ください。'}
 								サイトが更新されたときは、変わったファイルだけを自動でダウンロードします。
 							</p>
+							<AiModelNote />
 							<button
 								type="button"
 								onClick={startPrecache}
-								className="w-full inline-flex items-center justify-center rounded-md text-sm font-medium bg-primary text-primary-foreground shadow hover:bg-primary/90 h-9 px-4 py-2 cursor-pointer font-sans"
+								className="w-full inline-flex items-center justify-center rounded-md text-sm font-medium bg-primary text-primary-foreground shadow hover:bg-primary/90 min-h-9 px-4 py-2 cursor-pointer font-sans"
 							>
 								オフラインモードを有効化（一括ダウンロード）
 							</button>
