@@ -80,11 +80,70 @@ function farthestCorner({ cx, cy, width, height }: PlacedChar): number {
 	);
 }
 
+/** 字形の輪郭の点（相対座標の m l q t z）を、絶対座標で返す。曲線は制御点を含める */
+function outlinePoints(path: string): [number, number][] {
+	const points: [number, number][] = [];
+	let [x, y, startX, startY] = [0, 0, 0, 0];
+	let control: [number, number] | null = null;
+	for (const [, command, rest] of path.matchAll(/([mlqtz])([^mlqtz]*)/g)) {
+		const numbers = (rest.match(/-?\d+/g) ?? []).map(Number);
+		if (command === 'z') [x, y] = [startX, startY];
+		const step = command === 'q' ? 4 : 2;
+		for (let i = 0; i < numbers.length; i += step) {
+			let next: [number, number] | null = null;
+			if (command === 'q') next = [x + numbers[i], y + numbers[i + 1]];
+			if (command === 't') {
+				next = control ? [2 * x - control[0], 2 * y - control[1]] : [x, y];
+			}
+			if (next) points.push(next);
+			control = next;
+			x += numbers[i + step - 2];
+			y += numbers[i + step - 1];
+			points.push([x, y]);
+			if (command === 'm' && i === 0) [startX, startY] = [x, y];
+		}
+	}
+	return points;
+}
+
+/** SVG の中の字の輪郭が、中心から縦横にどこまで届くか */
+function inkReach(svg: string): number {
+	let reach = 0;
+	for (const [, matrix, path] of svg.matchAll(
+		/transform="matrix\(([^)]+)\)" d="([^"]+)"/g,
+	)) {
+		const [a, b, c, d, e, f] = matrix.split(' ').map(Number);
+		for (const [x, y] of outlinePoints(path)) {
+			reach = Math.max(
+				reach,
+				Math.abs(a * x + c * y + e - 500),
+				Math.abs(b * x + d * y + f - 500),
+			);
+		}
+	}
+	return reach;
+}
+
 describe('splitChars', () => {
 	test('空白・改行・異体字セレクターを除き、サロゲートペアを1字にする', () => {
 		assert.deepEqual(splitChars(' 佐　藤\t'), ['佐', '藤']);
 		assert.deepEqual(splitChars('葛\u{e0100}城'), ['葛', '城']);
 		assert.deepEqual(splitChars('𠮷田'), ['𠮷', '田']);
+		assert.deepEqual(splitChars('佐\u200b\ufeff\u0007藤'), ['佐', '藤']);
+	});
+	test('外字と未割り当ての字は、黙って消さずに「書体にない字」として返す', () => {
+		assert.deepEqual(splitChars('\ue000田\u{323b0}\u{3fffd}'), [
+			'\ue000',
+			'田',
+			'\u{323b0}',
+			'\u{3fffd}',
+		]);
+		for (const id of SEAL_FONT_IDS) {
+			const layout = layoutOf({ roundText: '\ue000田' }, {});
+			assert.deepEqual(renderSealSvg(layout, lookup(id), '#d3381c').missing, [
+				'\ue000',
+			]);
+		}
 	});
 	test('濁点が分かれた字は1字にまとめ、人名の旧字は置き換えない', () => {
 		assert.deepEqual(splitChars('か\u3099'), ['が']);
@@ -226,6 +285,83 @@ describe('角印', () => {
 			),
 			/12文字まで/,
 		);
+	});
+});
+
+describe('画像の端', () => {
+	test('字数・枠の太さ・文字の大きさのどの組み合わせでも、字が画像の端で切れない', () => {
+		const cases: [Partial<SealContent>, Partial<SealSettings>][] = [];
+		for (let length = 1; length <= 6; length++) {
+			const line = '国'.repeat(length);
+			cases.push([{ roundText: line }, { kind: 'round' }]);
+			cases.push([{ roundText: `${line}\n${line}` }, { kind: 'round' }]);
+		}
+		for (const squareText of ['国', '国'.repeat(8), '国'.repeat(30)]) {
+			for (const direction of ['vertical', 'horizontal'] as const) {
+				cases.push([{ squareText }, { kind: 'square', direction }]);
+			}
+		}
+		// 枠を越えて伸びる字。字形データから選び、一覧の漏れも見つける
+		const overhanging = new Set<string>();
+		for (const id of SEAL_FONT_IDS) {
+			const { basic, extra } = fonts[id];
+			for (const [char, [advance, path]] of [
+				...Object.entries(basic.glyphs),
+				...Object.entries(extra.glyphs),
+			]) {
+				const em = basic.unitsPerEm;
+				if (
+					outlinePoints(path).some(
+						([x, y]) =>
+							Math.abs(x - advance / 2) > em * 0.505 ||
+							Math.abs(y + em * 0.38) > em * 0.505,
+					)
+				) {
+					overhanging.add(char);
+				}
+			}
+		}
+		assert.ok(overhanging.has('g') && overhanging.size < 60);
+		for (const char of overhanging) {
+			cases.push([{ roundText: char.repeat(2) }, { kind: 'round' }]);
+			for (const direction of ['vertical', 'horizontal'] as const) {
+				cases.push([{ squareText: char }, { kind: 'square', direction }]);
+				cases.push([
+					{ squareText: `AB\n${char}${char}` },
+					{ kind: 'square', direction },
+				]);
+			}
+		}
+		cases.push([
+			{ dateTop: '国'.repeat(12), dateBottom: '国国' },
+			{ kind: 'date' },
+		]);
+		let checked = 0;
+		for (const id of SEAL_FONT_IDS) {
+			for (const [values, options] of cases) {
+				for (const frame of [0, 1, 4, 10]) {
+					for (const textScale of [60, 100, 115]) {
+						const layout = layoutOf(values, { ...options, frame, textScale });
+						const { svg, missing } = renderSealSvg(
+							layout,
+							lookup(id),
+							'#d3381c',
+						);
+						if (missing.length > 0) continue;
+						const reach = inkReach(svg);
+						const name = `${id} ${JSON.stringify([values, options, frame, textScale])}: ${reach}`;
+						assert.ok(reach > 0 && reach <= 500, name);
+						checked++;
+					}
+				}
+			}
+		}
+		assert.ok(checked > 3000, String(checked));
+	});
+	test('短い名前では、文字の大きさを100%より大きくできる', () => {
+		const heightAt = (textScale: number) =>
+			layoutOf({ roundText: '佐藤' }, { textScale }).chars[0].height;
+		assert.ok(heightAt(115) > heightAt(100) * 1.1);
 	});
 });
 

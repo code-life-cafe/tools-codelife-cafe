@@ -184,6 +184,7 @@ test.describe('電子印鑑 作成', () => {
 		await expect(page.getByRole('alert')).toContainText(
 			'機能を読み込めませんでした',
 		);
+		await expect(page.getByText('プレビューを表示できません')).toBeVisible();
 		fail = false;
 		await page.getByRole('button', { name: 'もう一度読み込む' }).click();
 		await expect(preview(page)).toBeVisible();

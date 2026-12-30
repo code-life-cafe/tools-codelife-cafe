@@ -479,9 +479,11 @@ export default function DenshiInkan() {
 							)}
 							{loading
 								? '書体を読み込んでいます…'
-								: settings.kind === 'date'
-									? '上段・下段を入力すると表示されます'
-									: '文字を入力すると表示されます'}
+								: loadError || inputError
+									? 'プレビューを表示できません'
+									: settings.kind === 'date'
+										? '上段・下段を入力すると表示されます'
+										: '文字を入力すると表示されます'}
 						</div>
 					)}
 				</div>

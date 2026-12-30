@@ -153,6 +153,7 @@ export const DATE_TEXT_MAX_CHARS = 12;
 
 /**
  * 1行を、印影に置く字の並びにする。空白・制御文字・異体字セレクターは除く。
+ * 外字などの、字形がない字は残す（画面で、出せない字として知らせるため）。
  * 濁点が分かれた字（か＋゛）だけを1字にまとめる。全体を NFC にすると、
  * 「神」などの人名の旧字が別の字に置き換わるため、行わない。
  */
@@ -160,7 +161,7 @@ export function splitChars(text: string): string[] {
 	return [
 		...text
 			.replace(/.[\u3099\u309a]/gu, (pair) => pair.normalize('NFC'))
-			.replace(/[\s\p{C}\p{Variation_Selector}]/gu, ''),
+			.replace(/[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, ''),
 	];
 }
 
@@ -348,6 +349,33 @@ function invalid(error: string): SealLayoutResult {
 	return { ok: false, reason: 'invalid', error };
 }
 
+/** 字の枠（1em）より外へ、線が長く伸びる字 */
+const OVERHANG = /[gjpqyQｇｊｐｑｙＱ()[\]{}|,;`$_¨´¶―，＄]/;
+const OVERHANG_REACH = 0.64;
+/** 漢字・かな。まれに枠をわずかに越える字がある */
+const NORMAL_REACH = 0.515;
+
+/** 文字の大きさを掛けて並べる。大きくしても、字が画像の端で切れない所で止める */
+function placeScaledGrid(
+	lines: string[][],
+	direction: SealDirection,
+	width: number,
+	height: number,
+	scale: number,
+): PlacedChar[] {
+	const reach = Math.max(
+		...placeGrid(lines, direction, width, height).map((item) => {
+			const ratio = OVERHANG.test(item.char) ? OVERHANG_REACH : NORMAL_REACH;
+			return Math.max(
+				Math.abs(item.cx - CENTER) + item.width * ratio,
+				Math.abs(item.cy - CENTER) + item.height * ratio,
+			);
+		}),
+	);
+	const fitted = Math.min(scale, (CENTER - EDGE) / reach);
+	return placeGrid(lines, direction, width * fitted, height * fitted);
+}
+
 /** 円の中で、中心から y だけ離れた高さに引ける横線の長さ */
 function chord(radius: number, y: number): number {
 	return y >= radius ? 0 : 2 * Math.sqrt(radius * radius - y * y);
@@ -384,11 +412,12 @@ export function layoutSeal(
 			layout: {
 				shape: 'circle',
 				frame,
-				chars: placeGrid(
+				chars: placeScaledGrid(
 					lines,
 					'vertical',
-					height * ratio * scale,
-					height * scale,
+					height * ratio,
+					height,
+					scale,
 				),
 				lines: [],
 				rules: [],
@@ -416,13 +445,13 @@ export function layoutSeal(
 				`角印は1行${SQUARE_MAX_CHARS}文字までです（末尾に付ける字を含む）。改行で分けてください。`,
 			);
 		}
-		const side = 2 * (inner - 24) * scale;
+		const side = 2 * (inner - 24);
 		return {
 			ok: true,
 			layout: {
 				shape: 'square',
 				frame,
-				chars: placeGrid(lines, settings.direction, side, side),
+				chars: placeScaledGrid(lines, settings.direction, side, side, scale),
 				lines: [],
 				rules: [],
 			},
