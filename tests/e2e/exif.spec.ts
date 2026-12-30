@@ -141,11 +141,11 @@ function buildGpsWebp(): Buffer {
 	return webpWithExif(tiff);
 }
 
-/** 回転情報（Orientation）の EXIF チャンクだけを持つ WebP */
-function buildOrientationWebp(orientation: number): Buffer {
+/** 回転情報（Orientation）だけを持つ TIFF（画像データなし） */
+function buildOrientationTiff(orientation: number): number[] {
 	const u16 = (v: number) => [v & 0xff, v >> 8];
 	const u32 = (v: number) => [...u16(v & 0xffff), ...u16(v >>> 16)];
-	return webpWithExif([
+	return [
 		0x49,
 		0x49,
 		0x2a,
@@ -158,7 +158,12 @@ function buildOrientationWebp(orientation: number): Buffer {
 		...u16(orientation),
 		...u16(0),
 		...u32(0),
-	]);
+	];
+}
+
+/** 回転情報（Orientation）の EXIF チャンクだけを持つ WebP */
+function buildOrientationWebp(orientation: number): Buffer {
+	return webpWithExif(buildOrientationTiff(orientation));
 }
 
 /** EXIF チャンクだけを持つ WebP（画像データなし）を組み立てる */
@@ -282,6 +287,48 @@ test.describe('EXIF メタデータ閲覧・削除 (/exif)', () => {
 			page.getByRole('checkbox', { name: /回転情報も消す/ }),
 		).toHaveCount(0);
 	});
+
+	for (const { ext, build } of [
+		{ ext: 'webp', build: () => buildOrientationWebp(6) },
+		{ ext: 'tiff', build: () => Buffer.from(buildOrientationTiff(6)) },
+	]) {
+		test(`「回転情報も消す」に印を付けたあと ${ext} だけを読み込み直しても、向きの反映を試さず、形式の案内を出す（#1137）`, async ({
+			page,
+		}) => {
+			const input = page.getByTestId('exif-input');
+			const checkbox = page.getByRole('checkbox', { name: /回転情報も消す/ });
+			await input.setInputFiles(ORIENT6_JPG);
+			await checkbox.check();
+
+			await input.setInputFiles({
+				name: `rotated.${ext}`,
+				mimeType: `image/${ext}`,
+				buffer: build(),
+			});
+			const results = page.getByTestId('exif-results');
+			await expect(results).toContainText(`rotated.${ext}`);
+			await expect(checkbox).toHaveCount(0);
+
+			// 向きの反映（bakeOrientation）は createImageBitmap で画像を読む
+			await page.evaluate(() => {
+				const original = window.createImageBitmap;
+				document.documentElement.dataset.bitmapCalls = '0';
+				window.createImageBitmap = ((...args: [ImageBitmapSource]) => {
+					const { dataset } = document.documentElement;
+					dataset.bitmapCalls = String(Number(dataset.bitmapCalls) + 1);
+					return original(...args);
+				}) as typeof window.createImageBitmap;
+			});
+			await page.getByTestId('strip-button').click();
+			await expect(results).toContainText(
+				'この形式ではメタデータのロスレス削除ができないため、再エンコードが必要です。',
+			);
+			await expect(page.locator('html')).toHaveAttribute(
+				'data-bitmap-calls',
+				'0',
+			);
+		});
+	}
 
 	test('回転情報つきの JPEG と WebP を一緒に読み込むと、注記とチェックボックスを出す（#1089）', async ({
 		page,
