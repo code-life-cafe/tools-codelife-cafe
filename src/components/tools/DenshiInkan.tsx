@@ -461,11 +461,12 @@ export default function DenshiInkan() {
 					}}
 				>
 					{previewUrl ? (
+						// 高さは h-full ではなく比率で決める。WebKit では h-full だと枠が縦に伸びる
 						<img
 							src={previewUrl}
 							alt={`${SEAL_KIND_LABELS[settings.kind]}のプレビュー`}
 							data-testid="seal-preview"
-							className="h-full w-full object-contain"
+							className="aspect-square w-full object-contain"
 						/>
 					) : (
 						<div className="flex flex-col items-center rounded-lg bg-white p-3 text-center text-sm text-stone-600">
