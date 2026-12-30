@@ -7,8 +7,9 @@ import { FileText, Loader2, Upload } from 'lucide-react';
 import Papa from 'papaparse';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
-import { parseCsvColumn } from '@/lib/phone-formatter/bulk';
+import { detectCsvLayout, parseCsvColumn } from '@/lib/phone-formatter/bulk';
 import {
 	loadPhoneParser,
 	PHONE_PARSER_LOAD_ERROR,
@@ -29,8 +30,8 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 	const [mounted, setMounted] = useState(false);
 
 	// CSV関連
-	const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
 	const [csvData, setCsvData] = useState<string[][]>([]);
+	const [hasHeader, setHasHeader] = useState(true);
 	const [selectedColumn, setSelectedColumn] = useState(0);
 	const [csvFileName, setCsvFileName] = useState('');
 	const [csvError, setCsvError] = useState('');
@@ -83,15 +84,12 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 				return;
 			}
 
-			const headers = rows[0];
-			setCsvHeaders(headers ?? []);
 			setCsvData(rows);
 
-			// 電話番号カラムを自動検出
-			const autoDetectedIndex = headers.findIndex((h) =>
-				/電話|tel|phone|番号/i.test(h),
-			);
-			setSelectedColumn(Math.max(autoDetectedIndex, 0));
+			// 見出しの行の有無と、電話番号カラムを自動検出
+			const layout = detectCsvLayout(rows[0]);
+			setHasHeader(layout.hasHeader);
+			setSelectedColumn(layout.column);
 		};
 
 		reader.onerror = () => {
@@ -152,8 +150,6 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 					setIsProcessing(false);
 					return;
 				}
-				// ヘッダー行があると仮定（1行目をスキップ）
-				const hasHeader = csvHeaders.length > 0;
 				inputs = parseCsvColumn(
 					Papa.unparse(csvData),
 					selectedColumn,
@@ -216,10 +212,11 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 		} finally {
 			setIsProcessing(false);
 		}
-	}, [inputMode, textValue, csvData, csvHeaders, selectedColumn, onBulkResult]);
+	}, [inputMode, textValue, csvData, hasHeader, selectedColumn, onBulkResult]);
 
-	// CSVプレビュー（先頭3行）
-	const previewRows = csvData.slice(1, 4);
+	const firstRow = csvData[0] ?? [];
+	// CSVプレビュー（見出しを除いた先頭3行）
+	const previewRows = hasHeader ? csvData.slice(1, 4) : csvData.slice(0, 3);
 
 	return (
 		<div className="space-y-4">
@@ -317,8 +314,21 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 					)}
 
 					{/* カラム選択 */}
-					{csvHeaders.length > 0 && (
+					{firstRow.length > 0 && (
 						<div className="space-y-2">
+							<div className="flex items-center gap-2">
+								<Checkbox
+									id="csv-has-header"
+									checked={hasHeader}
+									onCheckedChange={(checked) => setHasHeader(checked === true)}
+								/>
+								<label
+									htmlFor="csv-has-header"
+									className="text-sm cursor-pointer"
+								>
+									1行目を見出しとして扱う（変換しない）
+								</label>
+							</div>
 							<label className="text-sm font-medium" htmlFor="column-select">
 								対象カラム
 							</label>
@@ -328,9 +338,14 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 								onChange={(e) => setSelectedColumn(Number(e.target.value))}
 								className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/20"
 							>
-								{Array.from(csvHeaders.entries()).map(([index, header]) => (
+								{Array.from(firstRow.entries()).map(([index, cell]) => (
 									<option key={`col-${index}`} value={index}>
-										{index + 1}列目: {header || `（列${index + 1}）`}
+										{index + 1}列目:{' '}
+										{cell
+											? hasHeader
+												? cell
+												: `（例: ${cell}）`
+											: `（列${index + 1}）`}
 									</option>
 								))}
 							</select>
@@ -341,7 +356,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 									<table className="w-full text-xs">
 										<thead>
 											<tr className="bg-muted/50">
-												{Array.from(csvHeaders.entries()).map(([i, h]) => (
+												{Array.from(firstRow.entries()).map(([i, h]) => (
 													<th
 														key={`th-${i}`}
 														className={`px-3 py-2 text-left font-medium ${
@@ -350,7 +365,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 																: 'text-muted-foreground'
 														}`}
 													>
-														{h}
+														{hasHeader ? h : `${i + 1}列目`}
 													</th>
 												))}
 											</tr>
@@ -361,7 +376,7 @@ export default function BulkInput({ onBulkResult }: BulkInputProps) {
 													key={`row-${ri}`}
 													className="border-t border-border"
 												>
-													{Array.from(csvHeaders.entries()).map(([ci]) => (
+													{Array.from(firstRow.entries()).map(([ci]) => (
 														<td
 															key={`cell-${ri}-${ci}`}
 															className={`px-3 py-2 ${

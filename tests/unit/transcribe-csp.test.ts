@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TRANSCRIBE_CSP } from '../../src/lib/transcribe/csp.ts';
@@ -122,4 +123,28 @@ test('推論 Worker のファイルにも専用CSPだけを配り、ほかの /_
 			),
 	);
 	assert.ok(client.length > 0, 'Worker を読み込む JS がない');
+});
+
+// 推論 Worker の ONNX Runtime は、同一オリジンのローダーを blob から import し、WASM を実行する。
+test('専用CSPは、推論に必要な読み込みと実行を許す', () => {
+	const scripts = parse(TRANSCRIBE_CSP).get('script-src') ?? [];
+	for (const value of ["'self'", 'blob:', "'wasm-unsafe-eval'"]) {
+		assert.ok(scripts.includes(value), value);
+	}
+});
+
+// Worker のファイルの応答は端末に最長1年残る。CSP だけを変えても、名前が同じなら届かない。
+test('専用CSPを変えたら、推論 Worker のファイル名も変える', () => {
+	const client = readFileSync('src/lib/transcribe/client.ts', 'utf8');
+	assert.deepEqual(
+		{
+			worker: client.match(/workers\/([\w-]+)\.worker\.ts/)?.[1],
+			csp: createHash('sha256')
+				.update(TRANSCRIBE_CSP)
+				.digest('hex')
+				.slice(0, 12),
+		},
+		{ worker: 'transcribe-inference', csp: 'e0d6d6b64bc9' },
+		'CSP を変えたら Worker のファイル名（_headers の規則も）を変え、この組を両方とも更新する',
+	);
 });

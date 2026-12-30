@@ -7,6 +7,35 @@ import { neutralizeCsvFormula } from '../tools/csv-formula.ts';
 import { getNumberTypeLabel } from './classify.ts';
 import type { ParseResult } from './types.ts';
 
+/** 電話番号らしいセルか（市外局番の0が消えた9桁から、国際番号の最大15桁まで） */
+function looksLikePhoneNumber(cell: string): boolean {
+	const value = cell
+		.normalize('NFKC')
+		.trim()
+		.replace(/^(?:tel|phone|電話(?:番号)?)\s*:?\s*/i, '');
+	if (!/^[+(]?\d[\d\s().\-‐‑‒–—―−ー]*$/.test(value)) return false;
+	const digits = value.replace(/\D/g, '').length;
+	return digits >= 9 && digits <= 15;
+}
+
+/**
+ * CSVの1行目から、見出しの行かどうかと、電話番号の列を見分ける（#1160）
+ * 1行目に電話番号らしいセルがあれば、見出しではなくデータの行とみなす。
+ *
+ * @param firstRow - CSVの1行目
+ */
+export function detectCsvLayout(firstRow: string[]): {
+	hasHeader: boolean;
+	column: number;
+} {
+	const phoneColumn = firstRow.findIndex(looksLikePhoneNumber);
+	if (phoneColumn >= 0) return { hasHeader: false, column: phoneColumn };
+	const labelColumn = firstRow.findIndex((cell) =>
+		/電話|tel|phone|番号/i.test(cell),
+	);
+	return { hasHeader: true, column: Math.max(labelColumn, 0) };
+}
+
 /**
  * CSVテキストから特定カラムの電話番号を抽出する
  *
