@@ -219,7 +219,9 @@ node scripts/generate-zipcode-data.ts
 
 ## 📄 ライセンス
 
-MIT
+本プロジェクトは [MIT ライセンス](LICENSE) で公開しています。
+
+第三者が作成したライブラリ・AIモデル・フォント・データは MIT ライセンスの対象外で、それぞれのライセンスに従います。電子印鑑のフォントデータ（`public/data/hanko/`）は SIL Open Font License 1.1 です。詳細は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) を参照してください。
 
 画像形式変換ツール（`/image-convert`）は HEIC デコードに [libheif-js](https://github.com/catdad-experiments/libheif-js)（LGPL-3.0）、AVIF エンコードに [@jsquash/avif](https://github.com/jamsinclair/jSquash)（Apache-2.0）を、いずれも当該ページで必要時のみ動的にロードして利用しています。詳細は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) を参照してください。
 
