@@ -6,7 +6,7 @@ test.describe('消費税・税込計算ツール', () => {
 		await toolPage.goto();
 		// <title>要素はSEO用に詳細な名称を維持する
 		await toolPage.expectTitle(
-			'消費税計算（税込・税抜・複数明細・軽減税率対応）',
+			'消費税計算ツール｜8%と10%の混在・税込税抜・内税の逆算に対応',
 		);
 		await toolPage.expectSafetyBadge();
 	});
@@ -31,7 +31,7 @@ test.describe('消費税・税込計算ツール', () => {
 
 		// <title>要素はSEO用に詳細な名称を維持する（H1簡潔化の影響を受けない）
 		await expect(page).toHaveTitle(
-			/消費税計算（税込・税抜・複数明細・軽減税率対応）/,
+			/消費税計算ツール｜8%と10%の混在・税込税抜・内税の逆算に対応/,
 		);
 	});
 

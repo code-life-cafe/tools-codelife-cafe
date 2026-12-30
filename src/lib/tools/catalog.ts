@@ -674,14 +674,21 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	},
 	{
 		id: 'phone-formatter',
-		title: '電話番号フォーマッタ',
+		title: '電話番号変換（ハイフン・国際表記）',
 		description:
 			'日本の電話番号をE.164・国際表記・国内表記に即変換。CSV一括変換対応。',
 		href: '/phone-formatter/',
 		icon: 'Phone',
 		categories: ['データ処理'],
 		categoryColor: 'border-l-chart-4',
-		keywords: ['電話番号', 'E.164', 'CSV'],
+		keywords: [
+			'電話番号',
+			'E.164',
+			'CSV',
+			'ハイフン',
+			'国際表記',
+			'電話番号フォーマッタ',
+		],
 		related: ['zipcode', 'masking', 'csv-editor'],
 		llmsFull: {
 			useCase:
@@ -974,14 +981,21 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	},
 	{
 		id: 'image-text',
-		title: '画像テキスト挿入',
+		title: '画像文字入れ',
 		description:
 			'画像への文字入れ・注釈をブラウザで。縁取り・背景ボックス・ドラッグ配置に対応。',
 		href: '/image-text/',
 		icon: 'Type',
 		categories: ['画像'],
 		categoryColor: 'border-l-chart-5',
-		keywords: ['テキスト', '文字入れ', '画像', '注釈', 'キャプション'],
+		keywords: [
+			'テキスト',
+			'文字入れ',
+			'画像',
+			'注釈',
+			'キャプション',
+			'画像テキスト挿入',
+		],
 		related: ['image-mosaic', 'image-edit', 'image-compress'],
 		llmsFull: {
 			useCase: '画像上に任意のフォント・色・縁取りでテキストや注釈を追加合成',
@@ -1055,7 +1069,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	},
 	{
 		id: 'image-edit',
-		title: '画像のクロップ・回転・反転',
+		title: '画像トリミング・回転・反転',
 		description:
 			'画像のアスペクト比指定クロップ・任意角度回転・反転をブラウザ内で実行。PNG/JPEG/WebP書き出し・背景色合成・EXIF向き反映・最大30枚まで一括ZIP出力に対応。画像はアップロードされません。',
 		href: '/image-edit/',
@@ -1507,7 +1521,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	},
 	{
 		id: 'favicon',
-		title: 'ファビコン生成',
+		title: 'ファビコン作成',
 		description: '画像から favicon 一式を生成。データは外部送信なし。',
 		href: '/favicon/',
 		icon: 'Bookmark',
@@ -1515,6 +1529,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		categoryColor: 'border-l-chart-1',
 		keywords: [
 			'ファビコン',
+			'ファビコン生成',
 			'favicon',
 			'ico',
 			'site.webmanifest',
@@ -1734,16 +1749,18 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	},
 	{
 		id: 'random-sort',
-		title: 'ランダム並べ替え・グループ分け',
+		title: 'ランダム並び替え・グループ分け',
 		description:
-			'改行区切りのリストをランダムに並べ替え、指定数のグループへ均等に振り分け。順番決めやチーム分けに。',
+			'改行区切りのリストをランダムに並び替え、指定数のグループへ均等に振り分け。順番決めやチーム分けに。',
 		href: '/random-sort/',
 		icon: 'Shuffle',
 		categories: ['ユーティリティ'],
 		categoryColor: 'border-l-chart-2',
 		keywords: [
 			'ランダム',
+			'並び替え',
 			'並べ替え',
+			'ランダム並べ替え',
 			'シャッフル',
 			'グループ分け',
 			'チーム分け',

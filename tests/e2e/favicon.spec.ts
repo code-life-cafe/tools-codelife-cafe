@@ -37,7 +37,7 @@ test.describe('ファビコン生成', () => {
 		createToolPage,
 	}) => {
 		const toolPage = createToolPage('favicon');
-		await toolPage.expectTitle('ファビコン生成');
+		await toolPage.expectTitle('ファビコン作成ツール');
 		await toolPage.expectSafetyBadge();
 		await expect(
 			page

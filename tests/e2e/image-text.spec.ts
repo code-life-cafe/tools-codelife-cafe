@@ -49,7 +49,7 @@ test.describe('画像テキスト挿入', () => {
 
 	test('ページ表示とSafetyBadge', async ({ createToolPage }) => {
 		const toolPage = createToolPage('image-text');
-		await toolPage.expectTitle('画像テキスト挿入');
+		await toolPage.expectTitle('画像文字入れツール');
 		await toolPage.expectSafetyBadge();
 	});
 
