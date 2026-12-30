@@ -29,7 +29,13 @@ const ALL_ASSETS = [
 	/* __ALL_ASSETS__ */
 ];
 
-// URL が変わらないまま中身が変わるファイル（ページの HTML、郵便番号データ）の内容ハッシュ
+// 一括保存はしないが、使ったときに保存されていれば、公開のあとも残すファイル
+// （ビルドスクリプトが注入）。URL に版が入っていて、URL が同じなら中身も同じ。
+const KEEP_ASSETS = [
+	/* __KEEP_ASSETS__ */
+];
+
+// URL が変わらないまま中身が変わるファイル（ページの HTML、郵便番号データ、同梱モデル）の内容ハッシュ
 // （ビルドスクリプトが注入）。ここにない保存対象は、URL に内容のハッシュか版が入っていて、
 // URL が同じなら中身も同じ。
 const REVISIONS = {
@@ -145,7 +151,7 @@ async function reconcile() {
 			? Object.entries(state.revisions)
 			: [],
 	);
-	const listed = new Set(PRECACHE_URLS);
+	const listed = new Set([...PRECACHE_URLS, ...KEEP_ASSETS]);
 	// MIN_ASSETS は install がこのビルドのものを入れ直している。
 	const fresh = new Set([...MIN_ASSETS, STATE_URL, WANTED_URL]);
 	for (const request of await cache.keys()) {
