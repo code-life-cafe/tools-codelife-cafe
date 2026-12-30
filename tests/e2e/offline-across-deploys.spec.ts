@@ -14,6 +14,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { Page } from '@playwright/test';
 import { listAllowedRuntimePaths } from '../../src/lib/transcribe/model-manifest.ts';
 import { expect, test, waitForClientLoadIslands } from './fixtures/base.ts';
+import { UPSCALE_ORT_SOURCES } from './helpers/upscale-ort.ts';
 
 // Issue #1099: オフラインモードを有効にしたあとで公開（デプロイ）があっても、保存したファイルが
 // 消えず、変わったファイルだけを取り直すことを、Service Worker を有効にして確かめる。
@@ -149,8 +150,15 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 			}
 			if (held && path === NEW_ASSET) await held;
 			const root = runtime.has(path) ? resolve('public') : builds[current];
-			let file = resolve(root, `.${decodeURIComponent(path)}`);
-			if (!file.startsWith(`${root}${sep}`) && file !== root) {
+			const upscaleRuntime = UPSCALE_ORT_SOURCES.get(path);
+			let file = upscaleRuntime
+				? resolve(upscaleRuntime)
+				: resolve(root, `.${decodeURIComponent(path)}`);
+			if (
+				!upscaleRuntime &&
+				!file.startsWith(`${root}${sep}`) &&
+				file !== root
+			) {
 				response.writeHead(403).end();
 				return;
 			}
@@ -211,6 +219,10 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 				new RegExp(`約${pages.length + assets.length}アセット、約\\d+MB`),
 			);
 			await expect(panel).toContainText(/端末に約\d+MBを保存します/);
+			// 一括ダウンロードだけでは使えない機能を、頼む前に知らせる（#1146）
+			const note =
+				'背景削除・文字起こし・画像の文字認識は、AIのモデルやデータが大きいため、一括ダウンロードに含みません。';
+			await expect(panel).toContainText(note);
 			await panel
 				.getByRole('button', {
 					name: 'オフラインモードを有効化（一括ダウンロード）',
@@ -218,6 +230,8 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 				.click();
 			await expect(ready(page)).toBeVisible({ timeout: 90_000 });
 			expect(await cachedBuild(page)).toBe(buildIdOf(swOf.a));
+			await expect(panel).toContainText('オフラインの準備が完了しました');
+			await expect(panel).toContainText(note);
 		});
 
 		await test.step('公開のあとオンラインで1回開くと、変わったファイルだけを取り直す', async () => {
@@ -254,7 +268,11 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 					NEW_ASSET,
 				].sort(),
 			);
-			expect(requests.some((path) => path.startsWith('/vendor/'))).toBe(false);
+			expect(
+				requests.some(
+					(path) => path.startsWith('/vendor/') || path.startsWith('/models/'),
+				),
+			).toBe(false);
 		});
 
 		await test.step('公開のあと、開いていないツールもオフラインで開ける', async () => {

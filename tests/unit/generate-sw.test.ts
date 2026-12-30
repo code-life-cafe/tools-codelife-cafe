@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const MODEL = '/models/realesr-general-x4v3.onnx';
+
 test('SWページ一覧は実在するindex.htmlのみを含み、資産と親ディレクトリを除外する', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'generate-sw-'));
 	try {
@@ -55,6 +57,7 @@ test('SWページ一覧は実在するindex.htmlのみを含み、資産と親�
 		])
 			await writeFile(join(root, name), '<html>fixture</html>');
 		await writeFile(join(root, 'dist/_astro/worker.js'), 'fixture');
+		await writeFile(join(root, `dist${MODEL}`), 'model');
 		await writeFile(
 			join(root, 'public/sw.js'),
 			await readFile(new URL('../../public/sw.js', import.meta.url)),
@@ -125,6 +128,7 @@ test('#631: 全地域の郵便番号チャンクを保存対象に含め、デ�
 		}
 		await writeFile(join(root, 'dist/data/other.json'), '[]');
 		await writeFile(join(root, 'dist/models/model.onnx'), 'model');
+		await writeFile(join(root, `dist${MODEL}`), 'model');
 		await writeFile(
 			join(root, 'public/sw.js'),
 			await readFile(new URL('../../public/sw.js', import.meta.url)),
@@ -154,9 +158,10 @@ test('#631: 全地域の郵便番号チャンクを保存対象に含め、デ�
 				'/data/zipcode/99.json',
 			],
 		);
-		assert.equal(
-			assets.some((url) => url.startsWith('/models/')),
-			false,
+		// #1146: モデルは、/upscale の同梱モデルだけを含める
+		assert.deepEqual(
+			assets.filter((url) => url.startsWith('/models/')),
+			[MODEL],
 		);
 		assert.equal(new Set(assets).size, assets.length);
 		// #1099: 固定URLの郵便番号データは、内容のハッシュを持つ
@@ -197,6 +202,7 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 			'dist/hash',
 			'dist/_astro',
 			'dist/data/zipcode',
+			'dist/models',
 		])
 			await mkdir(join(root, name), { recursive: true });
 		const files: Record<string, string> = {
@@ -211,6 +217,7 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 			'dist/_astro/chunk-settings.js': 'settings',
 			'dist/_astro/page.abc-defg.css': 'css',
 			'dist/data/zipcode/10.json': '[]',
+			[`dist${MODEL}`]: 'model',
 		};
 		for (const [name, content] of Object.entries(files))
 			await writeFile(join(root, name), content);
@@ -231,6 +238,12 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 			assert.equal(result.status, 0, result.stderr);
 			return readFile(join(root, 'dist/sw.js'), 'utf8');
 		};
+		// 使ったときの保存を残すファイルは、一括保存の対象には入れない（#1146）
+		const keep: string[] = JSON.parse(
+			/const KEEP_ASSETS = (\[[\s\S]*?\]);/.exec(await generate())?.[1] ??
+				'null',
+		);
+		assert.ok(keep.includes('/vendor/ocr/7.0.0/worker.min.js'));
 		const read = (sw: string) => ({
 			build: sw.match(/const BUILD_ID = '([^']+)'/)?.[1],
 			revisions: JSON.parse(
@@ -249,6 +262,7 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 			'/_astro/plain.js',
 			'/data/zipcode/10.json',
 			'/hash/',
+			MODEL,
 		]);
 		for (const revision of Object.values(first.revisions))
 			assert.match(revision, /^[0-9a-f]{8}$/);
@@ -256,13 +270,25 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 		const { RUNTIME_ARTIFACT, listAllowedRuntimePaths } = await import(
 			'../../src/lib/transcribe/model-manifest.ts'
 		);
-		const runtimeBytes = RUNTIME_ARTIFACT.files.reduce(
+		// /upscale の高速モードが使う ONNX Runtime も同じ（#1146）。WebGPU 版は含めない
+		const { UPSCALE_ORT_FILES, UPSCALE_ORT_WASM_BASE } = await import(
+			'../../src/lib/tools/upscale-ort.ts'
+		);
+		const upscaleRuntime = UPSCALE_ORT_FILES.find(
+			(file) => file.path === 'ort-wasm-simd-threaded.wasm',
+		);
+		assert.ok(upscaleRuntime);
+		assert.deepEqual(
+			first.assets.filter((url) => url.startsWith(UPSCALE_ORT_WASM_BASE)),
+			[`${UPSCALE_ORT_WASM_BASE}${upscaleRuntime.path}`],
+		);
+		const runtimeBytes = RUNTIME_ARTIFACT.files.reduce<number>(
 			(sum, file) => sum + file.bytes,
-			0,
+			upscaleRuntime.bytes,
 		);
 		assert.equal(
 			first.bytes,
-			Object.values(files).reduce(
+			Object.values(files).reduce<number>(
 				(sum, content) => sum + Buffer.byteLength(content),
 				0,
 			) + runtimeBytes,
@@ -285,6 +311,16 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 		const third = read(await generate());
 		assert.notEqual(third.build, second.build);
 		assert.deepEqual(third.revisions, second.revisions);
+
+		// 同梱モデルの中身が変わると、そのハッシュとビルドの識別子が変わる（#1146）
+		await writeFile(join(root, `dist${MODEL}`), 'model v2');
+		const fourth = read(await generate());
+		assert.notEqual(fourth.build, third.build);
+		assert.notEqual(fourth.revisions[MODEL], third.revisions[MODEL]);
+
+		// 同梱モデルがない成果物では、保存できない一覧を配らずに止まる
+		await rm(join(root, `dist${MODEL}`));
+		await assert.rejects(generate(), /realesr-general-x4v3\.onnx/);
 	} finally {
 		assert.equal(dirname(resolve(root)), resolve(tmpdir()));
 		await rm(root, { recursive: true, force: true });

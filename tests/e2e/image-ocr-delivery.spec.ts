@@ -394,7 +394,17 @@ test('OCR資産は全ページ共通のprecacheに入らず、トップページ
 	page,
 }) => {
 	const sw = await (await page.request.get('/sw.js')).text();
-	expect(sw).not.toMatch(/vendor\/ocr|models\/ocr|traineddata/);
+	// 一括保存の一覧に入らない。使ったときの保存を公開のあとも残す一覧（KEEP_ASSETS）には、
+	// エンジンだけが載る（#1146）
+	for (const name of ['ALL_PAGES', 'ALL_ASSETS']) {
+		const list = sw.match(
+			new RegExp(`const ${name} = (\\[[\\s\\S]*?\\]);`),
+		)?.[1];
+		expect(JSON.parse(list ?? '[]').length).toBeGreaterThan(0);
+		expect(list).not.toMatch(/vendor\/ocr|models\/ocr|traineddata/);
+	}
+	expect(sw).toContain('/vendor/ocr/7.0.0/worker.min.js');
+	expect(sw).not.toMatch(/models\/ocr|traineddata/);
 	const urls: string[] = [];
 	page.on('request', (r) => urls.push(r.url()));
 	await page.goto('/');
