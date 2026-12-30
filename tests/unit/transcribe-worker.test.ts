@@ -65,7 +65,7 @@ export async function pipeline() {
 		},
 	});
 	try {
-		await import('../../src/workers/transcribe.worker.ts');
+		await import('../../src/workers/transcribe-inference.worker.ts');
 	} finally {
 		hooks.deregister();
 	}

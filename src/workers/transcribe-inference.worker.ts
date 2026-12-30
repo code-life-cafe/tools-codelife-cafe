@@ -1,4 +1,4 @@
-// transcribe.worker.ts — ブラウザ内 Whisper 文字起こしの推論 Worker
+// transcribe-inference.worker.ts — ブラウザ内 Whisper 文字起こしの推論 Worker
 //
 // 正本: https://app.notion.com/p/396dfd36033681cba834ecd64d6167b3 「詳細設計書 4. / 8.」
 //

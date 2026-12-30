@@ -7,7 +7,7 @@
 // 推論だけは Mock Worker に差し替える（実 Whisper モデルは CI へ持ち込まない）。
 // 音声ファイルはページ内で生成し、UI 経由で `audio-browser.ts` を実行させる。
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { pagesHeadersForPath } from '../helpers/pages-headers';
 import { expect, test } from './fixtures/base';
 import {
@@ -496,5 +496,72 @@ test.describe('本番と同じヘッダーでの事前確認（dist/_headers）'
 		expect(await workerRequests(page)).toEqual([]);
 		expect((await probe(page))?.ctxCreated).toBe(0);
 		expect(await violations(page)).toEqual([]);
+	});
+});
+
+// Worker には、ページではなく Worker のファイル自身の応答の CSP が効く。astro preview には `_headers` が
+// 効かないので、成果物の `_headers` を本物の Worker のファイルに当てて確かめる。
+test.describe('推論 Worker の接続先（本番のヘッダー）', () => {
+	test('Worker の中からは、同一オリジンにだけ接続できる', async ({
+		page,
+		baseURL,
+	}) => {
+		const name = readdirSync('dist/_astro').find((file) =>
+			/^transcribe-inference\.worker-.+\.js$/.test(file),
+		);
+		if (!name) throw new Error('推論 Worker のファイルがない');
+		const path = `/_astro/${name}`;
+		await page.route(`**${path}`, async (route) => {
+			const response = await route.fetch();
+			await route.fulfill({
+				response,
+				headers: {
+					...response.headers(),
+					...Object.fromEntries(
+						pagesHeadersForPath(readFileSync('dist/_headers', 'utf8'), path),
+					),
+				},
+			});
+		});
+		// 接続できてしまったときに、実際の外部へは出さずに検出する
+		const outside = [
+			'https://huggingface.co/x',
+			'https://models.tools.codelife.cafe/x',
+			'https://collect.example/x',
+		];
+		const reached: string[] = [];
+		await page.context().route(
+			(url) => outside.includes(url.href),
+			async (route) => {
+				reached.push(route.request().url());
+				await route.fulfill({
+					status: 200,
+					headers: { 'access-control-allow-origin': '*' },
+					body: 'ok',
+				});
+			},
+		);
+
+		await page.goto('/transcribe/');
+		const [worker] = await Promise.all([
+			page.waitForEvent('worker'),
+			page.evaluate((url) => {
+				Object.assign(window, { __w: new Worker(url, { type: 'module' }) });
+			}, path),
+		]);
+		const connect = (url: string) =>
+			worker.evaluate(
+				(target) =>
+					fetch(target).then(
+						(response) => response.status,
+						() => 'blocked',
+					),
+				url,
+			);
+		expect(await connect(`${baseURL}/robots.txt`)).toBe(200);
+		for (const url of outside) {
+			expect(await connect(url), url).toBe('blocked');
+		}
+		expect(reached).toEqual([]);
 	});
 });

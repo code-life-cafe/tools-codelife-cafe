@@ -22,7 +22,7 @@ function createWorker(): Worker {
 			: undefined;
 	if (factory) return factory();
 	return new Worker(
-		new URL('../../workers/transcribe.worker.ts', import.meta.url),
+		new URL('../../workers/transcribe-inference.worker.ts', import.meta.url),
 		{ type: 'module' },
 	);
 }

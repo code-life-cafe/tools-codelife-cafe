@@ -1,12 +1,15 @@
 // csp.ts — /transcribe に適用する追加 Content-Security-Policy
 //
-// 同じ内容を2か所で配る:
+// 同じ内容を3か所で配る:
 // - 本番: `public/_headers` の /transcribe。共通の CSP を解除し、この内容に
 //   `frame-ancestors 'self'`（meta では働かない）を足したものだけを配る。共通の CSP と
 //   重ねると、media-src のない共通側の `default-src 'self'` が blob の音声を止め、
 //   長さの事前確認が働かなくなる（#1145）。
 // - ページの meta: ローカルプレビュー（astro preview）と E2E では `_headers` が効かないため、
 //   こちらが実効ポリシーになる。
+// - 推論 Worker のファイル: `public/_headers` の /_astro/transcribe-inference.worker-*。Worker には
+//   ページの CSP ではなく、Worker のファイル自身の応答の CSP が効く。応答は端末に最長1年残るので、
+//   この内容を変えるときは Worker のファイル名も変える。
 // ヘッダーとの一致と、共通の CSP より緩いのが blob の音声だけであることは、
 // tests/unit/transcribe-csp.test.ts が見張る。
 //
