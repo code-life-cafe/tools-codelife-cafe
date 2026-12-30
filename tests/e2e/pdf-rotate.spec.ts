@@ -70,7 +70,7 @@ test.describe('PDF回転', () => {
 		createToolPage,
 	}) => {
 		const toolPage = createToolPage('pdf-rotate');
-		await toolPage.expectTitle('PDF回転');
+		await toolPage.expectTitle('PDF回転・保存ツール');
 		await toolPage.expectSafetyBadge();
 		await expect(
 			page.getByText('PDFはサーバーに送信されません', { exact: false }).first(),

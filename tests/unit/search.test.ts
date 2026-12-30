@@ -152,3 +152,23 @@ test('searchTools: 区切りを無視しても、関係のないツールは増�
 	assert.strictEqual(searchTools('バーコード').length, 0);
 	assert.strictEqual(searchTools('gif').length, 0);
 });
+
+test('searchTools: 名前を変えたツールは、以前の名前でも新しい名前でも見つかる（#1156）', () => {
+	for (const [query, id] of [
+		['ランダム並べ替え', 'random-sort'],
+		['ランダム並び替え', 'random-sort'],
+		['電話番号フォーマッタ', 'phone-formatter'],
+		['電話番号変換', 'phone-formatter'],
+		['ファビコン生成', 'favicon'],
+		['ファビコン作成', 'favicon'],
+		['画像テキスト挿入', 'image-text'],
+		['画像文字入れ', 'image-text'],
+		['クロップ', 'image-edit'],
+		['画像トリミング', 'image-edit'],
+	] as const) {
+		assert.ok(
+			searchTools(query).some((tool) => tool.id === id),
+			`「${query}」で ${id} が見つからない`,
+		);
+	}
+});

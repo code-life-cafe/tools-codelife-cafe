@@ -41,7 +41,7 @@ test.describe('画像クロップ・回転・反転', () => {
 		createToolPage,
 	}) => {
 		const toolPage = createToolPage('image-edit');
-		await toolPage.expectTitle('画像のクロップ・回転・反転');
+		await toolPage.expectTitle('画像トリミング・回転・反転ツール');
 		await toolPage.expectSafetyBadge();
 		await expect(
 			page
