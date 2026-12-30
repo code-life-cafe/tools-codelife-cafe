@@ -12,7 +12,7 @@ import {
 	requireNumber,
 } from '../validation.ts';
 
-const TAX_RATES = ['3', '5', '8', '10', '8_reduced'] as const;
+const TAX_RATES = ['3', '5', '8', '10', '8_reduced', '1_reduced'] as const;
 type TaxRateKey = (typeof TAX_RATES)[number];
 
 const TAX_MODES = ['tax_included', 'tax_excluded'] as const;
@@ -51,7 +51,7 @@ export const taxTool = createWebMcpTool<TaxInput, TaxOutput>({
 				type: 'string',
 				enum: TAX_RATES,
 				description:
-					'Tax rate key (8_reduced = reduced rate) / 税率区分（8_reduced は軽減税率）',
+					'Tax rate key (8_reduced = reduced rate; 1_reduced = temporary rate for food and non-alcoholic drinks, 2027-04-01 to 2029-03-31) / 税率区分（8_reduced は軽減税率、1_reduced は2027-04-01〜2029-03-31の飲食料品の税率）',
 			},
 			mode: {
 				type: 'string',

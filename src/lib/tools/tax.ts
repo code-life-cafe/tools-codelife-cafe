@@ -11,6 +11,8 @@ export interface TaxRateEntry {
 	appliedFrom: string;
 	appliedTo?: string;
 	reduced?: boolean;
+	/** 期間を限った引き下げ。期間の前後どちらに見ても「過去税率」には入れない */
+	temporary?: boolean;
 }
 
 export interface TaxCalcInput {
@@ -78,6 +80,15 @@ export const MAX_QUANTITY = 999;
 
 /** 消費税率の変遷履歴（適用開始日が新しい順） */
 export const TAX_RATE_HISTORY: TaxRateEntry[] = [
+	{
+		// 2年間の引き下げ。終わると8%（軽減税率）に戻る。定期購読の新聞は8%のまま（Issue #1163）
+		rate: 1,
+		label: '1%（飲食料品）',
+		appliedFrom: '2027-04-01',
+		appliedTo: '2029-03-31',
+		reduced: true,
+		temporary: true,
+	},
 	{
 		rate: 10,
 		label: '10%（標準税率）',

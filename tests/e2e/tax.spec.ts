@@ -156,6 +156,96 @@ test.describe('消費税・税込計算ツール', () => {
 		await expect(result).toBeVisible();
 	});
 
+	test('飲食料品の1%を選ぶと、税込・税抜の計算と対象期間の説明が出ること（#1163）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('tax').goto();
+		const note = page.getByTestId('tax-temporary-rate-note');
+		const resultArea = page.getByTestId('tax-result');
+		await page.getByLabel('金額', { exact: true }).fill('1010');
+		await expect(resultArea).toContainText('1,111円');
+		await expect(note).toHaveCount(0);
+
+		await page.getByRole('combobox', { name: '税率' }).click();
+		const group = page.getByRole('group', { name: '期間限定の税率' });
+		await expect(group.getByRole('option')).toHaveCount(1);
+		await group
+			.getByRole('option', {
+				name: '1%（飲食料品）（2027-04-01〜2029-03-31）',
+			})
+			.click();
+		await expect(resultArea).toContainText('1,020円');
+		await expect(note).toContainText('2027年4月1日から2029年3月31日まで');
+
+		await page.getByRole('tab', { name: '税込 → 税抜' }).click();
+		await expect(resultArea).toContainText('1,000円');
+		await expect(resultArea).toContainText('10円');
+
+		// 幅の狭い画面でも、長い税率名で横にはみ出さない
+		await page.setViewportSize({ width: 375, height: 667 });
+		const overflow = await page.evaluate(
+			() =>
+				document.documentElement.scrollWidth -
+				document.documentElement.clientWidth,
+		);
+		expect(overflow).toBeLessThanOrEqual(0);
+
+		await page.getByRole('button', { name: '消費税率の変遷' }).click();
+		await expect(
+			page.getByRole('row').filter({ hasText: '2027-04-01〜2029-03-31' }),
+		).toContainText('1%');
+		await expect(
+			page.getByRole('row').filter({ hasText: '2019-10-01〜現在' }),
+		).toHaveCount(2);
+	});
+
+	test('複数明細で1%・8%・10%を混ぜると税率ごとに集計されること（#1163）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('tax').goto();
+		await page.getByRole('tab', { name: '複数明細（インボイス）' }).click();
+		await page.getByRole('button', { name: '明細を追加' }).click();
+		const note = page.getByTestId('tax-temporary-rate-note');
+		await expect(note).toHaveCount(0);
+
+		for (const index of [0, 1, 2]) {
+			await page.getByLabel('単価').nth(index).fill('1000');
+		}
+		await page.getByRole('combobox', { name: '税率' }).nth(2).click();
+		await page.getByRole('option', { name: /^1%（飲食料品）/ }).click();
+		await expect(note).toBeVisible();
+
+		const result = page.getByTestId('tax-invoice-result');
+		await expect(
+			result.getByRole('row').filter({ hasText: /^1%（軽減税率）/ }),
+		).toContainText('1,010円');
+		await expect(
+			result.getByRole('row').filter({ hasText: /^8%（軽減税率）/ }),
+		).toContainText('1,080円');
+		await expect(
+			result.getByRole('row').filter({ hasText: /^10%/ }),
+		).toContainText('1,100円');
+		await expect(result).toContainText('3,190円');
+	});
+
+	test('共有URLから飲食料品の1%が復元されること（#1163）', async ({ page }) => {
+		const settings = Buffer.from(
+			JSON.stringify({
+				mode: 'single',
+				direction: 'inclusive-to-exclusive',
+				rateSelection: '1-reduced',
+				rounding: 'floor',
+			}),
+		).toString('base64');
+		await page.goto(`/tax/?settings=${encodeURIComponent(settings)}`);
+		await expect(page.getByRole('combobox', { name: '税率' })).toContainText(
+			'1%（飲食料品）',
+		);
+		await expect(page.getByTestId('tax-temporary-rate-note')).toBeVisible();
+	});
+
 	test('レスポンシブ表示（375px / 1440px）', async ({
 		page,
 		createToolPage,

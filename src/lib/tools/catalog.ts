@@ -1417,7 +1417,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		llmsFull: {
 			useCase: '税込⇔税抜の相互変換、複数税率・端数処理対応',
 			inputs:
-				'amount（number）, taxRate（3 | 5 | 8 | 10 | 8_reduced）, mode（tax_included | tax_excluded）',
+				'amount（number）, taxRate（3 | 5 | 8 | 10 | 8_reduced | 1_reduced）, mode（tax_included | tax_excluded）',
 			outputs: '{ result: number, taxAmount: number }',
 			options: 'rounding（floor | ceil | round, デフォルト floor）',
 		},
