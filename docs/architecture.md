@@ -77,7 +77,7 @@ src/
     ├── mermaid-repair.worker.ts   # Mermaidコード修復処理のためのWeb Worker
     ├── qr-reader.worker.ts        # QRコード読み取り処理のためのWeb Worker
     ├── text-diff.worker.ts        # テキスト差分計算のためのWeb Worker
-    ├── transcribe.worker.ts       # 重量処理（音声文字起こし・Whisper推論）のためのWeb Worker
+    ├── transcribe-inference.worker.ts # 重量処理（音声文字起こし・Whisper推論）のためのWeb Worker
     ├── upscale.worker.ts          # 重量処理（画像アップスケール・ノイズ除去）のためのWeb Worker
     ├── video-compress.worker.ts   # 動画圧縮・変換処理のためのWeb Worker
     ├── video-thumbnails.worker.ts # 動画サムネイル生成処理のためのWeb Worker

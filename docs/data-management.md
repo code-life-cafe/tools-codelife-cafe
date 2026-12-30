@@ -158,6 +158,7 @@ wrangler r2 bucket cors set codelife-models --file scripts/r2-cors.json
 CSP の内容は `src/lib/transcribe/csp.ts` が正本で、ページの meta と `public/_headers` の両方で配ります。`_headers` では
 共通の CSP を解除してから設定します。重ねると、共通側の `default-src 'self'` が blob の音声（デコード前の長さの確認に使う）を
 止めるためです（#1145）。共通の CSP の制限を増やすときは、文字起こし用にも同じ制限を足します（unit が、緩いのは blob の音声だけであることを確かめます）。
+推論 Worker のファイル（`/_astro/transcribe-inference.worker-*`）にも、同じ CSP を `_headers` で配ります。Worker にはページではなく、Worker のファイル自身の応答の CSP が効くためです。応答は端末に最長1年残るので、CSP を変えるときは Worker のファイル名も変えます。
 
 ### 3.1 配信パスの規約（revision を含める）
 
@@ -289,7 +290,7 @@ npm run transcribe:verify -- --full             # 全ファイルの SHA-256 ま
 - `scripts/generate-transcribe-manifest.mjs`: マニフェスト生成。dtype 選定の実測表もここ。
 - `scripts/fetch-transcribe-models.mjs` / `scripts/copy-onnx-wasm.mjs`: ローカル取得・版ずれ検出。
 - `functions/models/transcribe/[[path]].ts`: 同一オリジン配信の Pages Function。
-- `src/workers/transcribe.worker.ts`: 推論 Worker（`allowRemoteModels = false`、`wasmPaths` 固定）。
+- `src/workers/transcribe-inference.worker.ts`: 推論 Worker（`allowRemoteModels = false`、`wasmPaths` 固定）。
 
 ---
 

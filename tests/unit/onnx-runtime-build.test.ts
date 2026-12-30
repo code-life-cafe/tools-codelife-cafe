@@ -9,7 +9,9 @@ import {
 
 test('production transcribe Worker references both manifest runtime variants without oversized static copies', async () => {
 	const assets = await readdir('dist/_astro');
-	const worker = assets.find((name) => /^transcribe.worker-.*\.js$/.test(name));
+	const worker = assets.find((name) =>
+		/^transcribe-inference\.worker-.*\.js$/.test(name),
+	);
 	assert(worker, 'production transcribe worker must exist');
 	const code = await readFile(join('dist/_astro', worker), 'utf8');
 	assert(

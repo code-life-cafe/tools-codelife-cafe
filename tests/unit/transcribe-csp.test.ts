@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TRANSCRIBE_CSP } from '../../src/lib/transcribe/csp.ts';
 import { pagesHeadersForPath } from '../helpers/pages-headers.ts';
@@ -91,4 +91,35 @@ test('/transcribe の接続先は同一オリジンだけ', () => {
 		"'self'",
 	]);
 	assert.doesNotMatch(cspFor('/transcribe/'), /https?:/);
+});
+
+// Worker には、ページではなく Worker のファイル自身の応答の CSP が効く。
+test('推論 Worker のファイルにも専用CSPだけを配り、ほかの /_astro/ には広げない（ビルド後）', () => {
+	const built = readFileSync('dist/_headers', 'utf8');
+	const files = readdirSync('dist/_astro').map((name) => `/_astro/${name}`);
+	const policyOf = (path: string) =>
+		pagesHeadersForPath(built, path).get('Content-Security-Policy');
+	const own = files.filter((path) => policyOf(path) !== policyOf('/'));
+	assert.equal(own.length, 1, own.join(', '));
+	assert.match(own[0], /^\/_astro\/transcribe-inference\.worker-.+\.js$/);
+	assert.equal(policyOf(own[0]), policyOf('/transcribe/'));
+	// ほかのヘッダー（長いキャッシュ・エッジに残さない指定・COEP など）は、同じ場所のファイルと変わらない
+	const rest = (path: string) =>
+		[...pagesHeadersForPath(built, path)].filter(
+			([name]) => name !== 'content-security-policy',
+		);
+	assert.deepEqual(
+		rest(own[0]),
+		rest(files.find((path) => path !== own[0]) ?? ''),
+	);
+	// ページが実際に読み込む Worker が、この規則の当たるファイルであること
+	const client = files.filter(
+		(path) =>
+			path.endsWith('.js') &&
+			path !== own[0] &&
+			readFileSync(`dist${path}`, 'utf8').includes(
+				own[0].slice('/_astro/'.length),
+			),
+	);
+	assert.ok(client.length > 0, 'Worker を読み込む JS がない');
 });

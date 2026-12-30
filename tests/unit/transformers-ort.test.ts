@@ -37,7 +37,7 @@ test('取得先は同一オリジンの相対パス（第三者CDNではない�
 
 // transformers.js は import 時に wasmPaths の既定値へ cdn.jsdelivr.net を書き込む。
 // CSP から jsdelivr を外したため（#751）、transformers.js を使う Worker は必ず上書きする。
-for (const worker of ['bg-remove', 'transcribe']) {
+for (const worker of ['bg-remove', 'transcribe-inference']) {
 	test(`${worker}.worker は transformers.js の既定（jsDelivr）を同一オリジンへ上書きする`, () => {
 		const src = readFileSync(`src/workers/${worker}.worker.ts`, 'utf8');
 		assert.match(src, /from '@huggingface\/transformers'/);
