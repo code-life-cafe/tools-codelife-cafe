@@ -1760,6 +1760,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'ランダム',
 			'並び替え',
 			'並べ替え',
+			'ランダム並べ替え',
 			'シャッフル',
 			'グループ分け',
 			'チーム分け',
