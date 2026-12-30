@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/base';
 
 test.describe('電話番号フォーマッタ', () => {
@@ -187,6 +188,58 @@ test.describe('電話番号フォーマッタ', () => {
 
 		// 結果テーブル
 		await expect(page.getByText('合計:')).toBeVisible({ timeout: 5000 });
+	});
+
+	const uploadCsv = async (page: Page, content: string) => {
+		await page.getByRole('tab', { name: '一括入力' }).click();
+		await page.getByRole('button', { name: 'CSVアップロード' }).click();
+		await page.locator('input[type="file"]').setInputFiles({
+			name: 'phones.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from(content),
+		});
+	};
+
+	test('見出しのないCSVは、1行目も変換する。見出しとして扱うかは切り替えられる（#1160）', async ({
+		page,
+	}) => {
+		await uploadCsv(
+			page,
+			'山田太郎,03-1234-5678\n鈴木花子,090-1234-5678\n佐藤次郎,050-1234-5678\n',
+		);
+		const convert = page.getByRole('button', { name: '変換', exact: true });
+		await expect(page.getByLabel('対象カラム')).toBeVisible();
+		await convert.click();
+		await expect(page.getByText('合計: 3件')).toBeVisible();
+		await expect(
+			page.getByRole('cell', { name: '+81312345678' }).first(),
+		).toBeVisible();
+
+		const header = page.getByRole('checkbox', {
+			name: '1行目を見出しとして扱う（変換しない）',
+		});
+		await expect(header).not.toBeChecked();
+		await expect(page.getByLabel('対象カラム')).toHaveValue('1');
+		await header.check();
+		await convert.click();
+		await expect(page.getByText('合計: 2件')).toBeVisible();
+	});
+
+	test('見出しのあるCSVは、これまでどおり1行目を変換しない（#1160）', async ({
+		page,
+	}) => {
+		await uploadCsv(
+			page,
+			'氏名,電話番号\n山田太郎,03-1234-5678\n鈴木花子,090-1234-5678\n',
+		);
+		await expect(
+			page.getByRole('checkbox', {
+				name: '1行目を見出しとして扱う（変換しない）',
+			}),
+		).toBeChecked();
+		await expect(page.getByLabel('対象カラム')).toHaveValue('1');
+		await page.getByRole('button', { name: '変換', exact: true }).click();
+		await expect(page.getByText('合計: 2件')).toBeVisible();
 	});
 
 	// =============================================

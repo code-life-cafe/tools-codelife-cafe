@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ParsedPhoneNumberFull } from 'awesome-phonenumber';
 import {
+	detectCsvLayout,
 	generateCsvOutput,
 	parseCsvColumn,
 } from '../../src/lib/phone-formatter/bulk.ts';
@@ -217,6 +218,50 @@ test('parseCsvColumn: 空セルは除外される', () => {
 	const csv = 'name,phone\nAlice,\nBob,090-1111-2222';
 	const result = parseCsvColumn(csv, 1, true);
 	assert.deepEqual(result, ['090-1111-2222']);
+});
+
+// ============================================================
+// detectCsvLayout（#1160）
+// ============================================================
+
+test('detectCsvLayout: 1行目に電話番号があれば見出しではなく、その列を選ぶ', () => {
+	for (const [row, column] of [
+		[['03-1234-5678'], 0],
+		[['山田太郎', '09012345678', '携帯'], 1],
+		[['山田太郎', '０３（１２３４）５６７８'], 1],
+		[['Smith', '+1 (212) 555-0100'], 1],
+		[['山田', 'TEL: 03-1234-5678'], 1],
+		// 表計算ソフトで先頭の0が消えた番号
+		[['山田', '9012345678'], 1],
+		[['山田', '312345678'], 1],
+		// 見出しの語が値に混ざっていても、番号があればデータの行とみなす
+		[['電話番号サービス株式会社', '03-1234-5678'], 1],
+	] as const) {
+		assert.deepEqual(
+			detectCsvLayout([...row]),
+			{ hasHeader: false, column },
+			row.join(','),
+		);
+	}
+});
+
+test('detectCsvLayout: 1行目に電話番号がなければ見出しとして扱い、見出しの語で列を選ぶ', () => {
+	for (const [row, column] of [
+		[['電話番号', '氏名', 'メモ'], 0],
+		[['name', 'Phone'], 1],
+		[['氏名', '携帯TEL'], 1],
+		[['氏名', '住所'], 0],
+		[['氏名', '電話番号1', '電話番号2'], 1],
+		// 番号ではない数字（郵便番号・日付・年）
+		[['2026-12-30', '100-0001', '2026'], 0],
+		[['', ''], 0],
+	] as const) {
+		assert.deepEqual(
+			detectCsvLayout([...row]),
+			{ hasHeader: true, column },
+			row.join(','),
+		);
+	}
 });
 
 // ============================================================
