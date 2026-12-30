@@ -283,6 +283,13 @@ test('sanitizeTaxCalcSettings: 未定義のrateSelection・型不一致はデフ
 	assert.deepEqual(result, taxDefaults);
 });
 
+test('sanitizeTaxCalcSettings: 飲食料品の1%を復元し、区分のない1は断る（#1163）', () => {
+	const restore = (rateSelection: string) =>
+		sanitizeTaxCalcSettings({ rateSelection }, taxDefaults).rateSelection;
+	assert.equal(restore('1-reduced'), '1-reduced');
+	assert.equal(restore('1'), taxDefaults.rateSelection);
+});
+
 test('sanitizeTaxCalcSettings: 配列/nullはデフォルトへフォールバックする', () => {
 	assert.deepEqual(sanitizeTaxCalcSettings([], taxDefaults), taxDefaults);
 	assert.deepEqual(sanitizeTaxCalcSettings(null, taxDefaults), taxDefaults);

@@ -469,10 +469,13 @@ test('TAX_RATE_HISTORY: 標準10%・軽減8%・過去税率3/5/8%を含む', () 
 	assert.equal(standard10?.appliedFrom, '2019-10-01');
 	assert.equal(standard10?.appliedTo, undefined);
 
-	const reduced8 = TAX_RATE_HISTORY.find((entry) => entry.reduced === true);
+	const reduced8 = TAX_RATE_HISTORY.find(
+		(entry) => entry.rate === 8 && entry.reduced,
+	);
 	assert.ok(reduced8);
 	assert.equal(reduced8?.rate, 8);
 	assert.equal(reduced8?.appliedFrom, '2019-10-01');
+	assert.equal(reduced8?.appliedTo, undefined);
 
 	const past8 = TAX_RATE_HISTORY.find(
 		(entry) => entry.rate === 8 && !entry.reduced,
@@ -538,4 +541,74 @@ test('validateAmount: 通貨記号つきでも、負の値と小数はこれま�
 		!decimal.ok && decimal.message,
 		'金額は整数で入力してください。',
 	);
+});
+
+// ---------------------------------------------------------------------------
+// 飲食料品の1%（2027-04-01〜2029-03-31、#1163）
+// ---------------------------------------------------------------------------
+
+test('TAX_RATE_HISTORY: 飲食料品の1%は期間つきの軽減税率として1件だけある（#1163）', () => {
+	const entries = TAX_RATE_HISTORY.filter((entry) => entry.rate === 1);
+	assert.equal(entries.length, 1);
+	assert.equal(entries[0].appliedFrom, '2027-04-01');
+	assert.equal(entries[0].appliedTo, '2029-03-31');
+	assert.equal(entries[0].reduced, true);
+	assert.equal(entries[0].temporary, true);
+});
+
+for (const [direction, amount, rounding, expected] of [
+	[
+		'exclusive-to-inclusive',
+		1000,
+		'floor',
+		{ base: 1000, tax: 10, total: 1010 },
+	],
+	['exclusive-to-inclusive', 150, 'floor', { base: 150, tax: 1, total: 151 }],
+	['exclusive-to-inclusive', 150, 'round', { base: 150, tax: 2, total: 152 }],
+	['exclusive-to-inclusive', 149, 'round', { base: 149, tax: 1, total: 150 }],
+	['exclusive-to-inclusive', 101, 'ceil', { base: 101, tax: 2, total: 103 }],
+	['exclusive-to-inclusive', 99, 'floor', { base: 99, tax: 0, total: 99 }],
+	[
+		'inclusive-to-exclusive',
+		1010,
+		'floor',
+		{ base: 1000, tax: 10, total: 1010 },
+	],
+	['inclusive-to-exclusive', 1000, 'floor', { base: 991, tax: 9, total: 1000 }],
+	[
+		'inclusive-to-exclusive',
+		1000,
+		'round',
+		{ base: 990, tax: 10, total: 1000 },
+	],
+	['inclusive-to-exclusive', 1000, 'ceil', { base: 990, tax: 10, total: 1000 }],
+] as const) {
+	test(`calculateTax: 1% ${direction} ${amount}円 ${rounding}（#1163）`, () => {
+		assert.deepEqual(
+			calculateTax({ amount, rate: 1, direction, rounding }),
+			expected,
+		);
+	});
+}
+
+test('calculateInvoiceTax: 1%・8%・10%の混在は税率ごとに1回だけ端数処理する（#1163）', () => {
+	const line = { name: '品目', quantity: 1 };
+	const result = calculateInvoiceTax({
+		direction: 'exclusive-to-inclusive',
+		rounding: 'floor',
+		lines: [
+			{ ...line, id: 'food-1', amount: 150, rate: 1, reduced: true },
+			{ ...line, id: 'news', amount: 1000, rate: 8, reduced: true },
+			{ ...line, id: 'goods', amount: 1000, rate: 10 },
+			{ ...line, id: 'food-2', amount: 150, rate: 1, reduced: true },
+		],
+	});
+	// 明細ごとに切り捨てると 1円 + 1円 = 2円。税率ごとの合計 300円 × 1% = 3円
+	assert.deepEqual(result.summaries, [
+		{ rate: 1, reduced: true, base: 300, tax: 3, total: 303 },
+		{ rate: 8, reduced: true, base: 1000, tax: 80, total: 1080 },
+		{ rate: 10, reduced: undefined, base: 1000, tax: 100, total: 1100 },
+	]);
+	assert.equal(result.tax, 183);
+	assert.equal(result.total, 2483);
 });

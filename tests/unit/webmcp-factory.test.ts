@@ -479,6 +479,26 @@ test('tax tool: rejects invalid rounding', async () => {
 	assert.equal(result.ok, false);
 });
 
+test('tax tool: 1_reduced は飲食料品の1%で計算し、schemaにもある。1 は断る（#1163）', async () => {
+	const schema = taxTool.inputSchema as {
+		properties: { taxRate: { enum: readonly string[] } };
+	};
+	assert.ok(schema.properties.taxRate.enum.includes('1_reduced'));
+	assert.ok(!schema.properties.taxRate.enum.includes('1'));
+
+	const run = (mode: string, taxRate = '1_reduced') =>
+		taxTool.run({ amount: 1010, taxRate, mode });
+	assert.deepEqual(await run('tax_included'), {
+		ok: true,
+		value: { base: 1000, tax: 10, total: 1010, result: 1000, taxAmount: 10 },
+	});
+	assert.deepEqual(await run('tax_excluded'), {
+		ok: true,
+		value: { base: 1010, tax: 10, total: 1020, result: 1020, taxAmount: 10 },
+	});
+	assert.equal((await run('tax_included', '1')).ok, false);
+});
+
 testValidationRejectsEachRequiredField('tax', taxTool, {
 	amount: 1000,
 	taxRate: '10',

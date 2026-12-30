@@ -68,9 +68,15 @@ const ROUNDING_OPTIONS: { value: RoundingMode; label: string }[] = [
 	{ value: 'ceil', label: '切り上げ' },
 ];
 
-// 税率セレクタの選択肢（現行税率と過去税率をグループ表示）
+// 税率セレクタの選択肢。閲覧日で分けず期間を表示し、期間の前から見積もりに使えるようにする
 const CURRENT_RATES = TAX_RATE_HISTORY.filter((entry) => !entry.appliedTo);
-const PAST_RATES = TAX_RATE_HISTORY.filter((entry) => entry.appliedTo);
+const TEMPORARY_RATES = TAX_RATE_HISTORY.filter((entry) => entry.temporary);
+const PAST_RATES = TAX_RATE_HISTORY.filter(
+	(entry) => entry.appliedTo && !entry.temporary,
+);
+const TEMPORARY_RATE_KEYS = TEMPORARY_RATES.map((entry) =>
+	rateKey(entry.rate, entry.reduced),
+);
 
 function createInvoiceLine(index: number): InvoiceLineForm {
 	return {
@@ -341,7 +347,11 @@ export function TaxCalcPage() {
 										{entry.appliedTo ? `〜${entry.appliedTo}` : '〜現在'}
 									</TableCell>
 									<TableCell className="text-muted-foreground">
-										{entry.reduced ? '軽減税率' : '標準税率'}
+										{entry.temporary
+											? '軽減税率（飲食料品の引き下げ）'
+											: entry.reduced
+												? '軽減税率'
+												: '標準税率'}
 									</TableCell>
 								</TableRow>
 							))}
@@ -377,7 +387,7 @@ function SingleAmountPanel({
 	onRoundingChange: (value: RoundingMode) => void;
 }) {
 	return (
-		<>
+		<div className="space-y-6">
 			{/* 入力エリア */}
 			<div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 				<div className="space-y-2 md:col-span-1">
@@ -408,6 +418,8 @@ function SingleAmountPanel({
 				<RoundingSelect value={rounding} onChange={onRoundingChange} />
 			</div>
 
+			{TEMPORARY_RATE_KEYS.includes(rateSelection) && <TemporaryRateNote />}
+
 			{/* エラー表示 */}
 			{showError && (
 				<div
@@ -433,7 +445,7 @@ function SingleAmountPanel({
 
 			{/* 端数処理の注記 */}
 			{result && direction === 'inclusive-to-exclusive' && <InclusiveNote />}
-		</>
+		</div>
 	);
 }
 
@@ -553,6 +565,10 @@ function InvoicePanel({
 				明細を追加
 			</Button>
 
+			{lines.some((line) =>
+				TEMPORARY_RATE_KEYS.includes(line.rateSelection),
+			) && <TemporaryRateNote />}
+
 			{errors.length > 0 && (
 				<div
 					className="rounded-lg border border-destructive/50 bg-destructive/5 p-4 text-sm text-destructive"
@@ -637,6 +653,17 @@ function TaxRateSelect({
 					))}
 				</SelectGroup>
 				<SelectGroup>
+					<SelectLabel>期間限定の税率</SelectLabel>
+					{TEMPORARY_RATES.map((entry) => (
+						<SelectItem
+							key={`${rateKey(entry.rate, entry.reduced)}-${entry.appliedFrom}`}
+							value={rateKey(entry.rate, entry.reduced)}
+						>
+							{entry.label}（{entry.appliedFrom}〜{entry.appliedTo}）
+						</SelectItem>
+					))}
+				</SelectGroup>
+				<SelectGroup>
 					<SelectLabel>過去税率</SelectLabel>
 					{PAST_RATES.map((entry) => (
 						<SelectItem
@@ -649,6 +676,20 @@ function TaxRateSelect({
 				</SelectGroup>
 			</SelectContent>
 		</Select>
+	);
+}
+
+function TemporaryRateNote() {
+	return (
+		<div
+			className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm text-muted-foreground"
+			data-testid="tax-temporary-rate-note"
+		>
+			<Info className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
+			<p>
+				1%は、2027年4月1日から2029年3月31日までに引き渡す飲食料品（酒類・外食を除く）の税率です。定期購読の新聞（週2回以上発行）は8%のままです。定期購入や通信販売の飲食料品も、契約・申し込みや支払いの時期によっては8%のままになります。
+			</p>
+		</div>
 	);
 }
 
