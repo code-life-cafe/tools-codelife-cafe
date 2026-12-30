@@ -177,10 +177,13 @@ test.describe('消費税・税込計算ツール', () => {
 			.click();
 		await expect(resultArea).toContainText('1,020円');
 		await expect(note).toContainText('2027年4月1日から2029年3月31日まで');
+		await expect(note).toContainText(
+			'契約・申し込みや支払いの時期によっては8%のまま',
+		);
 
 		await page.getByRole('tab', { name: '税込 → 税抜' }).click();
 		await expect(resultArea).toContainText('1,000円');
-		await expect(resultArea).toContainText('10円');
+		await expect(resultArea.getByText('10円', { exact: true })).toBeVisible();
 
 		// 幅の狭い画面でも、長い税率名で横にはみ出さない
 		await page.setViewportSize({ width: 375, height: 667 });

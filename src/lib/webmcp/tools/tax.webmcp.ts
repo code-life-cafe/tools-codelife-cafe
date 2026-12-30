@@ -51,7 +51,7 @@ export const taxTool = createWebMcpTool<TaxInput, TaxOutput>({
 				type: 'string',
 				enum: TAX_RATES,
 				description:
-					'Tax rate key (8_reduced = reduced rate; 1_reduced = temporary rate for food and non-alcoholic drinks, 2027-04-01 to 2029-03-31) / 税率区分（8_reduced は軽減税率、1_reduced は2027-04-01〜2029-03-31の飲食料品の税率）',
+					'Tax rate key (8_reduced = reduced rate; 1_reduced = temporary rate for food and non-alcoholic drinks except dining out, 2027-04-01 to 2029-03-31) / 税率区分（8_reduced は軽減税率、1_reduced は2027-04-01〜2029-03-31の飲食料品（酒類・外食を除く）の税率）',
 			},
 			mode: {
 				type: 'string',
