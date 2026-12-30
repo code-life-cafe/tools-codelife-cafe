@@ -91,7 +91,8 @@ test.describe('電話番号フォーマッタ', () => {
 		await expect(
 			page.locator('[aria-label="変換結果"]').getByText('+819012345678'),
 		).toBeVisible({ timeout: 2000 });
-		await expect(page.getByText('携帯電話')).toBeVisible();
+		// ページの説明文にも「携帯電話」があるため、種別の表示だけを見る
+		await expect(page.getByText('携帯電話', { exact: true })).toBeVisible();
 		// 地域は表示されない（括弧付き地域名がないこと）
 		await expect(page.getByText(/携帯電話（/)).not.toBeVisible();
 	});

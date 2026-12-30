@@ -28,7 +28,7 @@ test.describe('ランダム並べ替え・グループ分けツール', () => {
 	test('ページが正しく表示されること', async ({ createToolPage }) => {
 		const toolPage = createToolPage('random-sort');
 		await toolPage.goto();
-		await toolPage.expectTitle('ランダム並べ替え・グループ分け');
+		await toolPage.expectTitle('ランダム並び替えツール');
 		await toolPage.expectSafetyBadge();
 	});
 

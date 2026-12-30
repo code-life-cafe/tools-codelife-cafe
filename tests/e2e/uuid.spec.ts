@@ -130,7 +130,7 @@ test.describe('UUID / ULID 生成ツール', () => {
 	test('ページが正しく表示されること', async ({ createToolPage }) => {
 		const toolPage = createToolPage('uuid');
 		await toolPage.goto();
-		await toolPage.expectTitle('UUID / ULID 生成ツール');
+		await toolPage.expectTitle('UUID・ULID生成ツール');
 		await toolPage.expectSafetyBadge();
 	});
 
