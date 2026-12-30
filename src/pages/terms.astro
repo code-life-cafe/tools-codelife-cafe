@@ -1,0 +1,102 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="利用規約"
+  description="CODE:LIFE Toolsの利用規約。商用利用、禁止事項、処理結果の取り扱い、免責、ソースコードのライセンスについて。"
+  path="/terms"
+>
+  <div class="mx-auto max-w-[800px] px-4 sm:px-6 py-12">
+    <h1 class="text-3xl font-bold tracking-tight mb-8">利用規約</h1>
+
+    <div class="space-y-10 text-[15px] leading-relaxed text-foreground/90">
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">1. はじめに</h2>
+        <p>この利用規約（以下「本規約」）は、marumo（以下「運営者」）が提供するウェブサイト「CODE:LIFE Tools」（https://tools.codelife.cafe 、以下「本サイト」）の利用条件を定めるものです。本サイトを利用する方（以下「利用者」）は、本規約に同意のうえで本サイトを利用してください。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">2. 利用できる範囲</h2>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
+          <li>本サイトのツールは、会員登録なしで、無料で利用できます。</li>
+          <li>個人での利用のほか、業務や商用の目的でも利用できます。運営者への連絡やクレジットの表記は不要です。</li>
+          <li>本サイトの利用に必要な端末と通信環境は、利用者が用意し、通信料は利用者が負担します。一部のツールは、AIモデルなどの大きなファイルをダウンロードします。</li>
+        </ul>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">3. 入力データと処理結果</h2>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
+          <li>運営者は、利用者が入力したデータと、ツールで作成した処理結果について、権利を主張しません。</li>
+          <li>入力するデータを利用する権限があることは、利用者が確認してください。他人の著作物や個人情報を扱うときは、特に注意してください。</li>
+          <li>入力データの取り扱いとアクセス解析については、<a href="/privacy/" class="text-primary underline underline-offset-2">プライバシーポリシー</a>で説明しています。</li>
+        </ul>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">4. 禁止事項</h2>
+        <p>本サイトの利用にあたり、次の行為を禁止します。</p>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
+          <li>法令に違反する行為、または犯罪に関わる行為</li>
+          <li>他人の著作権、プライバシーその他の権利や利益を侵害する行為</li>
+          <li>不正アクセスや、サーバーに過大な負荷をかける行為など、本サイトの運営を妨げる行為</li>
+          <li>運営者になりすます行為、または運営者が提供・推奨していると誤解させる行為</li>
+        </ul>
+        <p>AIエージェントやプログラムからの利用は、上の禁止事項に当たらない限り、制限しません。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">5. ソースコードのライセンス</h2>
+        <p>本サイトのソースコードは、<a href="https://github.com/code-life-cafe/tools-codelife-cafe" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">GitHubのリポジトリ</a>で公開しています。ソースコードの利用条件は、本規約ではなく、リポジトリの <a href="https://github.com/code-life-cafe/tools-codelife-cafe/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">LICENSE ファイル（MITライセンス）</a>に従います。第三者が作成したライブラリ、AIモデル、フォント、データには、<a href="https://github.com/code-life-cafe/tools-codelife-cafe/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">それぞれのライセンス</a>が適用されます。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">6. 処理結果について</h2>
+        <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
+          <li>運営者は、処理結果の正確性、完全性、特定の目的に合うことを保証しません。</li>
+          <li>自動の検出や認識（個人情報のマスキング、文字起こし、画像の文字認識など）には、漏れや誤りが生じることがあります。</li>
+          <li>税額、営業日、住所など、法令や公的なデータに基づく結果は、最新の内容と異なることがあります。</li>
+          <li><a href="/denshi-inkan/" class="text-primary underline underline-offset-2">電子印鑑ツール</a>で作成した印影は、見た目を再現した画像です。押した人の本人確認や、文書の改ざんの検知はできません。</li>
+          <li>重要な用途に使うときは、処理結果を利用者自身で確認してください。元のファイルは、処理が終わっても削除せずに保管してください。</li>
+          <li>本サイトは、税務、法律その他の専門的な助言を提供するものではありません。</li>
+        </ul>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">7. 免責</h2>
+        <ol class="list-decimal pl-5 space-y-2 text-muted-foreground">
+          <li>運営者は、本サイトを利用したこと、または利用できなかったことによって利用者に生じた損害について、責任を負いません。ただし、運営者の故意または重大な過失による損害は除きます。</li>
+          <li>本規約に基づく契約が消費者契約法の消費者契約に当たる場合、運営者の過失（重大な過失を除きます）による損害については、前項を適用しません。この場合、運営者は、通常生ずべき直接の損害に限り、1万円を上限として賠償します。</li>
+        </ol>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">8. 本サイトの変更と停止</h2>
+        <p>運営者は、ツールの追加、変更、削除や、本サイトの全部または一部の停止、終了を、事前の予告なく行うことがあります。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">9. 本規約の変更</h2>
+        <p>運営者は、法令の改正や本サイトの内容の変更などに応じて、民法第548条の4に基づき、本規約を変更することがあります。変更するときは、変更後の内容と効力が生じる日を、その日より前に本サイトに掲載します。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">10. 準拠法</h2>
+        <p>本規約は、日本法に基づいて解釈されます。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">11. お問い合わせ</h2>
+        <p>本規約に関するお問い合わせは、<a href="https://github.com/code-life-cafe/tools-codelife-cafe/issues" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">GitHub Issues</a>で受け付けています。Issue は公開されるため、個人情報や機密情報は書かないでください。</p>
+      </section>
+
+      <section class="space-y-3">
+        <h2 class="text-xl font-semibold border-b border-border pb-2">12. 改定履歴</h2>
+        <ul class="list-disc pl-5 text-muted-foreground">
+          <li>制定日: 2026年12月31日</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</BaseLayout>

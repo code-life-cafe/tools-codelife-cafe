@@ -1,12 +1,12 @@
 # サードパーティ ライセンス表記
 
-本プロジェクト（MIT ライセンス）は、一部の機能で以下のサードパーティ製ライブラリ・モデルを利用しています。
+本プロジェクト（[MIT ライセンス](LICENSE)）は、一部の機能で以下のサードパーティ製ライブラリ・モデルを利用しています。
 いずれも該当ツールを開いて必要になった時だけ動的にロードされ、本体バンドルへは静的に取り込まれません。
 
 ## libheif-js
 
 - **用途**: HEIC（HEVC in HEIF）画像のデコード。`/image-convert` に HEIC を投入した時のみロードされます。
-- **バージョン**: 1.19.8
+- **バージョン**: 1.23.7
 - **ライセンス**: LGPL-3.0
 - **リポジトリ**: https://github.com/catdad-experiments/libheif-js
 - **上流**: https://github.com/strukturag/libheif
@@ -91,11 +91,11 @@ BSD-3-Clause の条件と免責文の全文は、上記リポジトリおよび 
 ## PDF.js と同梱フォント・コーデック
 
 - **用途**: PDF圧縮のプレビュー・画像化、PDF→JPG/PNGのページ描画、PDFテキスト抽出（/pdf-to-text）。Worker・CMap・フォント・WASMは同一オリジンから配信します。
-- **バージョン**: pdfjs-dist 6.4.299（固定）。
+- **バージョン**: pdfjs-dist 6.5.438（固定）。
 - **本体**: Mozilla Foundation、Apache-2.0。
 - **同梱素材**: Foxit/PDFiumフォント、Liberationフォント、OpenJPEG、JBIG2、QCMS等は、それぞれの同梱ライセンス条件によります。本体のApache-2.0と同一とは扱いません。
-- **原文の配布**: `public/vendor/pdfjs-dist/6.4.299/NOTICE.txt` に、パッケージ本体・standard_fonts・wasmの全LICENSEファイルを変更せず連結して収録しています。
-- **参照**: [PDF.jsリポジトリ](https://github.com/mozilla/pdf.js)、[配布するライセンス原文](https://tools.codelife.cafe/vendor/pdfjs-dist/6.4.299/NOTICE.txt)。
+- **原文の配布**: `public/vendor/pdfjs-dist/6.5.438/NOTICE.txt` に、パッケージ本体・cmaps・iccs・standard_fonts・wasmの全LICENSEファイルを変更せず連結して収録しています。
+- **参照**: [PDF.jsリポジトリ](https://github.com/mozilla/pdf.js)、[配布するライセンス原文](https://tools.codelife.cafe/vendor/pdfjs-dist/6.5.438/NOTICE.txt)。
 
 ## Tesseract.js・tesseract.js-core・tessdata_fast（画像文字起こし）
 
@@ -120,3 +120,8 @@ BSD-3-Clause の条件と免責文の全文は、上記リポジトリおよび 
 - **変更点**: 収録する字を選び、輪郭をJSON形式に変換しました（字の形は変えていません）。変換後の `/data/hanko/*.json` も SIL Open Font License 1.1 で配布し、本プロジェクトの MIT ライセンスの対象にはなりません。
 - **取得と変換**: `node scripts/generate-hanko-fonts.mjs` が、npmレジストリの `@fontsource/zen-antique` 5.3.2・`@fontsource/yuji-syuku` 5.3.2・`@fontsource/shippori-antique` 5.3.1 から取得し、integrity を検証して変換します。
 - **原文の配布**: 配信ディレクトリ（`/data/hanko/`）の `OFL-*.txt` に、各フォントのライセンス原文を収録しています。
+
+## 郵便番号データ（日本郵便）
+
+- **用途**: 郵便番号→住所変換（`/zipcode`）の住所データ。上2桁ごとのJSONに変換し、同一オリジンの `/data/zipcode/` から配信します。
+- **出典**: [日本郵便 郵便番号データ](https://www.post.japanpost.jp/service/search/zipcode/download/)。データの時点は `public/data/zipcode/metadata.json` を参照してください。本プロジェクトの MIT ライセンスの対象にはなりません。

@@ -187,7 +187,7 @@ test.describe('Layout & Navigation', () => {
 		).toBeVisible();
 	});
 
-	test('ヘッダーとフッターからGitHub・プライバシーポリシーへ到達できる', async ({
+	test('ヘッダーとフッターからGitHub・プライバシーポリシー・利用規約へ到達できる', async ({
 		page,
 	}) => {
 		const header = page.locator('header');
@@ -203,6 +203,9 @@ test.describe('Layout & Navigation', () => {
 		await expect(
 			footer.getByRole('link', { name: /プライバシーポリシー/i }),
 		).toHaveAttribute('href', '/privacy/');
+		await expect(
+			footer.getByRole('link', { name: '利用規約' }),
+		).toHaveAttribute('href', '/terms/');
 		await expect(footer.getByRole('link', { name: /GitHub/i })).toHaveAttribute(
 			'href',
 			'https://github.com/code-life-cafe/tools-codelife-cafe',
