@@ -7,6 +7,10 @@ import {
 	OCR_VENDOR_BASE_PATH,
 	OCR_VENDOR_FILES,
 } from '../src/lib/ocr/assets.ts';
+import {
+	HANKO_FONT_BASE_PATH,
+	HANKO_FONT_FILES,
+} from '../src/lib/tools/denshi-inkan-font-files.ts';
 import { MODELS } from '../src/lib/tools/upscale-core.ts';
 import {
 	UPSCALE_ORT_FILES,
@@ -85,6 +89,11 @@ try {
 // /upscale の高速モードも、一度も使っていなくてもオフラインで動くよう、同梱モデルと、それが使う
 // ONNX Runtime を含める（#1146）。最高品質モードのモデル（約67MB、別オリジン）と、それだけが使う
 // WebGPU 版の runtime は含めない。
+//
+// /denshi-inkan の字形データは、第1水準と人名でよく使う字（basic）だけを含める。
+// 残りの字（extra）は、使ったときに保存されていれば残す（下の keepURLs）。
+// 名前に中身のハッシュが入るので、REVISIONS には入れない。
+const hankoFonts = Object.values(HANKO_FONT_FILES);
 const upscaleModelURL = MODELS.fast.url;
 const upscaleRuntimeURL = upscaleOrtWasmUrl(MODELS.fast.device);
 const assetURLs = [
@@ -93,6 +102,7 @@ const assetURLs = [
 	upscaleRuntimeURL,
 	upscaleModelURL,
 	...zipcodeFiles.map((f) => `/data/zipcode/${f}`),
+	...hankoFonts.map(({ basic }) => `${HANKO_FONT_BASE_PATH}${basic.file}`),
 ];
 
 const pageFile = (url) =>
@@ -150,12 +160,15 @@ precacheBytes += UPSCALE_ORT_FILES.find((file) =>
 	upscaleRuntimeURL.endsWith(`/${file.path}`),
 ).bytes;
 
+for (const { basic } of hankoFonts) precacheBytes += basic.bytes;
+
 // 一括保存はしないが、使ったときに保存されていれば、公開のあとも残すファイル。
 // /image-ocr のエンジンは、言語データ（専用のキャッシュ）が残っていても、これが消えると
 // オフラインで動かない（#1146）。URL に版が入っているので、URL が同じなら中身も同じ。
-const keepURLs = OCR_VENDOR_FILES.map(
-	(file) => `${OCR_VENDOR_BASE_PATH}${file.path}`,
-);
+const keepURLs = [
+	...OCR_VENDOR_FILES.map((file) => `${OCR_VENDOR_BASE_PATH}${file.path}`),
+	...hankoFonts.map(({ extra }) => `${HANKO_FONT_BASE_PATH}${extra.file}`),
+];
 
 // 保存対象の一覧と内容から、ビルドの識別子を計算する
 const hash = contentHash(

@@ -1,2 +1,4 @@
 # すべてのテキストファイルの改行コードを、Git管理上およびチェックアウト時にLFに固定する
 * text=auto eol=lf
+# 電子印鑑の字形データ（scripts/generate-hanko-fonts.mjs が作る。1行で数MBあるので差分を出さない）
+public/data/hanko/*.json -diff linguist-generated

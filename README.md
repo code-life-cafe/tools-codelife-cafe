@@ -1,6 +1,6 @@
 # CODE:LIFE Tools
 
-**完全クライアントサイドで動く、日本語の業務向けWebツール集（全70種・無料）。**
+**完全クライアントサイドで動く、日本語の業務向けWebツール集（全71種・無料）。**
 
 すべてのデータ処理はお使いのブラウザ内で完結し、入力データがサーバーへ送信されることは一切ありません。Cookieなし・個人追跡なし・広告なし・オープンソースで運営しています。
 
@@ -22,7 +22,7 @@
 
 一部のツールは [WebMCP](https://github.com/webmachinelearning/webmcp)（`document.modelContext.registerTool`）に対応しており、対応ブラウザのAIエージェントがページを開くと、そのツールの処理を関数として呼び出せます。処理はブラウザ内で完結します。対応ツールと関数名の一覧は [llms.txt](https://tools.codelife.cafe/llms.txt) にあり、ビルド時に自動生成されます。トップページでは全ツールの一覧・検索（`list_tools` / `search_tools`）を呼べます。
 
-## 📦 収録ツール（70種）
+## 📦 収録ツール（71種）
 
 ### テキスト処理
 
@@ -70,6 +70,7 @@
 | [画像トリミング・回転・反転](https://tools.codelife.cafe/image-edit/) | アスペクト比固定の切り抜き・任意角度回転・反転・一括ZIP出力（完全ローカル実行） |
 | [画像連結・結合](https://tools.codelife.cafe/image-merge/) | 複数画像を縦・横・グリッドで1枚に結合。コンタクトシート作成・余白/背景色/並び替え対応（完全ローカル実行） |
 | [QRコード生成](https://tools.codelife.cafe/qr-generator/) | テキスト・URLからQRコードを生成しPNG/SVGダウンロード |
+| [電子印鑑 作成](https://tools.codelife.cafe/denshi-inkan/) | 名前や社名から丸印・角印・日付印の画像を作成。書体・色・枠を選び、背景が透明なPNG・SVGで保存（名前・社名は送信も保存もしない） |
 | [暗号化QR生成・復号](https://tools.codelife.cafe/qr-encrypt/) | テキストをパスフレーズでAES-256-GCM暗号化しQRコード化。QR読み取り＋パスフレーズで復号も可能（データは外部送信なし） |
 | [QRコード読み取り](https://tools.codelife.cafe/qr-reader/) | カメラや画像ファイルからQRコードを読み取り。URL・Wi-Fi・連絡先も自動判定しCSV出力（完全ローカル実行） |
 | [QRコード復元](https://tools.codelife.cafe/qr-restore/) | 汚れ・かすれ・不鮮明で読めないQRコード画像を、コントラスト補正・二値化・ノイズ除去など13通りの補正を自動で試して読み取り（画像は外部送信なし） |

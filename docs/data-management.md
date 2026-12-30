@@ -330,3 +330,16 @@ npm run transcribe:verify -- --full             # 全ファイルの SHA-256 ま
 - 固定した `worker.min.js` を直接 Worker として起動し、公式Workerのメッセージ（`load` / `loadLanguage` / `initialize` / `recognize`）だけを送る。`loadLanguage` に検証済みデータ、`initialize` に言語名の文字列を渡す。
 - 認識1回ごとに Worker を作り、成功・失敗・キャンセル・タイムアウト（認識開始から120秒）・画面離脱のすべてで `terminate` する。terminate後は応答が来ないため、自前の Promise を必ず確定させ、以後のメッセージは無視する。
 - Worker の `message` プロトコルは tesseract.js 7.0.0 の内部形式に依存する。SHA-256 で固定した版でのみ動作を確認している。版を上げるときは `tests/unit/ocr-client.test.ts` と `tests/e2e/image-ocr.spec.ts`（実Worker）で再確認する。
+
+---
+
+## 5. 電子印鑑の字形データ (/denshi-inkan)
+
+電子印鑑（`/denshi-inkan`）の文字は、OFL 1.1 の3フォント（Zen Antique・Yuji Syuku・Shippori Antique）の輪郭を JSON に変換したものを、同一オリジンの静的ファイルとして配信する。実行時のフォント解析ライブラリは使わない。
+
+- **配置先**: `public/data/hanko/<書体>-{basic,extra}.<中身のハッシュ>.json`。ライセンス原文は同じ場所の `OFL-<書体>.txt`。
+- **一覧の正本**: `src/lib/tools/denshi-inkan-font-files.ts`（自動生成。手で変えない）。
+- **分け方**: `basic` は JIS 第1水準と、人名でよく使う字。`extra` は残り（第2水準と、2書体以上にある漢字）。字ごとに細かく分けると、入力した氏名の字が通信の URL から推測できるため、書体ごとにまとめて読む。`extra` は、`basic` にない字が入ったときだけ読む。
+- **形式**: `{ license, unitsPerEm, glyphs: { "字": [字の幅, "SVG の path"] } }`。座標は 1em = 2000、y は下向き、ベースラインが 0。元の座標の2倍なので、丸めで形が変わらない。
+- **オフライン**: 一括保存には `basic` だけを含める。`extra` は、使ったときに保存されていれば公開のあとも残す（`KEEP_ASSETS`）。
+- **更新**: `scripts/generate-hanko-fonts.mjs` の版と integrity を変えて実行し、出力をコミットする。`--check` を付けると、今のファイルが同じ手順で作れるかだけを確かめる。

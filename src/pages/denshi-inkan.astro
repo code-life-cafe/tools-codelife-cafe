@@ -1,0 +1,14 @@
+---
+import { getEntry } from 'astro:content';
+import ToolLayout from '../components/tool/ToolLayout.astro';
+import DenshiInkan from '../components/tools/DenshiInkan.tsx';
+
+const toolEntry = await getEntry('tools', 'denshi-inkan');
+if (!toolEntry) {
+  throw new Error('Tool entry not found: denshi-inkan');
+}
+---
+
+<ToolLayout tool={toolEntry}>
+  <DenshiInkan client:load />
+</ToolLayout>
