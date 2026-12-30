@@ -109,3 +109,14 @@ BSD-3-Clause の条件と免責文の全文は、上記リポジトリおよび 
 
 - **同梱依存の調査**: Workerのsource mapとtesseract.js 7.0.0のlockfileから、base64-js、bmp-js、buffer、idb-keyval、ieee754、is-url、regenerator-runtime、wasm-feature-detect、zlibjsを確認。coreの固定source commit `acffef2b66eb44a31df297e11d905f4b39001068` のビルド定義とサブモジュールから、giflib、Leptonica、libjpeg、libpng、libtiff、libwebp、openlibm、Tesseract、zlib、Emscripten 4.0.15の原文を収録しました。本体のApache-2.0と全依存のライセンスを同一視しません。配布するWorker/coreの実行コード自体は変更していません。
 - This software is based in part on the work of the Independent JPEG Group.
+
+## 電子印鑑の書体（Zen Antique・Yuji Syuku・Shippori Antique）
+
+- **用途**: 電子印鑑（`/denshi-inkan`）の文字の形。同一オリジンの `/data/hanko/` から配信し、CDNは使いません。
+- **ライセンス**: 3書体とも SIL Open Font License 1.1。予約フォント名の宣言はありません。
+  - Zen Antique — Copyright 2021 The Zen Antique Project Authors (https://github.com/googlefonts/zen-antique)
+  - Yuji Syuku — Copyright 2021 The Yuji Project Authors (https://github.com/Kinutafontfactory/Yuji)
+  - Shippori Antique — Copyright 2020 The Shippori Antique Project Authors (https://github.com/fontdasu/ShipporiAntique)
+- **変更点**: 収録する字を選び、輪郭をJSON形式に変換しました（字の形は変えていません）。変換後の `/data/hanko/*.json` も SIL Open Font License 1.1 で配布し、本プロジェクトの MIT ライセンスの対象にはなりません。
+- **取得と変換**: `node scripts/generate-hanko-fonts.mjs` が、npmレジストリの `@fontsource/zen-antique` 5.3.2・`@fontsource/yuji-syuku` 5.3.2・`@fontsource/shippori-antique` 5.3.1 から取得し、integrity を検証して変換します。
+- **原文の配布**: 配信ディレクトリ（`/data/hanko/`）の `OFL-*.txt` に、各フォントのライセンス原文を収録しています。

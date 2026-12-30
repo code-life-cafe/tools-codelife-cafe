@@ -150,12 +150,19 @@ test('#631: 全地域の郵便番号チャンクを保存対象に含め、デ�
 		const match = /const ALL_ASSETS = (\[[\s\S]*?\]);/.exec(output);
 		assert.ok(match);
 		const assets: string[] = JSON.parse(match[1]);
+		// #859: ほかの静的データは、電子印鑑のよく使う字（basic）だけを含める
+		const { HANKO_FONT_BASE_PATH, HANKO_FONT_FILES } = await import(
+			'../../src/lib/tools/denshi-inkan-font-files.ts'
+		);
 		assert.deepEqual(
 			assets.filter((url) => url.startsWith('/data/')),
 			[
 				'/data/zipcode/00.json',
 				'/data/zipcode/10.json',
 				'/data/zipcode/99.json',
+				...Object.values(HANKO_FONT_FILES).map(
+					(font) => `${HANKO_FONT_BASE_PATH}${font.basic.file}`,
+				),
 			],
 		);
 		// #1146: モデルは、/upscale の同梱モデルだけを含める
@@ -282,10 +289,22 @@ test('#1099: 固定URLのファイルに内容のハッシュを、保存対象�
 			first.assets.filter((url) => url.startsWith(UPSCALE_ORT_WASM_BASE)),
 			[`${UPSCALE_ORT_WASM_BASE}${upscaleRuntime.path}`],
 		);
-		const runtimeBytes = RUNTIME_ARTIFACT.files.reduce<number>(
-			(sum, file) => sum + file.bytes,
-			upscaleRuntime.bytes,
+		// 電子印鑑の字形は、よく使う字（basic）だけを一括保存に含め、残りは使ったときの保存を残す（#859）
+		const { HANKO_FONT_BASE_PATH, HANKO_FONT_FILES } = await import(
+			'../../src/lib/tools/denshi-inkan-font-files.ts'
 		);
+		const hankoFonts = Object.values(HANKO_FONT_FILES);
+		assert.deepEqual(
+			first.assets.filter((url) => url.startsWith(HANKO_FONT_BASE_PATH)),
+			hankoFonts.map((font) => `${HANKO_FONT_BASE_PATH}${font.basic.file}`),
+		);
+		for (const font of hankoFonts)
+			assert.ok(keep.includes(`${HANKO_FONT_BASE_PATH}${font.extra.file}`));
+		const runtimeBytes =
+			RUNTIME_ARTIFACT.files.reduce<number>(
+				(sum, file) => sum + file.bytes,
+				upscaleRuntime.bytes,
+			) + hankoFonts.reduce<number>((sum, font) => sum + font.basic.bytes, 0);
 		assert.equal(
 			first.bytes,
 			Object.values(files).reduce<number>(

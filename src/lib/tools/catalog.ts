@@ -281,6 +281,40 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		},
 	},
 	{
+		id: 'denshi-inkan',
+		title: '電子印鑑 作成',
+		description:
+			'名前や社名から、丸印・角印・日付印の画像を作成。背景が透明なPNG・SVGで保存。',
+		href: '/denshi-inkan/',
+		icon: 'Stamp',
+		categories: ['生成ツール'],
+		categoryColor: 'border-l-chart-3',
+		keywords: [
+			'電子印鑑',
+			'印鑑',
+			'はんこ',
+			'ハンコ',
+			'判子',
+			'印影',
+			'認印',
+			'丸印',
+			'角印',
+			'社印',
+			'日付印',
+			'データ印',
+		],
+		related: ['image-to-pdf', 'qr-generator', 'wareki-converter'],
+		llmsFull: {
+			useCase:
+				'氏名・社名から、丸印（認印）・角印（社印）・日付印の画像をブラウザ内で作成（電子署名のような本人確認・改ざん検知の効力はない）',
+			inputs:
+				'丸印は氏名（1行6文字、2行まで）、角印は社名（改行なしなら自動で配置）、日付印は上段・日付・下段',
+			outputs: '背景が透明なPNG（200〜1600px）、SVG（文字は輪郭）',
+			options:
+				'書体（太明朝・楷書・ゴシック）、色、枠の太さ、文字の大きさ、角印の縦書き・横書きと末尾の「印」「之印」、日付の書き方（西暦・和暦）',
+		},
+	},
+	{
 		id: 'qr-reader',
 		title: 'QRコード読み取り',
 		description:
