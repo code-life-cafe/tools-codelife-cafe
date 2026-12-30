@@ -194,14 +194,17 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 	const ready = (page: Page) =>
 		page.getByRole('button', { name: 'オフライン対応済み' });
 	try {
-		await context.route('**/*', (route) => {
+		const page = await context.newPage();
+		// context.route にすると、Playwright が Service Worker の通信にも割り込み、sw.js が2回更新された
+		// あと、中身が同じでもページを移動するたびに入れ直される（#1130。本番では起きない）。
+		// Service Worker が取得するのは、このテストのサーバーのファイルだけなので、ページの通信だけを止める
+		await page.route('**/*', (route) => {
 			const url = new URL(route.request().url());
 			if (url.origin !== origin) return route.abort();
 			if (url.pathname === '/api/event' || url.pathname.startsWith('/cdn-cgi/'))
 				return route.fulfill({ status: 204 });
 			return route.continue();
 		});
-		const page = await context.newPage();
 		const pages = listOf(swOf.a, 'ALL_PAGES');
 		const assets = listOf(swOf.a, 'ALL_ASSETS');
 
@@ -323,6 +326,8 @@ test('#1099: 一括保存のあとで公開があっても、変わったファ�
 			await waitForClientLoadIslands(page);
 			await expect(stale).toBeVisible({ timeout: 60_000 });
 			expect(requests).not.toContain('/hash/');
+			// 公開がなければ、ページを移動しても Service Worker は入れ直されない（install が取る /offline/。#1130）
+			expect(requests).not.toContain('/offline/');
 			expect(
 				await page.evaluate(
 					() =>
