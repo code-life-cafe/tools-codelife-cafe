@@ -309,7 +309,7 @@ npm run transcribe:verify -- --full             # 全ファイルの SHA-256 ま
 - 正本は `src/lib/ocr/assets.ts`（パス・bytes・SHA-256・取得元・npm tarball の integrity）。内容を変えるときは**パス（版/revision）も変える**。固定URLの内容を差し替えない。
 - `node scripts/prepare-ocr-assets.mjs` が公式配布元（npm レジストリ・tessdata_fast の固定コミット）から取得し、SHA-256 で検証してから書き出す。`--check` は配置済みファイルの検証のみ（接続しない）。取得物はコミットして配信する（CI/Deploy は取得処理を持たない）。
 - 最大ファイルは `eng.traineddata`（4.1 MB）。初回の転送は日本語＋英語で約10.1 MiB（無圧縮の実バイト）。Pages の 25 MiB/ファイル制限内。
-- Service Worker の precache（`scripts/generate-sw.mjs`）は `vendor` / `models` を全ページ一括キャッシュの対象にしない。ページを開くだけではエンジンも言語データも取得しない（`文字を読み取る` を押したときに取得）。
+- Service Worker の precache（`scripts/generate-sw.mjs`）は `/vendor/ocr/` と `/models/ocr/` を全ページ一括キャッシュの対象にしない。ページを開くだけではエンジンも言語データも取得しない（`文字を読み取る` を押したときに取得）。
 - `public/_headers` にこれらのパスの `Cache-Control: immutable` は設定していない（現行設定のまま）。
 
 ### 4.2 言語データの専用CacheStorage（オフライン再認識）
@@ -321,7 +321,7 @@ npm run transcribe:verify -- --full             # 全ファイルの SHA-256 ま
 - 現行マニフェストに無い古い revision のキャッシュは削除する。
 - キャッシュが使えない（無効・容量不足など）場合も、オンラインなら認識は成功する。そのときは日本語で「保存できなかった」旨を表示する。
 - 保存するのは言語データだけ。**画像・ファイル名・認識結果は一切保存しない**（ユーザー入力の保存ではない）。エンジン独自のIndexedDBキャッシュは使わない（`cacheMethod: 'none'`）。
-- Service Worker（`public/sw.js`）が削除するのは、サイト本体用のキャッシュの中の古いファイルと、前の方式のキャッシュ（`cl-tools-` で始まり現行の `CACHE_NAME` と異なるもの）だけである。`ocr-models-v1` などの別用途のキャッシュは削除しないため、サイト更新後も保存済みの言語データでオフライン再認識できる。ブラウザが容量不足などで削除した場合は、次回の読み取り時に再取得して再検証する。
+- Service Worker（`public/sw.js`）が削除するのは、サイト本体用のキャッシュの中の古いファイルと、前の方式のキャッシュ（`cl-tools-` で始まり現行の `CACHE_NAME` と異なるもの）だけである。エンジン（`/vendor/ocr/<版>/`）はサイト本体用のキャッシュに入るが、現行の版は `KEEP_ASSETS` に載っているので削除しない（Issue #1146）。`ocr-models-v1` などの別用途のキャッシュも削除しないため、サイト更新後も保存済みの言語データでオフライン再認識できる。ブラウザが容量不足などで削除した場合は、次回の読み取り時に再取得して再検証する。
 
 ### 4.3 エンジンの接続（`src/lib/ocr/client.ts`）
 
