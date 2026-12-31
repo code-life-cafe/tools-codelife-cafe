@@ -39,7 +39,8 @@ interface WarekiOutput {
 	notices: string[];
 }
 
-function todayLocalIso(): string {
+/** 端末の今日の日付（YYYY-MM-DD） */
+export function todayLocalIso(): string {
 	const now = new Date();
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

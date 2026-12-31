@@ -4,6 +4,7 @@ import CopyButton from '@/components/common/CopyButton';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import { useHydrated } from '@/lib/hooks/useHydrated';
 import {
 	describeCronJapanese,
 	getNextRunTimes,
@@ -36,6 +37,10 @@ const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 const SELECT_CLASS =
 	'border-input dark:bg-input/30 h-9 w-full rounded-md border bg-transparent px-3 text-sm shadow-xs focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] outline-none';
+
+const RUN_COUNT = 3;
+/** 次回実行を計算するまで（ページのHTMLと、それに合わせる最初の描画）の行 */
+const PENDING_RUNS: string[] = Array(RUN_COUNT).fill('----/--/--(－) --:--');
 
 const RUN_FORMATTER = new Intl.DateTimeFormat('ja-JP', {
 	timeZone: 'Asia/Tokyo',
@@ -83,18 +88,24 @@ export default function CronWizardPanel({ onApply }: CronWizardPanelProps) {
 		],
 	);
 
+	const hydrated = useHydrated();
 	const preview = useMemo(() => {
 		if (!result.success) return null;
 		try {
 			const schedule = parseCronExpression(result.expr);
 			return {
 				description: describeCronJapanese(schedule),
-				runs: getNextRunTimes(schedule, { count: 3, timeZone: 'Asia/Tokyo' }),
+				runs: hydrated
+					? getNextRunTimes(schedule, {
+							count: RUN_COUNT,
+							timeZone: 'Asia/Tokyo',
+						}).map((d) => RUN_FORMATTER.format(d))
+					: PENDING_RUNS,
 			};
 		} catch {
 			return null;
 		}
-	}, [result]);
+	}, [result, hydrated]);
 
 	const toggleWeekday = (day: number, checked: boolean) => {
 		setWeekdays((prev) =>
@@ -321,8 +332,9 @@ export default function CronWizardPanel({ onApply }: CronWizardPanelProps) {
 									className="font-mono space-y-0.5"
 									data-testid="cron-wizard-runs"
 								>
-									{preview.runs.map((d) => (
-										<li key={d.getTime()}>{RUN_FORMATTER.format(d)}</li>
+									{preview.runs.map((run, i) => (
+										// biome-ignore lint/suspicious/noArrayIndexKey: 次回実行順を維持したいだけの表示専用リスト
+										<li key={i}>{run}</li>
 									))}
 								</ol>
 							</div>

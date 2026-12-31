@@ -29,6 +29,7 @@ import {
 	TabsTrigger,
 	tabsSharedPanelProps,
 } from '@/components/ui/tabs';
+import { useHydrated } from '@/lib/hooks/useHydrated';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import {
 	buildConversionTable,
@@ -43,6 +44,7 @@ import {
 	type TableRangeYears,
 } from '@/lib/tools/wareki-converter';
 import {
+	todayLocalIso,
 	warekiToWesternMcpTool,
 	westernToWarekiMcpTool,
 } from '@/lib/tools/wareki-converter.mcp';
@@ -115,7 +117,12 @@ function MonthDaySelects({
 	);
 }
 
-export default function WarekiConverter() {
+interface WarekiConverterProps {
+	/** ページのHTMLを作った日（YYYY-MM-DD）。HTMLに合わせる最初の描画だけで使い、そのあとは今日にする */
+	builtOn: string;
+}
+
+export default function WarekiConverter({ builtOn }: WarekiConverterProps) {
 	// --- WebMCP Tool Registration ---
 	useEffect(() => {
 		return provideToolsFromFactory(WEBMCP_TOOLS);
@@ -127,7 +134,11 @@ export default function WarekiConverter() {
 			requireInteractionForAutoRun: true,
 		},
 	);
-	const referenceDate = useMemo(() => new Date(), []);
+	const hydrated = useHydrated();
+	const referenceDate = useMemo(
+		() => (hydrated ? todayLocalIso() : builtOn),
+		[hydrated, builtOn],
+	);
 
 	const [direction, setDirection] = useState<Direction>('toWareki');
 	const rangeTabsId = useId();
@@ -136,9 +147,9 @@ export default function WarekiConverter() {
 	);
 
 	// State for Seireki -> Wareki
-	const [seirekiYearInput, setSeirekiYearInput] = useState<string>(
-		String(referenceDate.getFullYear()),
-	);
+	// 入力するまでは null で、今日の年を使う
+	const [enteredYear, setEnteredYear] = useState<string | null>(null);
+	const seirekiYearInput = enteredYear ?? referenceDate.slice(0, 4);
 	const [seirekiMonth, setSeirekiMonth] = useState<number>(NO_MONTH_DAY);
 	const [seirekiDay, setSeirekiDay] = useState<number>(NO_MONTH_DAY);
 
@@ -258,7 +269,7 @@ export default function WarekiConverter() {
 								step={1}
 								min={1}
 								value={seirekiYearInput}
-								onChange={(e) => setSeirekiYearInput(e.target.value)}
+								onChange={(e) => setEnteredYear(e.target.value)}
 								className="rounded-xl focus:ring-2 focus:ring-primary"
 							/>
 						</div>

@@ -2,6 +2,7 @@
 import { getEntry } from 'astro:content';
 import ToolLayout from '../components/tool/ToolLayout.astro';
 import WarekiConverterTool from '../components/tools/WarekiConverter.tsx';
+import { todayLocalIso } from '../lib/tools/wareki-converter.mcp.ts';
 
 const toolEntry = await getEntry('tools', 'wareki-converter');
 if (!toolEntry) {
@@ -10,5 +11,5 @@ if (!toolEntry) {
 ---
 
 <ToolLayout tool={toolEntry}>
-  <WarekiConverterTool client:load />
+  <WarekiConverterTool client:load builtOn={todayLocalIso()} />
 </ToolLayout>
