@@ -247,6 +247,31 @@ test.describe('cron式チェッカー', () => {
 		await expect(current).toHaveText('cron式チェッカー');
 	});
 
+	test('検索結果用の説明文が途中で切れない長さで、主な検索語を含むこと', async ({
+		page,
+	}) => {
+		await page.goto('/cron-checker/');
+		const description = await page
+			.locator('meta[name="description"]')
+			.getAttribute('content');
+		// 目安は70〜120字（#1180 の受け入れ条件）
+		expect(description?.length).toBeGreaterThanOrEqual(70);
+		expect(description?.length).toBeLessThanOrEqual(120);
+		for (const term of [
+			'cron式',
+			'日本語',
+			'次回実行日時',
+			'JST',
+			'生成',
+			'crontab',
+			'GitHub Actions',
+			'AWS EventBridge',
+			'systemd timer',
+		]) {
+			expect(description).toContain(term);
+		}
+	});
+
 	test('cron式を入力すると日本語解説と次回実行日時が表示されること', async ({
 		page,
 		createToolPage,
