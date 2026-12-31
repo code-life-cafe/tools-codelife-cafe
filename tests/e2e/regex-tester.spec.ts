@@ -571,4 +571,70 @@ test.describe('Regex Tester Tool', () => {
 			).toBeLessThanOrEqual(PIXEL_TOLERANCE_PX);
 		}).toPass();
 	});
+
+	test('部品の読み込みが遅くても、式が複雑だとは知らせず、最後の入力の結果を出す（#1170）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('regex-tester').goto();
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route('**/_astro/regex-worker*.js', async (route) => {
+			await held;
+			await route.continue();
+		});
+		const input = page.getByLabel('テスト文字列', { exact: true });
+		await input.fill('100-0001');
+		await input.fill('100-0001 530-0001 060-0001');
+		// 判定の上限（500ms）より長く、読み込みを止めておく
+		await page.evaluate(
+			() => new Promise((resolve) => setTimeout(resolve, 1000)),
+		);
+		const main = page.locator('main');
+		await expect(main.getByText('タイムアウト')).toHaveCount(0);
+
+		release();
+		await expect(page.locator('.text-4xl.font-bold')).toHaveText('3');
+		await expect(main.getByText('タイムアウト')).toHaveCount(0);
+	});
+
+	test('部品が 404 のときは、パターンではなく読み込みの問題だと知らせ、入力し直すと直る（#1170）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.route('**/_astro/regex-worker*.js', (route) =>
+			route.fulfill({
+				status: 404,
+				contentType: 'text/html; charset=utf-8',
+				body: '<!doctype html><title>404</title>',
+			}),
+		);
+		await createToolPage('regex-tester').goto();
+		const main = page.locator('main');
+		await expect(
+			main.getByText('機能を読み込めませんでした').first(),
+		).toBeVisible();
+		await expect(main.getByText('パターンを見直してください')).toHaveCount(0);
+
+		await page.unroute('**/_astro/regex-worker*.js');
+		await page.getByLabel('テスト文字列', { exact: true }).fill('100-0001');
+		await expect(page.locator('.text-4xl.font-bold')).toHaveText('1');
+		await expect(main.getByText('機能を読み込めませんでした')).toHaveCount(0);
+	});
+
+	test('終わらない式は、これまでどおり途中で止めてタイムアウトを知らせる（#1170）', async ({
+		page,
+		createToolPage,
+	}) => {
+		await createToolPage('regex-tester').goto();
+		await page.getByPlaceholder('\\d{3}-\\d{4}').fill('(a+)+$');
+		await page
+			.getByLabel('テスト文字列', { exact: true })
+			.fill(`${'a'.repeat(40)}!`);
+		await expect(
+			page.locator('main').getByText('タイムアウト').first(),
+		).toBeVisible();
+	});
 });
