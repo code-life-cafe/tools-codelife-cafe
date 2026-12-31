@@ -205,6 +205,22 @@ test.describe('電子印鑑 作成', () => {
 		await expect(preview(page)).toBeVisible();
 	});
 
+	test('印影が出ても、プレビューの枠と画像は正方形のまま', async ({
+		page,
+		createToolPage,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await createToolPage('denshi-inkan').goto();
+		await nameInput(page).fill('佐藤');
+		await expect(preview(page)).toBeVisible();
+		const image = await preview(page).boundingBox();
+		const frame = await preview(page).locator('..').boundingBox();
+		if (!image || !frame) throw new Error('プレビューの大きさを取れません');
+		expect(image.width).toBeGreaterThan(200);
+		expect(Math.abs(image.height - image.width)).toBeLessThan(1);
+		expect(Math.abs(frame.height - frame.width)).toBeLessThan(1);
+	});
+
 	test('画像をコピーできる', async ({ page, context, createToolPage }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		await createToolPage('denshi-inkan').goto();
