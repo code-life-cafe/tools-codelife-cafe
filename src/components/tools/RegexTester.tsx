@@ -107,20 +107,23 @@ export default function RegexTester() {
 	const [result, setResult] = useState<RegexResult>({ matches: [] });
 
 	useEffect(() => {
-		let cancelled = false;
+		// 入力が変わったら、要らなくなった判定の Worker をすぐ止める
+		const controller = new AbortController();
 		const shouldTrackRun = canTrackAutoRun();
-		testRegex(pattern, flags, text, showReplace ? replacement : undefined).then(
-			(r) => {
-				if (!cancelled) {
-					setResult(r);
-					// テスト実行の分析計測
-					if (shouldTrackRun) trackRunDebounced();
-				}
-			},
-		);
-		return () => {
-			cancelled = true;
-		};
+		testRegex(
+			pattern,
+			flags,
+			text,
+			showReplace ? replacement : undefined,
+			controller.signal,
+		).then((r) => {
+			if (!controller.signal.aborted) {
+				setResult(r);
+				// テスト実行の分析計測
+				if (shouldTrackRun) trackRunDebounced();
+			}
+		});
+		return () => controller.abort();
 	}, [
 		pattern,
 		flags,

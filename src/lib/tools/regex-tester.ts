@@ -1,3 +1,4 @@
+import { assetLoadErrorMessage } from '../asset-load-error.ts';
 import { getNextCodePointIndex } from '../string-utils.ts';
 
 export interface RegexMatch {
@@ -286,36 +287,62 @@ export function execRegexSync(
 	}
 }
 
+/** Worker の読み込みが終わり、入力を受け取れるようになったときの合図 */
+export const REGEX_WORKER_READY = 'ready';
+
+/**
+ * 正規表現を Worker で評価する。終わらない式は TIMEOUT_MS で止める。
+ * 時間は Worker の準備ができてから数え、読み込みの遅れや失敗を式の問題として知らせない（#1170）。
+ * signal で中止したら、読み込み待ちでも実行中でも Worker をすぐ止め、空の結果を返す。
+ */
 export async function testRegex(
 	pattern: string,
 	flags: string,
 	text: string,
 	replacement?: string,
+	signal?: AbortSignal,
 ): Promise<RegexResult> {
-	if (!pattern) return { matches: [] };
+	if (!pattern || signal?.aborted) return { matches: [] };
 
 	return new Promise((resolve) => {
 		const worker = new Worker(new URL('./regex-worker.ts', import.meta.url), {
 			type: 'module',
 		});
+		let ready = false;
+		let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-		const timeoutId = setTimeout(() => {
-			worker.terminate();
-			resolve({ matches: [], error: 'タイムアウト：正規表現が複雑すぎます' });
-		}, TIMEOUT_MS);
-
-		worker.onmessage = (event: MessageEvent<RegexResult>) => {
+		const finish = (result: RegexResult) => {
 			clearTimeout(timeoutId);
+			signal?.removeEventListener('abort', onAbort);
 			worker.terminate();
-			resolve(event.data);
+			resolve(result);
+		};
+		const onAbort = () => finish({ matches: [] });
+		signal?.addEventListener('abort', onAbort, { once: true });
+
+		worker.onmessage = (
+			event: MessageEvent<RegexResult | typeof REGEX_WORKER_READY>,
+		) => {
+			if (event.data !== REGEX_WORKER_READY) {
+				finish(event.data);
+				return;
+			}
+			ready = true;
+			timeoutId = setTimeout(
+				() =>
+					finish({
+						matches: [],
+						error: 'タイムアウト：正規表現が複雑すぎます',
+					}),
+				TIMEOUT_MS,
+			);
+			worker.postMessage({ pattern, flags, text, replacement });
 		};
 
-		worker.onerror = () => {
-			clearTimeout(timeoutId);
-			worker.terminate();
-			resolve({ matches: [], error: UNEXPECTED_ERROR_MESSAGE });
-		};
-
-		worker.postMessage({ pattern, flags, text, replacement });
+		worker.onerror = () =>
+			finish({
+				matches: [],
+				error: ready ? UNEXPECTED_ERROR_MESSAGE : assetLoadErrorMessage(),
+			});
 	});
 }
