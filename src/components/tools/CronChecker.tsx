@@ -25,6 +25,7 @@ import {
 	TableRow,
 } from '@/components/ui/table';
 import { copyText } from '@/lib/clipboard';
+import { useHydrated } from '@/lib/hooks/useHydrated';
 import { useToolAnalytics } from '@/lib/hooks/useToolAnalytics';
 import { useToolSettings } from '@/lib/hooks/useToolSettings';
 import { getSupportedTimeZones } from '@/lib/time-zones';
@@ -67,13 +68,19 @@ const PRESETS: { label: string; expr: string }[] = [
 	{ label: '5秒おき', expr: '*/5 * * * * *' },
 ];
 
+const NEXT_RUN_COUNT = 10;
+/** 次回実行日時を計算するまで（ページのHTMLと、それに合わせる最初の描画）の行。列の幅が変わらないよう、日時と同じ形にする */
+const PENDING_RUNS: null[] = Array(NEXT_RUN_COUNT).fill(null);
+const PENDING_RUN_TEXT = '----/--/--(－) --:--:--';
+
 const TIMEZONES: string[] = getSupportedTimeZones();
 
 interface Settings {
 	extraTimeZone: string;
 }
 
-function formatInZone(date: Date, timeZone: string): string {
+function formatInZone(date: Date | null, timeZone: string): string {
+	if (!date) return PENDING_RUN_TEXT;
 	try {
 		const formatter = new Intl.DateTimeFormat('ja-JP', {
 			timeZone,
@@ -195,14 +202,19 @@ export default function CronChecker() {
 		[schedule],
 	);
 
+	const hydrated = useHydrated();
 	const nextRuns = useMemo(() => {
 		if (!schedule) return [];
+		if (!hydrated) return PENDING_RUNS;
 		try {
-			return getNextRunTimes(schedule, { count: 10, timeZone: 'Asia/Tokyo' });
+			return getNextRunTimes(schedule, {
+				count: NEXT_RUN_COUNT,
+				timeZone: 'Asia/Tokyo',
+			});
 		} catch {
 			return [];
 		}
-	}, [schedule]);
+	}, [schedule, hydrated]);
 
 	const scheduleRaw = schedule?.raw;
 	useEffect(() => {
