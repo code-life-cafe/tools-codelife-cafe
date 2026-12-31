@@ -11,9 +11,30 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     <h1 class="text-3xl font-bold tracking-tight mb-8">利用規約</h1>
 
     <div class="space-y-10 text-[15px] leading-relaxed text-foreground/90">
+      <section class="space-y-3 rounded-xl border border-border bg-muted/30 p-5">
+        <h2 class="text-lg font-semibold">2027年1月15日の改定について</h2>
+        <p>本規約を変更します。変更後の内容は下の1章から12章のとおりで、2027年1月15日に効力が生じます。2027年1月14日までは、変更前の規約が適用されます。</p>
+        <p>主な変更は、消費者に対する賠償の上限を「利用者1人につき合計1万円」と明確にしたこと（7章）、他人の印鑑や印影の複製の禁止を加えたこと（4章）、非公開の連絡方法を加えたこと（11章）です。</p>
+        <details class="text-sm">
+          <summary class="cursor-pointer font-medium text-primary underline underline-offset-2">変更前の条文を見る</summary>
+          <div class="mt-3 space-y-3 text-muted-foreground">
+            <p>変更した部分の、変更前（2026年12月31日制定）の条文です。ここにない部分は、12章の改定履歴を除いて変更していません。</p>
+            <ul class="list-disc pl-5 space-y-2">
+              <li><strong>1章:</strong> 最後の「本規約は、民法第548条の2の定型約款として」で始まる文はありませんでした。</li>
+              <li><strong>4章:</strong> 他人の印鑑や印影についての項目はありませんでした。最後の文は「AIエージェントやプログラムからの利用は、上の禁止事項に当たらない限り、制限しません。」でした。</li>
+              <li><strong>6章:</strong> 専門的な助言についての項目が最後にありました。各項目の内容は変えていません。</li>
+              <li><strong>7章の2:</strong> 「本規約に基づく契約が消費者契約法の消費者契約に当たる場合、運営者の過失（重大な過失を除きます）による損害については、前項を適用しません。この場合、運営者は、通常生ずべき直接の損害に限り、1万円を上限として賠償します。」</li>
+              <li><strong>9章の最後の文:</strong> 「変更するときは、変更後の内容と効力が生じる日を、その日より前に本サイトに掲載します。」</li>
+              <li><strong>10章:</strong> 「本規約は、日本法に基づいて解釈されます。」</li>
+              <li><strong>11章:</strong> 非公開の連絡方法についての文はありませんでした。</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
       <section class="space-y-3">
         <h2 class="text-xl font-semibold border-b border-border pb-2">1. はじめに</h2>
-        <p>この利用規約（以下「本規約」）は、marumo（以下「運営者」）が提供するウェブサイト「CODE:LIFE Tools」（https://tools.codelife.cafe 、以下「本サイト」）の利用条件を定めるものです。本サイトを利用する方（以下「利用者」）は、本規約に同意のうえで本サイトを利用してください。</p>
+        <p>この利用規約（以下「本規約」）は、marumo（以下「運営者」）が提供するウェブサイト「CODE:LIFE Tools」（https://tools.codelife.cafe 、以下「本サイト」）の利用条件を定めるものです。本サイトを利用する方（以下「利用者」）は、本規約に同意のうえで本サイトを利用してください。本規約は、民法第548条の2の定型約款として、本サイトの利用に関する運営者と利用者との契約の内容になります。</p>
       </section>
 
       <section class="space-y-3">
@@ -40,10 +61,11 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
           <li>法令に違反する行為、または犯罪に関わる行為</li>
           <li>他人の著作権、プライバシーその他の権利や利益を侵害する行為</li>
+          <li>他人の印鑑や印影を、権限なく複製または偽造する行為</li>
           <li>不正アクセスや、サーバーに過大な負荷をかける行為など、本サイトの運営を妨げる行為</li>
           <li>運営者になりすます行為、または運営者が提供・推奨していると誤解させる行為</li>
         </ul>
-        <p>AIエージェントやプログラムからの利用は、上の禁止事項に当たらない限り、制限しません。</p>
+        <p>AIエージェントやプログラムからも利用できます。その場合も、上の禁止事項を適用します。</p>
       </section>
 
       <section class="space-y-3">
@@ -55,11 +77,11 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <h2 class="text-xl font-semibold border-b border-border pb-2">6. 処理結果について</h2>
         <ul class="list-disc pl-5 space-y-2 text-muted-foreground">
           <li>運営者は、処理結果の正確性、完全性、特定の目的に合うことを保証しません。</li>
+          <li>本サイトは、税務、法律その他の専門的な助言を提供するものではありません。</li>
           <li>自動の検出や認識（個人情報のマスキング、文字起こし、画像の文字認識など）には、漏れや誤りが生じることがあります。</li>
           <li>税額、営業日、住所など、法令や公的なデータに基づく結果は、最新の内容と異なることがあります。</li>
           <li><a href="/denshi-inkan/" class="text-primary underline underline-offset-2">電子印鑑ツール</a>で作成した印影は、見た目を再現した画像です。押した人の本人確認や、文書の改ざんの検知はできません。</li>
           <li>重要な用途に使うときは、処理結果を利用者自身で確認してください。元のファイルは、処理が終わっても削除せずに保管してください。</li>
-          <li>本サイトは、税務、法律その他の専門的な助言を提供するものではありません。</li>
         </ul>
       </section>
 
@@ -67,7 +89,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         <h2 class="text-xl font-semibold border-b border-border pb-2">7. 免責</h2>
         <ol class="list-decimal pl-5 space-y-2 text-muted-foreground">
           <li>運営者は、本サイトを利用したこと、または利用できなかったことによって利用者に生じた損害について、責任を負いません。ただし、運営者の故意または重大な過失による損害は除きます。</li>
-          <li>本規約に基づく契約が消費者契約法の消費者契約に当たる場合、運営者の過失（重大な過失を除きます）による損害については、前項を適用しません。この場合、運営者は、通常生ずべき直接の損害に限り、1万円を上限として賠償します。</li>
+          <li>本規約に基づく契約が消費者契約法の消費者契約に当たる場合、運営者の過失（重大な過失を除きます）による損害については、前項を適用しません。この場合に運営者が負う損害賠償の責任は、債務不履行、不法行為その他の原因を問わず、通常生ずべき直接の損害に限り、利用者1人につき合計1万円を上限とします。</li>
         </ol>
       </section>
 
@@ -78,23 +100,25 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
       <section class="space-y-3">
         <h2 class="text-xl font-semibold border-b border-border pb-2">9. 本規約の変更</h2>
-        <p>運営者は、法令の改正や本サイトの内容の変更などに応じて、民法第548条の4に基づき、本規約を変更することがあります。変更するときは、変更後の内容と効力が生じる日を、その日より前に本サイトに掲載します。</p>
+        <p>運営者は、法令の改正や本サイトの内容の変更などに応じて、民法第548条の4に基づき、本規約を変更することがあります。変更するときは、本規約を変更する旨、変更後の内容、効力が生じる日を、その日より前に本サイトに掲載します。</p>
       </section>
 
       <section class="space-y-3">
         <h2 class="text-xl font-semibold border-b border-border pb-2">10. 準拠法</h2>
-        <p>本規約は、日本法に基づいて解釈されます。</p>
+        <p>本規約の成立、効力、履行、解釈には、日本法を適用します。</p>
       </section>
 
       <section class="space-y-3">
         <h2 class="text-xl font-semibold border-b border-border pb-2">11. お問い合わせ</h2>
         <p>本規約に関するお問い合わせは、<a href="https://github.com/code-life-cafe/tools-codelife-cafe/issues" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">GitHub Issues</a>で受け付けています。Issue は公開されるため、個人情報や機密情報は書かないでください。</p>
+        <p>公開したくない内容は、<a href="https://github.com/code-life-cafe/tools-codelife-cafe/security/advisories/new" target="_blank" rel="noopener noreferrer" class="text-primary underline underline-offset-2">GitHubの非公開の報告フォーム</a>から送ってください。セキュリティの報告のほか、本規約についての連絡にも使えます。利用にはGitHubのアカウントが必要です。</p>
       </section>
 
       <section class="space-y-3">
         <h2 class="text-xl font-semibold border-b border-border pb-2">12. 改定履歴</h2>
         <ul class="list-disc pl-5 text-muted-foreground">
           <li>制定日: 2026年12月31日</li>
+          <li>改定日: 2027年1月15日（2026年12月31日に掲載） — 1章、4章、6章、7章、9章、10章、11章を変更</li>
         </ul>
       </section>
     </div>
