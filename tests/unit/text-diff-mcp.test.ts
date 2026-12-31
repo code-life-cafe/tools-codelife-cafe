@@ -169,6 +169,8 @@ test('編集距離1000ちょうどと1001を両モードで区別', () => {
 });
 
 test('算法の時間上限は中止として扱う（制御時計）', () => {
+	// 両側に同じ文字がある入力を使う。片側にしかない文字だけの入力は、diff 10 では
+	// 時間上限を調べるループに入る前に答えが決まるため、上限の検査にならない。
 	let now = 0;
 	const clock = mock.method(Date, 'now', () => {
 		now += 501;
@@ -176,7 +178,7 @@ test('算法の時間上限は中止として扱う（制御時計）', () => {
 	});
 	try {
 		assert.throws(
-			() => computeBoundedDiff({ textA: 'aaa', textB: 'bbb', mode: 'chars' }),
+			() => computeBoundedDiff({ textA: 'abab', textB: 'baba', mode: 'chars' }),
 			/計算量または時間/,
 		);
 	} finally {
