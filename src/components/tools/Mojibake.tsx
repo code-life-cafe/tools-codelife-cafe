@@ -8,6 +8,7 @@ import {
 	useState,
 } from 'react';
 import CopyButton from '@/components/common/CopyButton';
+import LostCharacterGuess from '@/components/tools/mojibake/LostCharacterGuess';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import {
@@ -50,6 +51,9 @@ const UPDATE_NOTICE_DELAY_MS = 1000;
  * 別のタブから戻ったとき（パネルは隠れるだけで残る）に、いつのものか分からない知らせが読まれる。
  */
 const UPDATE_NOTICE_CLEAR_MS = 7000;
+
+/** 欠けた文字を推定できる候補（UTF-8 の文章を Shift_JIS として読んだ文字化け）。 */
+const GUESS_CANDIDATE_ID = 'utf-8@shift_jis';
 
 type Mode = 'restore' | 'garble';
 
@@ -151,6 +155,8 @@ export default function Mojibake() {
 	const notes = result.reasons.filter(
 		(reason) => reason !== 'empty' && reason !== 'too-long',
 	);
+	// 「�」が別の文字コードで読まれた跡がある入力では、跡も文字の欠けに見えてしまうので推定しない。
+	const canGuess = !result.reasons.includes('replacement-garbled');
 
 	let summary = '';
 	if (hasInput && !tooLong) {
@@ -342,6 +348,14 @@ export default function Mojibake() {
 											readOnly
 											className="min-h-[96px] rounded-xl bg-muted/50 font-mono-tool"
 										/>
+										{canGuess &&
+											candidate.id === GUESS_CANDIDATE_ID &&
+											candidate.lostCount > 0 && (
+												<LostCharacterGuess
+													key={deferredInput}
+													input={deferredInput}
+												/>
+											)}
 									</li>
 								);
 							})}
