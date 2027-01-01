@@ -21,7 +21,12 @@ const BEAM_WIDTH = 1000;
  * 1か所に続く欠けの上限。超えるときは候補を出さない。
  * 手がかりになるバイトがほとんど残っておらず、調べる並びも増えすぎるため。
  */
-const MAX_LOST_IN_GAP = 6;
+const MAX_LOST_IN_GAP = 3;
+/**
+ * 1回の推定で試す組み合わせの総数の上限。使い切ったら、残りの箇所は候補を出さない。
+ * 欠けが続く箇所が多い入力で、画面が固まらないようにするため。
+ */
+const MAX_SEARCH_STEPS = 3_000_000;
 
 /** 文の始まり・終わりを表す記号（文章に出ない私用領域の文字）と、ASCII の文字をまとめる記号。 */
 export const GUESS_START = '\ue000';
@@ -35,6 +40,13 @@ export type GuessModelData = {
 	/** 前の文字ごとの、次に来る文字と出現回数。 */
 	pairs: Record<string, string>;
 };
+
+export type GuessResult =
+	| { status: 'guessed'; parts: GuessPart[] }
+	/** 推定できる箇所がない。 */
+	| { status: 'none' }
+	/** 欠けた箇所が MAX_GUESS_GAPS を超える。 */
+	| { status: 'too-many' };
 
 export type GuessModel = {
 	chars: Map<string, number>;
@@ -237,7 +249,7 @@ function characterRange(
 			// 読み終えた文字の直後の欠けは、次の文字に入れる。
 			if (!lost && end - start >= length) break;
 			lost = true;
-		} else if (!isContinuation(item)) {
+		} else if (!isContinuation(item) || (!lost && end - start >= length)) {
 			break;
 		}
 		end++;
@@ -245,6 +257,7 @@ function characterRange(
 	return { end, lost };
 }
 
+/** 欠けを含まない範囲の文字。途中で切れているなど、文字にならないときは「�」。 */
 function readKnown(items: Item[], start: number, end: number): string {
 	const first = items[start];
 	if (typeof first === 'object') return first.char;
@@ -258,13 +271,15 @@ function searchGap(
 	start: number,
 	end: number,
 	prev: string | null,
-	next: string | null,
+	next: string,
+	budget: { steps: number },
 ): { options: string[]; confident: boolean } {
 	let lostCount = 0;
 	for (let i = start; i < end; i++) {
 		if (items[i] === 'lost') lostCount++;
 	}
-	if (lostCount > MAX_LOST_IN_GAP) return { options: [], confident: false };
+	if (lostCount === 0 || lostCount > MAX_LOST_IN_GAP)
+		return { options: [], confident: false };
 	const lostBytes = getLostBytes();
 	let paths: Path[] = [{ text: '', prev, pending: [], score: 0 }];
 	for (let i = start; i < end; i++) {
@@ -281,6 +296,8 @@ function searchGap(
 		} else {
 			choices = [[item as number]];
 		}
+		budget.steps -= paths.length * choices.length;
+		if (budget.steps < 0) return { options: [], confident: false };
 		const extended: Path[] = [];
 		for (const path of paths) {
 			// 読みかけの文字があるかどうかで、続けられる1バイト目の種類が決まる。
@@ -297,8 +314,7 @@ function searchGap(
 	const scores = new Map<string, number>();
 	for (const path of paths) {
 		if (path.pending.length > 0 || path.prev === null) continue;
-		const score =
-			path.score + (next === null ? 0 : logProbability(model, path.prev, next));
+		const score = path.score + logProbability(model, path.prev, next);
 		scores.set(path.text, Math.max(scores.get(path.text) ?? -Infinity, score));
 	}
 	const ranked = [...scores].sort((a, b) => b[1] - a[1]);
@@ -314,56 +330,65 @@ function searchGap(
 	};
 }
 
+/** 範囲の文字が読めないか（「�」を含む、または文字の途中で切れている）。 */
+function isBroken(
+	items: Item[],
+	start: number,
+	range: { end: number; lost: boolean },
+): boolean {
+	return range.lost || readKnown(items, start, range.end) === '\ufffd';
+}
+
 /**
- * UTF-8 の文章を Shift_JIS として読んだ文字化けを、読める部分と、推定した部分に分けて返す。
- * 欠けた箇所がない・多すぎるときは null。
+ * UTF-8 の文章を Shift_JIS として読んだ文字化けを、読める部分と、欠けた箇所に分けて返す。
+ * 「�」「・」がなくても、文字の途中で切れた箇所（コピーの範囲が足りない、見えない文字が抜けた、など）は
+ * 候補のない欠けとして返す。復元の候補と同じく、続く欠けは1か所にまとめる。
  */
 export function guessLostCharacters(
 	input: string,
 	model: GuessModel,
-): GuessPart[] | null {
+): GuessResult {
 	const items = toItems(input);
 	const parts: GuessPart[] = [];
+	const budget = { steps: MAX_SEARCH_STEPS };
 	let gaps = 0;
+	let guessed = false;
 	let text = '';
 	let prev: string | null = GUESS_START;
 	let position = 0;
 	while (position < items.length) {
-		const range = characterRange(items, position);
-		if (!range.lost) {
+		let range = characterRange(items, position);
+		if (!isBroken(items, position, range)) {
 			const known = readKnown(items, position, range.end);
 			text += known;
 			// 改行の前後は、文の終わりと始まりとして扱う。
-			if (known === '\ufffd') prev = null;
-			else if (LINE_BREAK.test(known)) prev = GUESS_START;
-			else prev = [...known].at(-1) ?? prev;
+			prev = LINE_BREAK.test(known) ? GUESS_START : ([...known].at(-1) ?? prev);
 			position = range.end;
 			continue;
 		}
-		if (++gaps > MAX_GUESS_GAPS) return null;
-		// 欠けを含む文字が続くあいだは、まとめて1か所として調べる。
+		if (++gaps > MAX_GUESS_GAPS) return { status: 'too-many' };
 		let end = range.end;
-		let following = end < items.length ? characterRange(items, end) : null;
-		while (following?.lost) {
-			end = following.end;
-			following = end < items.length ? characterRange(items, end) : null;
+		let next: string = GUESS_END;
+		while (end < items.length) {
+			range = characterRange(items, end);
+			if (!isBroken(items, end, range)) {
+				const known = readKnown(items, end, range.end);
+				next = LINE_BREAK.test(known) ? GUESS_END : [...known][0];
+				break;
+			}
+			end = range.end;
 		}
-		const nextText = following
-			? readKnown(items, end, following.end)
-			: GUESS_END;
-		let next: string | null = [...nextText][0] ?? null;
-		if (nextText === '\ufffd') next = null;
-		else if (LINE_BREAK.test(nextText)) next = GUESS_END;
-		const gap = searchGap(model, items, position, end, prev, next);
+		const gap = searchGap(model, items, position, end, prev, next, budget);
+		if (gap.options.length > 0) guessed = true;
 		if (text !== '') parts.push({ kind: 'text', text });
 		text = '';
 		parts.push({ kind: 'gap', ...gap });
 		prev = [...(gap.options[0] ?? '')].at(-1) ?? null;
 		position = end;
 	}
-	if (gaps === 0) return null;
+	if (!guessed) return { status: 'none' };
 	if (text !== '') parts.push({ kind: 'text', text });
-	return parts;
+	return { status: 'guessed', parts };
 }
 
 /**

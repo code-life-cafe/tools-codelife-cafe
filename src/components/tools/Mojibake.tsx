@@ -351,10 +351,7 @@ export default function Mojibake() {
 										{canGuess &&
 											candidate.id === GUESS_CANDIDATE_ID &&
 											candidate.lostCount > 0 && (
-												<LostCharacterGuess
-													key={deferredInput}
-													input={deferredInput}
-												/>
+												<LostCharacterGuess input={deferredInput} />
 											)}
 									</li>
 								);

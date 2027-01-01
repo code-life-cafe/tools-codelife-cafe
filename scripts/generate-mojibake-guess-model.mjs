@@ -1,6 +1,6 @@
 // 文字化け変換の「欠けた文字の推定」で使う、文字のつながりの表を作る。
 // 材料は、このリポジトリの日本語の文章だけ（外部の文章やデータは使わない）。
-// 使い方: node scripts/generate-mojibake-guess-model.mjs
+// 使い方: node scripts/generate-mojibake-guess-model.mjs のあと、npm run lint:fix で整形する。
 // 文章が少し変わるたびに作り直す必要はない。作り直したら、単体テストで正解率を確かめる。
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';

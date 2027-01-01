@@ -154,6 +154,56 @@ test.describe('文字化け変換: 欠けた文字の推定（#1186）', () => {
 		);
 	});
 
+	test('文字の途中で切れただけの入力では、推定も「多すぎる」の案内も出さない', async ({
+		page,
+	}) => {
+		const loaded = page.waitForResponse((response) =>
+			response.url().includes('mojibake-guess-model'),
+		);
+		await page.getByLabel('文字化けしたテキスト').fill('縺薙ｓ縺ｫ縺｡縺');
+		await expect(page.getByLabel('候補1', { exact: true })).toHaveValue(
+			'こんにち�',
+		);
+		await loaded;
+		await expect(page.getByTestId('mojibake-guess')).toHaveCount(0);
+		await expect(page.locator('[data-reason="partial-loss"]')).toBeVisible();
+	});
+
+	test('推定できない箇所は「�」のまま数を示し、いまの候補のコピーは変えない', async ({
+		page,
+	}) => {
+		await page
+			.getByLabel('文字化けしたテキスト')
+			.fill(`${await garble(page, SENTENCE)}\n縺薙ｓ縺ｫ縺｡縺`);
+		await expect(page.getByTestId('mojibake-guess-text')).toHaveText(
+			`${SENTENCE}\nこんにち\ufffd`,
+			{ useInnerText: true },
+		);
+		await expect(page.getByTestId('mojibake-guess')).toContainText(
+			'「�」の1か所は、手がかりが足りず、推定できませんでした。',
+		);
+	});
+
+	test('長い文の枠は、キーボードで入ってスクロールできる', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 900 });
+		await page
+			.getByLabel('文字化けしたテキスト')
+			.fill((await garble(page, `${LONG_SENTENCE}\n`)).repeat(12));
+		const region = page.getByRole('region', { name: '推定した文' });
+		await expect(region).toBeVisible();
+		await region.focus();
+		await expect(region).toBeFocused();
+		await page.keyboard.press('End');
+		await expect
+			.poll(() => region.evaluate((element) => element.scrollTop))
+			.toBeGreaterThan(0);
+		const { violations } = await new AxeBuilder({ page })
+			.include('[data-testid="mojibake-guess"]')
+			.withTags(['wcag2a', 'wcag2aa'])
+			.analyze();
+		expect(violations.map((v) => v.id)).toEqual([]);
+	});
+
 	test('欠けが多すぎるときは推定せず、理由を出す', async ({ page }) => {
 		await page
 			.getByLabel('文字化けしたテキスト')

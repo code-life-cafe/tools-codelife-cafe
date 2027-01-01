@@ -56,13 +56,17 @@ function listGaps(parts: readonly GuessPart[]): GapView[] {
 /**
  * 「�」が残った候補の下に出す、欠けた文字の推定。
  * 推定した文字は印を付けて示し、箇所ごとに選び直せる。入力は送信も保存もしない。
- * 入力が変わったら選び直しを捨てるため、呼び出し側で key に入力を渡す。
+ * 選び直しは、そのときの入力とあわせて持ち、入力が変わったら捨てる。
  */
 export default function LostCharacterGuess({ input }: { input: string }) {
 	const id = useId();
 	const [model, setModel] = useState<GuessModel | null>(null);
 	const [failed, setFailed] = useState(false);
-	const [choices, setChoices] = useState<Record<number, number>>({});
+	const [selection, setSelection] = useState<{
+		input: string;
+		choices: Record<number, number>;
+	}>({ input, choices: {} });
+	const choices = selection.input === input ? selection.choices : {};
 	const [open, setOpen] = useState(false);
 
 	useEffect(() => {
@@ -80,36 +84,50 @@ export default function LostCharacterGuess({ input }: { input: string }) {
 		};
 	}, []);
 
-	const parts = useMemo(
-		() => (model ? guessLostCharacters(input, model) : undefined),
+	const result = useMemo(
+		() => (model ? guessLostCharacters(input, model) : null),
 		[input, model],
 	);
-	const gaps = useMemo(() => (parts ? listGaps(parts) : []), [parts]);
-
-	const heading = (
-		<h4 id={`${id}-heading`} className="text-sm font-semibold">
-			欠けた文字の推定（参考）
-		</h4>
+	const gaps = useMemo(
+		() => (result?.status === 'guessed' ? listGaps(result.parts) : []),
+		[result],
 	);
-	if (failed || parts === undefined || parts === null) {
-		let message = '欠けた文字を推定しています。';
-		if (failed) {
-			message =
-				'推定に使うデータを読み込めませんでした。通信の状態を確かめて、ページを開き直してください。';
-		} else if (parts === null) {
-			message = `欠けた箇所が${MAX_GUESS_GAPS}か所を超えるため、推定しません。文章を短く分けて貼り付けてください。`;
-		}
+
+	// 推定できる箇所がないとき（文字の途中で切れている、など）は、候補の下に出る理由だけで足りる。
+	if (result?.status === 'none') return null;
+
+	let status = '欠けた文字を推定しています。';
+	if (failed) {
+		status =
+			'推定に使うデータを読み込めませんでした。通信の状態を確かめて、ページを開き直してください。';
+	} else if (result?.status === 'too-many') {
+		status = `欠けた箇所が${MAX_GUESS_GAPS}か所を超えるため、推定しません。文章を短く分けて貼り付けてください。`;
+	} else if (result) {
+		status = `欠けた${gaps.length}か所について、文字の推定を試しました。`;
+	}
+	// 候補の件数は呼び出し側が読み上げで知らせるので、二重にならないよう、ここでは aria-live を付けない。
+	const header = (
+		<>
+			<h4 id={`${id}-heading`} className="text-sm font-semibold">
+				欠けた文字の推定（参考）
+			</h4>
+			<p className="text-sm text-muted-foreground">{status}</p>
+		</>
+	);
+	if (result?.status !== 'guessed') {
 		return (
 			<section
 				aria-labelledby={`${id}-heading`}
-				className="space-y-2 border-t border-border pt-3"
+				className="space-y-3 border-t border-border pt-3"
+				data-testid="mojibake-guess"
 			>
-				{heading}
-				<p className="text-sm text-muted-foreground">{message}</p>
+				{header}
 			</section>
 		);
 	}
 
+	const { parts } = result;
+	const empty = gaps.filter(({ gap }) => gap.options.length === 0).length;
 	const unsure = gaps.filter(
 		({ gap }) => gap.options.length > 0 && !gap.confident,
 	).length;
@@ -122,20 +140,21 @@ export default function LostCharacterGuess({ input }: { input: string }) {
 			className="space-y-3 border-t border-border pt-3"
 			data-testid="mojibake-guess"
 		>
-			<div className="flex flex-wrap items-start justify-between gap-2">
-				{heading}
-				<CopyButton
-					text={joinGuess(parts, choices)}
-					label="推定した文をコピー"
-				/>
-			</div>
+			{header}
 			<p className="text-sm text-muted-foreground">
 				下線の文字は、残ったデータと前後の文字から推定したものです。元の文章と違うことがあるので、名前・数字・日付などは必ず確かめてください。
 				{unsure > 0 &&
 					`点線の${unsure}か所は、とくに確からしさが低い箇所です。`}
+				{empty > 0 &&
+					`「�」の${empty}か所は、手がかりが足りず、推定できませんでした。`}
 			</p>
-			<p
-				className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-muted/50 p-3 text-sm leading-relaxed"
+			<CopyButton text={joinGuess(parts, choices)} label="推定した文をコピー" />
+			<section
+				aria-label="推定した文"
+				// 長い文では縦にスクロールするので、キーボードでも動かせるようにする（#747 と同じ）。
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: スクロールする領域に、キーボードで入れるようにするため
+				tabIndex={0}
+				className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-muted/50 p-3 text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				data-testid="mojibake-guess-text"
 			>
 				{parts.map((part) => {
@@ -143,6 +162,7 @@ export default function LostCharacterGuess({ input }: { input: string }) {
 					offset += part.kind === 'text' ? part.text.length : 1;
 					if (part.kind === 'text') return <span key={key}>{part.text}</span>;
 					const choice = choices[gapIndex++] ?? 0;
+					if (part.options.length === 0) return <span key={key}>�</span>;
 					return (
 						<mark
 							key={key}
@@ -155,7 +175,7 @@ export default function LostCharacterGuess({ input }: { input: string }) {
 						</mark>
 					);
 				})}
-			</p>
+			</section>
 			<details
 				className="text-sm"
 				onToggle={(event) => setOpen(event.currentTarget.open)}
@@ -186,9 +206,12 @@ export default function LostCharacterGuess({ input }: { input: string }) {
 											gap.options.length > 0 ? (choices[index] ?? 0) : KEEP_LOST
 										}
 										onChange={(event) =>
-											setChoices({
-												...choices,
-												[index]: Number(event.target.value),
+											setSelection({
+												input,
+												choices: {
+													...choices,
+													[index]: Number(event.target.value),
+												},
 											})
 										}
 										className="h-9 shrink-0 rounded-md border border-input bg-background px-2"

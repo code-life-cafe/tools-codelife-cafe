@@ -44,9 +44,9 @@ function garble(text: string, keep80 = true): string {
 }
 
 function guess(input: string): GuessPart[] {
-	const parts = guessLostCharacters(input, model);
-	assert.ok(parts, '推定の結果がない');
-	return parts;
+	const result = guessLostCharacters(input, model);
+	assert.ok(result.status === 'guessed', result.status);
+	return result.parts;
 }
 
 const SENTENCES = [
@@ -174,22 +174,57 @@ test('選んだ候補を反映し、候補にない番号は「�」にする',
 	assert.equal(joinGuess(parts, { 0: -1 }), '送付\ufffdを\ufffd');
 });
 
-test('欠けがない・空・多すぎる入力では推定しない', () => {
-	assert.equal(guessLostCharacters('縺薙ｓ縺ｫ縺｡縺ｯ', model), null);
-	assert.equal(guessLostCharacters('', model), null);
+test('推定できる箇所がないときと、多すぎるときを区別する', () => {
+	const status = (input: string) => guessLostCharacters(input, model).status;
+	assert.equal(status(''), 'none');
+	assert.equal(status('縺薙ｓ縺ｫ縺｡縺ｯ'), 'none');
+	// 「�」がなくても候補に欠けが出る入力: 文字の途中で切れた貼り付け、見えない U+0080 の抜け、絵文字。
+	assert.equal(status('縺薙ｓ縺ｫ縺｡縺'), 'none');
+	assert.equal(status(garble('送る', true).replaceAll('\u0080', '')), 'none');
+	assert.equal(status('縺薙ｓ縺ｫ縺｡縺ｯ😀'), 'none');
 	const one = garble('です。\n');
 	assert.match(one, /\ufffd/);
-	assert.ok(guessLostCharacters(one.repeat(MAX_GUESS_GAPS), model));
-	assert.equal(
-		guessLostCharacters(one.repeat(MAX_GUESS_GAPS + 1), model),
-		null,
-	);
+	assert.equal(status(one.repeat(MAX_GUESS_GAPS)), 'guessed');
+	assert.equal(status(one.repeat(MAX_GUESS_GAPS + 1)), 'too-many');
 });
 
-test('「�」だけが長く続く入力でも、止まらずに終わる', () => {
-	const started = performance.now();
-	for (const input of ['\ufffd'.repeat(20000), '縺\ufffd'.repeat(10000)]) {
-		guessLostCharacters(input, model);
+test('途中で切れた文字は、候補のない欠けになり、続く欠けは候補と同じく1か所にまとまる', () => {
+	for (const input of [
+		`${garble(SENTENCES[0])}\n縺薙ｓ縺ｫ縺｡縺`,
+		`${garble(SENTENCES[0])}縺`,
+		`縺薙ｓ縺${garble(SENTENCES[0])}`,
+	]) {
+		const candidate = analyzeMojibake(input).candidates.find(
+			(item) => item.id === 'utf-8@shift_jis',
+		);
+		assert.ok(candidate);
+		const parts = guess(input);
+		assert.equal(
+			parts
+				.map((part) => (part.kind === 'text' ? part.text : '\ufffd'))
+				.join(''),
+			candidate.text,
+		);
 	}
-	assert.ok(performance.now() - started < 5000);
+	const last = guess(`${garble(SENTENCES[0])}\n縺薙ｓ縺ｫ縺｡縺`).at(-1);
+	assert.deepEqual(last, { kind: 'gap', options: [], confident: false });
+});
+
+test('欠けが続く箇所の多い入力でも、止まらずに終わる', () => {
+	// 探索がいちばん重くなる形（上限なしでは45秒かかった）と、1か所に長く続く形。
+	const inputs = [
+		...[1, 2, 3, 6].flatMap((count) => [
+			`${'\ufffd'.repeat(count)}縺ゅ＞`.repeat(MAX_GUESS_GAPS),
+			`縺ゅ＞縺${'\ufffd'.repeat(count)}`.repeat(MAX_GUESS_GAPS),
+		]),
+		'\ufffd'.repeat(20000),
+		'縺\ufffd'.repeat(10000),
+	];
+	for (const input of inputs) {
+		const started = performance.now();
+		guessLostCharacters(input, model);
+		const elapsed = performance.now() - started;
+		// 手元では最長でも1秒ほど。CI の遅さを見込んで余裕を取る。
+		assert.ok(elapsed < 8000, `${Math.round(elapsed)}ms`);
+	}
 });
