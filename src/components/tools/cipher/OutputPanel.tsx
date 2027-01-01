@@ -3,9 +3,13 @@ import { Textarea } from '@/components/ui/textarea';
 
 interface OutputPanelProps {
 	value: string;
+	placeholder?: string;
 }
 
-export function OutputPanel({ value }: OutputPanelProps) {
+export function OutputPanel({
+	value,
+	placeholder = '変換結果がここに表示されます',
+}: OutputPanelProps) {
 	return (
 		<div className="relative flex flex-col h-full min-h-[200px]">
 			<Textarea
@@ -13,7 +17,7 @@ export function OutputPanel({ value }: OutputPanelProps) {
 				className="flex-1 font-mono p-4 text-base bg-muted/50 transition-opacity duration-200"
 				style={{ opacity: value ? 1 : 0.7 }}
 				readOnly
-				placeholder="変換結果がここに表示されます"
+				placeholder={placeholder}
 				value={value}
 			/>
 

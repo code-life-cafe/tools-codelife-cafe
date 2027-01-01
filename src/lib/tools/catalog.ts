@@ -746,6 +746,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 			'ROT13',
 			'モールス信号',
 			'シーザー暗号',
+			'解読',
 			'対応表',
 			'五十音表',
 			'ポケベル',

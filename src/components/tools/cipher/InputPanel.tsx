@@ -4,8 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import type { CipherAlgorithm } from '@/lib/cipher';
 
+/** 画面のタブ。solve は方式が分からない暗号の「まとめて解読」（#1184） */
+export type CipherTab = CipherAlgorithm | 'solve';
+
 interface InputPanelProps {
-	algorithm: CipherAlgorithm;
+	algorithm: CipherTab;
 	/** 方式ごとの既定の案内文を差し替える（モールス信号の符号の種類など） */
 	placeholder?: string;
 	value: string;
@@ -13,7 +16,9 @@ interface InputPanelProps {
 	onClear: () => void;
 }
 
-const placeholders: Record<CipherAlgorithm, string> = {
+const placeholders: Record<CipherTab, string> = {
+	solve:
+		'種類が分からない暗号を入力...（例: 「すうのとへ」「25 03 52 42 61」「... --- ...」）',
 	caesar: '「こんにちは」や「Hello World」を入力...',
 	rot13: '「Hello World」を入力...',
 	reverse: '「テキストを反転します」を入力...',
