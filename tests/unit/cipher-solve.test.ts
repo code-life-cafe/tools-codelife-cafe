@@ -169,7 +169,23 @@ test('solveCipher: 合わない方式は候補に出さず、理由を付けて�
 	);
 	// 文字が1つも戻らない方式も、黙って消さずに理由を出す
 	assert.deepEqual(solveCipher('99 99').candidates, []);
-	assert.equal(solveCipher('99 99').skipped.length, 6);
+	assert.equal(solveCipher('99 99').skipped.length, 7);
+	assert.ok(
+		solveCipher('しんぶんし').skipped.some((s) => s.label === '文字列反転'),
+	);
+});
+
+test('solveCipher: 濁点の多い「文字↔数字（かな）」も数字の並びとして試す', () => {
+	for (const plain of ['げきが', 'がくがく', 'ぱぴぷぺぽ']) {
+		const input = numberEncode(plain, 'kana').output;
+		const found = solveCipher(input).candidates.find(
+			(c) => c.key === 'number-kana',
+		);
+		assert.equal(found?.preview, plain, input);
+	}
+	assert.ok(
+		solveCipher('第3回 大会').skipped.some((s) => s.label.includes('数字')),
+	);
 });
 
 test('solveCipher: 空・漢字・絵文字・1文字でも例外にせず、有力と言わない', () => {
@@ -253,8 +269,7 @@ test('solveCipher: 10万字でも短い時間で終わる', () => {
 
 test('scoreText: 読めない符号と、結合できない濁点は下げる', () => {
 	assert.ok(scoreText('あか?').log < scoreText('あか1').log);
-	assert.ok(scoreText('か゛').log > scoreText('ま\u3099').log - 0.01);
-	assert.ok(scoreText('が').log > scoreText('ま\u3099').log);
+	assert.ok(scoreText('が').log > scoreText('ま\u3099').log + 3);
 	assert.equal(scoreText('|').letters, 0);
 });
 

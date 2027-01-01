@@ -279,7 +279,11 @@ function planMethods(sample: string): Plan {
 		skip('モールス信号', '短点・長点だけの並びではない');
 	}
 
-	const visible = toHalfwidthDigits(sample).replace(/\s/g, '');
+	// 番号の区切りと、かなの番号に付く濁点・半濁点（6゛など）は数えない
+	const visible = toHalfwidthDigits(sample).replace(
+		/[\s゛゜\u3099\u309a\-－ー−‐‑,，、・.．/／]/g,
+		'',
+	);
 	const digits = visible.replace(/[^0-9]/g, '').length;
 	if (digits > 0 && digits * 2 >= visible.length) {
 		methods.push(
@@ -322,7 +326,15 @@ export function solveCipher(input: string): SolveResult {
 			method.id === 'reverse' ? tail : head,
 			method,
 		);
-		if (!output.trim() || output === plain) continue;
+		if (!output.trim() || output === plain) {
+			if (method.id === 'reverse') {
+				skipped.push({
+					label: methodLabel(method),
+					reason: '反転しても同じ並びになる',
+				});
+			}
+			continue;
+		}
 		const { log, randomLog, letters } = scoreText(output);
 		if (letters === 0 && method.id !== 'reverse') {
 			skipped.push({
