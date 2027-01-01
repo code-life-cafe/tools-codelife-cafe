@@ -23,7 +23,7 @@ const BEAM_WIDTH = 1000;
  */
 const MAX_LOST_IN_GAP = 3;
 /**
- * 1回の推定で試す組み合わせの総数の上限。使い切ったら、残りの箇所は候補を出さない。
+ * 1回の推定で試す組み合わせの総数の上限。使い切ったら、欠けが続く残りの箇所は候補を出さない。
  * 欠けが続く箇所が多い入力で、画面が固まらないようにするため。
  */
 const MAX_SEARCH_STEPS = 3_000_000;
@@ -296,8 +296,10 @@ function searchGap(
 		} else {
 			choices = [[item as number]];
 		}
-		budget.steps -= paths.length * choices.length;
-		if (budget.steps < 0) return { options: [], confident: false };
+		// 欠けが1つの箇所は軽いので、総量に数えず、使い切ったあとでも推定する。
+		if (lostCount > 1) budget.steps -= paths.length * choices.length;
+		if (lostCount > 1 && budget.steps < 0)
+			return { options: [], confident: false };
 		const extended: Path[] = [];
 		for (const path of paths) {
 			// 読みかけの文字があるかどうかで、続けられる1バイト目の種類が決まる。
@@ -342,7 +344,7 @@ function isBroken(
 /**
  * UTF-8 の文章を Shift_JIS として読んだ文字化けを、読める部分と、欠けた箇所に分けて返す。
  * 「�」「・」がなくても、文字の途中で切れた箇所（コピーの範囲が足りない、見えない文字が抜けた、など）は
- * 候補のない欠けとして返す。復元の候補と同じく、続く欠けは1か所にまとめる。
+ * 候補のない欠けとして返す。続く欠けは1か所にまとめる。絵文字などバイトに戻せない文字は、復元の候補と違い、入力の文字のまま残す。
  */
 export function guessLostCharacters(
 	input: string,

@@ -169,7 +169,7 @@ test.describe('文字化け変換: 欠けた文字の推定（#1186）', () => {
 		await expect(page.locator('[data-reason="partial-loss"]')).toBeVisible();
 	});
 
-	test('推定できない箇所は「�」のまま数を示し、いまの候補のコピーは変えない', async ({
+	test('推定できない箇所は「�」のまま残し、数と理由を示す', async ({
 		page,
 	}) => {
 		await page
@@ -180,7 +180,7 @@ test.describe('文字化け変換: 欠けた文字の推定（#1186）', () => {
 			{ useInnerText: true },
 		);
 		await expect(page.getByTestId('mojibake-guess')).toContainText(
-			'「�」の1か所は、手がかりが足りず、推定できませんでした。',
+			'「�」の1か所は、手がかりが足りないか、欠けが続く箇所が多いため、推定できませんでした。',
 		);
 	});
 

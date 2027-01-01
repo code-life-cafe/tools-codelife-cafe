@@ -210,6 +210,17 @@ test('途中で切れた文字は、候補のない欠けになり、続く欠�
 	assert.deepEqual(last, { kind: 'gap', options: [], confident: false });
 });
 
+test('欠けが続く箇所で探索の量を使い切っても、欠けが1つの箇所は推定する', () => {
+	const parts = guess(
+		`${'\ufffd\ufffd\ufffd縺ゅ＞'.repeat(120)}\n${garble(SENTENCES[1])}`,
+	);
+	const gaps = parts.filter((part) => part.kind === 'gap');
+	// 同じ形でも、使い切る前は候補があり、使い切ったあとはないことを確かめたうえで、後半の文を見る。
+	assert.ok(gaps[1].options.length > 0);
+	assert.equal(gaps[119].options.length, 0);
+	assert.ok(joinGuess(parts).endsWith(SENTENCES[1]));
+});
+
 test('欠けが続く箇所の多い入力でも、止まらずに終わる', () => {
 	// 探索がいちばん重くなる形（上限なしでは45秒かかった）と、1か所に長く続く形。
 	const inputs = [

@@ -56,7 +56,7 @@ function listGaps(parts: readonly GuessPart[]): GapView[] {
 /**
  * 「�」が残った候補の下に出す、欠けた文字の推定。
  * 推定した文字は印を付けて示し、箇所ごとに選び直せる。入力は送信も保存もしない。
- * 選び直しは、そのときの入力とあわせて持ち、入力が変わったら捨てる。
+ * 選び直しは、そのときの入力とあわせて持ち、別の入力には使わない。
  */
 export default function LostCharacterGuess({ input }: { input: string }) {
 	const id = useId();
@@ -146,7 +146,7 @@ export default function LostCharacterGuess({ input }: { input: string }) {
 				{unsure > 0 &&
 					`点線の${unsure}か所は、とくに確からしさが低い箇所です。`}
 				{empty > 0 &&
-					`「�」の${empty}か所は、手がかりが足りず、推定できませんでした。`}
+					`「�」の${empty}か所は、手がかりが足りないか、欠けが続く箇所が多いため、推定できませんでした。`}
 			</p>
 			<CopyButton text={joinGuess(parts, choices)} label="推定した文をコピー" />
 			<section
