@@ -13,3 +13,13 @@ test('toolCatalogの全ツールに空でないdescriptionがある', () => {
 		);
 	}
 });
+
+test('カードの説明に、サイト全体で伝えている「送信しない」旨を繰り返さない（#1197）', () => {
+	for (const tool of toolCatalog) {
+		assert.doesNotMatch(
+			tool.description,
+			/外部送信なし|(?:送信|アップロード)されません/,
+			tool.id,
+		);
+	}
+});

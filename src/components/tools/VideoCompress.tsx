@@ -185,7 +185,7 @@ export default function VideoCompress() {
 	return (
 		<div className="space-y-6">
 			<p className="text-sm text-muted-foreground">
-				動画は端末のブラウザー内だけで処理します。アップロード・外部送信はありません。入力上限256MiB、出力上限128MiB。長い動画はPCをおすすめします。
+				入力上限256MiB、出力上限128MiB。長い動画はPCをおすすめします。
 			</p>
 			<FileDropzone
 				onFileSelect={load}

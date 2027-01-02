@@ -1,4 +1,4 @@
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '@/components/common/ErrorMessage';
 import {
@@ -169,15 +169,6 @@ export function WordCloudPage() {
 
 	return (
 		<div className="space-y-8">
-			{/* セキュリティ・安心バナー */}
-			<div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-700 dark:text-emerald-300">
-				<ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-				<span>
-					<strong>安心のブラウザ内完結処理:</strong>{' '}
-					入力テキストやファイルデータは一切外部サーバーに送信されません。機密文書や社内アンケートデータも安全に解析できます。
-				</span>
-			</div>
-
 			{/* 入力エリア */}
 			<TextInput
 				text={text}

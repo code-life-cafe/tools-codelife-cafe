@@ -379,7 +379,6 @@ export function ExifToolPage() {
 						partialText={({ done }) =>
 							`完了した${done}件の画像の${autoDownloadText(done)}`
 						}
-						detail="処理はブラウザ内で完了しています。"
 						savableCount={doneCount}
 						data-testid="strip-completion"
 					/>

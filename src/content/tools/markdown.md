@@ -2,7 +2,7 @@
 title: "Markdownプレビュー"
 description: "Markdownをブラウザだけでリアルタイムプレビューできる無料ツール。GFM（テーブル・タスクリスト）対応、HTMLコピー・ダウンロード可能。完全クライアントサイド処理。"
 category: "テキスト変換"
-summary: "書いたMarkdownがどう見えるか、リアルタイムで確認。GitHub Flavored Markdown対応、HTMLコピー・ダウンロード可。データは外部送信されないので社内文書も安心。"
+summary: "書いたMarkdownがどう見えるか、リアルタイムで確認。GitHub Flavored Markdown対応、HTMLコピー・ダウンロード可。"
 useCases:
   - "GitHubのREADMEを書いているとき、投稿前に見た目を確認したい"
   - "社内Wiki用のMarkdownをプレビューしながら編集したい"
