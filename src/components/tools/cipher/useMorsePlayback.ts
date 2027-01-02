@@ -89,6 +89,8 @@ interface PlayOptions {
 	wpm: number;
 	/** 光で送るときに、音も鳴らすか */
 	withSound?: boolean;
+	/** 画面に添えて伝えること */
+	notice?: string;
 }
 
 /**
@@ -185,12 +187,13 @@ export function useMorsePlayback(screenRef: RefObject<HTMLElement | null>) {
 
 	const playFlash = async (
 		output: 'screen' | 'light',
-		{ code, wpm, withSound }: PlayOptions,
-	) => {
+		options: PlayOptions,
+	): Promise<void> => {
+		const { code, wpm, withSound, notice = '' } = options;
 		const timeline = buildMorseTimeline(code, wpm);
 		if (timeline.tones.length === 0) return;
 		const signal = begin();
-		const notices = [truncationMessage(timeline)];
+		const notices = [notice, truncationMessage(timeline)];
 
 		// 音の準備は、ボタンを押した操作の中で始める必要がある。遅れても点滅は待たせない。
 		const audio = withSound ? readyAudio().catch(() => null) : null;
@@ -205,7 +208,15 @@ export function useMorsePlayback(screenRef: RefObject<HTMLElement | null>) {
 			setPreparing(true);
 			setMessage('');
 			try {
-				setTorch = await openMorseTorch(signal, () => {
+				setTorch = await openMorseTorch(signal, (worked) => {
+					if (!worked) {
+						// torch があると答えながら点けられない端末。ライトがない場合と同じに扱う
+						void playFlash('screen', {
+							...options,
+							notice: TORCH_FALLBACK_MESSAGES['no-torch'],
+						});
+						return;
+					}
 					stop();
 					setMessage('ライトを使えなくなったため、止めました。');
 				});

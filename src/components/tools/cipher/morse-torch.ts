@@ -53,11 +53,11 @@ async function waitForTorch(
 /**
  * 背面カメラを開き、ライトを点ける・消す関数を返す。
  * signal を中止するとカメラを閉じ、ライトも消える（許可を待つ間の中止も含む）。
- * onLost は、途中でライトを使えなくなったときに1回だけ呼ぶ。
+ * onLost は、ライトを使えなくなったときに1回だけ呼ぶ。worked は、それまでに一度でも点いたか。
  */
 export async function openMorseTorch(
 	signal: AbortSignal,
-	onLost: () => void,
+	onLost: (worked: boolean) => void,
 ): Promise<(lit: boolean) => void> {
 	let stream: MediaStream;
 	try {
@@ -88,10 +88,11 @@ export async function openMorseTorch(
 	}
 
 	let lost = false;
+	let worked = false;
 	const lose = () => {
 		if (lost || signal.aborted) return;
 		lost = true;
-		onLost();
+		onLost(worked);
 	};
 	track.addEventListener('ended', lose);
 
@@ -111,6 +112,7 @@ export async function openMorseTorch(
 						advanced: [{ torch: next } as MediaTrackConstraintSet],
 					});
 					applied = next;
+					worked ||= next;
 				}
 			} catch {
 				lose();

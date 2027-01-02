@@ -132,6 +132,47 @@ const flashes = (page: Page) =>
 const units = (changes: { at: number }[]) =>
 	changes.slice(1).map((c, i) => Math.round((c.at - changes[i].at) / 200));
 
+/** AudioContext の生成と、発振器の start / stop の回数を数える。 */
+async function countAudio(page: Page) {
+	await page.addInitScript(() => {
+		const counts = { starts: 0, stops: 0, contexts: 0 };
+		Object.assign(window, { __audio: counts });
+		const Base = window.AudioContext;
+		window.AudioContext = class extends Base {
+			constructor() {
+				super();
+				counts.contexts++;
+			}
+		};
+		const { start, stop } = OscillatorNode.prototype;
+		OscillatorNode.prototype.start = function (when) {
+			counts.starts++;
+			return start.call(this, when);
+		};
+		OscillatorNode.prototype.stop = function (when) {
+			counts.stops++;
+			return stop.call(this, when);
+		};
+	});
+}
+
+const audioCounts = (page: Page) =>
+	page.evaluate(
+		() =>
+			(
+				window as unknown as {
+					__audio: { starts: number; stops: number; contexts: number };
+				}
+			).__audio,
+	);
+
+/** ページが隠れた（別のアプリやタブへ移った）ことにする。 */
+const hidePage = (page: Page) =>
+	page.evaluate(() => {
+		Object.defineProperty(document, 'hidden', { get: () => true });
+		document.dispatchEvent(new Event('visibilitychange'));
+	});
+
 test.describe('モールス信号: 画面の点滅', () => {
 	test('符号のとおりに黒と白で点滅し、終わると閉じてフォーカスが戻る', async ({
 		page,
@@ -203,35 +244,7 @@ test.describe('モールス信号: 画面の点滅', () => {
 	test('点滅に合わせて音を鳴らし、外すと AudioContext を作らない', async ({
 		page,
 	}) => {
-		await page.addInitScript(() => {
-			const counts = { starts: 0, stops: 0, contexts: 0 };
-			Object.assign(window, { __audio: counts });
-			const Base = window.AudioContext;
-			window.AudioContext = class extends Base {
-				constructor() {
-					super();
-					counts.contexts++;
-				}
-			};
-			const { start, stop } = OscillatorNode.prototype;
-			OscillatorNode.prototype.start = function (when) {
-				counts.starts++;
-				return start.call(this, when);
-			};
-			OscillatorNode.prototype.stop = function (when) {
-				counts.stops++;
-				return stop.call(this, when);
-			};
-		});
-		const audio = () =>
-			page.evaluate(
-				() =>
-					(
-						window as unknown as {
-							__audio: { starts: number; stops: number; contexts: number };
-						}
-					).__audio,
-			);
+		await countAudio(page);
 		await open(page);
 		const sound = player(page).getByRole('checkbox', {
 			name: '点滅に合わせて音も鳴らす',
@@ -241,14 +254,14 @@ test.describe('モールス信号: 画面の点滅', () => {
 		await button(page, '画面の点滅で送る').click();
 		await expect(screen(page)).toBeVisible();
 		await page.keyboard.press('Escape');
-		expect((await audio()).contexts).toBe(0);
+		expect((await audioCounts(page)).contexts).toBe(0);
 
 		await sound.click();
 		await button(page, '画面の点滅で送る').click();
-		await expect.poll(async () => (await audio()).starts).toBe(1);
+		await expect.poll(async () => (await audioCounts(page)).starts).toBe(1);
 		await page.keyboard.press('Escape');
 		// 終わりの予約で1回、止めたときに1回
-		await expect.poll(async () => (await audio()).stops).toBe(2);
+		await expect.poll(async () => (await audioCounts(page)).stops).toBe(2);
 	});
 
 	test('音を使えないブラウザでも点滅し、その旨を伝える', async ({ page }) => {
@@ -265,12 +278,21 @@ test.describe('モールス信号: 画面の点滅', () => {
 		);
 	});
 
-	test('音の再生中に押すと、音を止めて点滅だけになる', async ({ page }) => {
+	test('音の再生中に押すと、前の音を止めてから点滅を始める', async ({
+		page,
+	}) => {
+		await countAudio(page);
 		await open(page);
+		await player(page)
+			.getByRole('checkbox', { name: '点滅に合わせて音も鳴らす' })
+			.click();
 		await button(page, '音で再生').click();
 		await expect(button(page, '停止')).toBeVisible();
+		// 終わりの予約で1回
+		expect(await audioCounts(page)).toMatchObject({ starts: 1, stops: 1 });
 		await button(page, '画面の点滅で送る').click();
 		await expect(screen(page)).toBeVisible();
+		expect(await audioCounts(page)).toMatchObject({ starts: 1, stops: 2 });
 		await page.keyboard.press('Escape');
 		await expect(button(page, '音で再生')).toBeVisible();
 	});
@@ -286,10 +308,7 @@ test.describe('モールス信号: 画面の点滅', () => {
 		await open(page);
 		await button(page, '画面の点滅で送る').click();
 		await expect(screen(page)).toBeVisible();
-		await page.evaluate(() => {
-			Object.defineProperty(document, 'hidden', { get: () => true });
-			document.dispatchEvent(new Event('visibilitychange'));
-		});
+		await hidePage(page);
 		await expect(screen(page)).toHaveCount(0);
 		await expect(player(page)).toContainText(
 			'ページを離れたため、止めました。',
@@ -456,6 +475,56 @@ test.describe('モールス信号: ライト', () => {
 			);
 		});
 	}
+
+	test('送信中にページを離れると、カメラを閉じる', async ({ page }) => {
+		await mockTorch(page, { torch: true });
+		await open(page);
+		await button(page, 'ライトで送る').click();
+		await expect
+			.poll(async () => (await camera(page)).torch.length)
+			.toBeGreaterThan(0);
+		await hidePage(page);
+		await expect(player(page)).toContainText(
+			'ページを離れたため、止めました。',
+		);
+		expect((await camera(page)).stopped).toBe(1);
+		await expect(button(page, 'ライトで送る')).toBeVisible();
+	});
+
+	test('許可を待つ間にページを離れると、許可されても点けずにカメラを閉じる', async ({
+		page,
+	}) => {
+		await mockTorch(page, { torch: true, hold: true });
+		await open(page);
+		await button(page, 'ライトで送る').click();
+		await expect(button(page, '停止')).toBeVisible();
+		await hidePage(page);
+		await page.evaluate(() =>
+			(window as unknown as { __camera: CameraLog }).__camera.grant(),
+		);
+		await expect(player(page)).toContainText(
+			'ページを離れたため、止めました。',
+		);
+		expect(await camera(page)).toMatchObject({ stopped: 1, torch: [] });
+	});
+
+	test('torch があると答えても点けられない端末では、画面の点滅に切り替える', async ({
+		page,
+	}) => {
+		await mockTorch(page, { torch: true, failAt: 1 });
+		await open(page);
+		await button(page, 'ライトで送る').click();
+		await expect(screen(page)).toContainText(
+			'この端末ではライトを使えないため',
+		);
+		expect(await camera(page)).toMatchObject({ stopped: 1, torch: [] });
+		await expect(page.getByTestId('morse-flash-area')).toHaveAttribute(
+			'data-lit',
+			'true',
+		);
+		await page.keyboard.press('Escape');
+		await expect(button(page, 'ライトで送る')).toBeFocused();
+	});
 });
 
 test.describe('モールス信号: 光で送る欄の表示と通信', () => {
