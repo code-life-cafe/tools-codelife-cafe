@@ -558,7 +558,7 @@ test.describe('モールス信号の専用ページ（/cipher/morse/）', () => 
 			'モールス信号変換：日本語（和文）と英語に対応',
 		);
 		const faq = page.getByRole('region', { name: 'よくある質問 (FAQ)' });
-		await expect(faq.locator('dt')).toHaveCount(6);
+		await expect(faq.locator('dt')).toHaveCount(7);
 		const data = await page
 			.locator('script[type="application/ld+json"]')
 			.allTextContents();
@@ -587,7 +587,7 @@ test.describe('モールス信号の専用ページ（/cipher/morse/）', () => 
 			/ホーム\s*›\s*シーザー暗号変換・解読ツール\s*›\s*モールス信号変換/,
 		);
 		const structuredFaq = graphs.find((node) => node['@type'] === 'FAQPage');
-		expect(structuredFaq.mainEntity).toHaveLength(6);
+		expect(structuredFaq.mainEntity).toHaveLength(7);
 		for (const question of structuredFaq.mainEntity) {
 			await expect(faq).toContainText(question.name);
 			await expect(faq).toContainText(question.acceptedAnswer.text);
