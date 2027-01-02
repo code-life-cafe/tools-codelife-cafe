@@ -168,7 +168,7 @@ type TableEncoding = keyof typeof tableBuilders;
 
 const tableCache = new Map<TableEncoding, ByteTable>();
 
-function getTable(encoding: TableEncoding): ByteTable {
+export function getTable(encoding: TableEncoding): ByteTable {
 	let table = tableCache.get(encoding);
 	if (!table) {
 		table = tableBuilders[encoding]();
@@ -223,7 +223,7 @@ function stripBom(text: string): string {
 }
 
 /** JIS第1水準の漢字かどうか（Shift_JIS で 0x889F〜0x9872）。 */
-function isLevel1Kanji(cp: number): boolean {
+export function isLevel1Kanji(cp: number): boolean {
 	const bytes = getTable('shift_jis').get(cp);
 	if (bytes?.length !== 2) return false;
 	const code = bytes[0] * 256 + bytes[1];
@@ -369,7 +369,7 @@ type ShiftJisReading = {
 
 let shiftJisReading: ShiftJisReading | undefined;
 
-function getShiftJisReading(): ShiftJisReading {
+export function getShiftJisReading(): ShiftJisReading {
 	if (shiftJisReading) return shiftJisReading;
 	const table = getTable('shift_jis');
 	const decoder = new TextDecoder('shift_jis');
