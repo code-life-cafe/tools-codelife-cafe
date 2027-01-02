@@ -253,7 +253,6 @@ export function ImageCompressPage() {
 						successText={({ done }) =>
 							`変換完了: ${done}件の画像を処理しました。結果を確認してダウンロードできます。`
 						}
-						detail="処理はブラウザ内で完了しています。必要な画像をダウンロードしてください。"
 						savableCount={doneCount}
 						data-testid="compress-completion"
 					/>

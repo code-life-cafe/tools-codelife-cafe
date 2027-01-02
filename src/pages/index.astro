@@ -2,7 +2,7 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import ToolCard from '../components/common/ToolCard.astro';
 import JsonLd from '../components/common/JsonLd.astro';
-import { History, Languages, LayoutGrid, Lock, ShieldCheck, Star, Target, Zap } from 'lucide-react';
+import { CircleCheck, History, Languages, LayoutGrid, Lock, Star, Target, Zap } from 'lucide-react';
 import { ToolIcon } from '../components/common/ToolIcon';
 import { getCategoryId, purposeCategories, toolCatalog, toolCategories } from '../lib/tools/catalog';
 import { getPopularTools } from '../lib/tools/popularity';
@@ -81,8 +81,8 @@ const schema = {
         入力データはサーバーへ送信されません。
       </p>
       <div class="mt-6 inline-flex items-center gap-2 rounded-full border border-safety/30 bg-safety/5 px-4 py-2 text-sm text-[#047857] dark:text-safety font-medium">
-        <ShieldCheck className="h-4 w-4" />
-        完全クライアントサイド処理 — 入力データはサーバーへ送信されません
+        <CircleCheck className="h-4 w-4" aria-hidden="true" />
+        登録不要・無料・広告なし
       </div>
     </div>
 
@@ -229,7 +229,7 @@ const schema = {
       <div class="text-center p-6 rounded-xl bg-card border border-border">
         <div class="mb-3 flex justify-center text-primary"><Zap className="h-8 w-8" aria-hidden="true" /></div>
         <h3 class="font-semibold mb-2">リアルタイム処理</h3>
-        <p class="text-sm text-muted-foreground">入力データを送信せず、ブラウザ内でその場で結果を表示します。</p>
+        <p class="text-sm text-muted-foreground">入力すると、その場で結果を表示します。</p>
       </div>
     </div>
   </section>

@@ -710,7 +710,7 @@ export default function BgRemove() {
 					<div className="space-y-1">
 						<p>
 							<strong>AI による背景削除</strong> — Transformers.js
-							を使用してブラウザ内で完全に処理されます。
+							を使用しています。
 						</p>
 						<p>
 							初回はモデルのダウンロードが必要です（高精度モード:

@@ -894,8 +894,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'bg-remove',
 		title: '背景削除',
-		description:
-			'AIがブラウザ内で画像の背景を自動削除。画像はアップロードされません。',
+		description: 'AIがブラウザ内で画像の背景を自動削除。',
 		href: '/bg-remove/',
 		icon: 'ImageMinus',
 		categories: ['AI', '画像'],
@@ -926,7 +925,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'upscale',
 		title: '画像アップスケール',
-		description: 'ブラウザ内AIで高解像度化・ノイズ除去。データは外部送信なし。',
+		description: 'ブラウザ内AIで高解像度化・ノイズ除去。',
 		href: '/upscale/',
 		icon: 'Sparkles',
 		categories: ['AI', '画像'],
@@ -990,7 +989,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'image-mosaic',
 		title: '画像モザイク・ぼかし',
 		description:
-			'四角形/円形のモザイク・ぼかしと絵文字・任意画像スタンプで安全にマスキング。画像はアップロードされません。',
+			'四角形/円形のモザイク・ぼかしと絵文字・任意画像スタンプで安全にマスキング。',
 		href: '/image-mosaic/',
 		icon: 'SquareDashed',
 		categories: ['画像'],
@@ -1040,8 +1039,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'image-compress',
 		title: '画像圧縮・リサイズ',
-		description:
-			'一括圧縮・目標サイズ指定・WebP変換に対応。画像はアップロードされません。',
+		description: '一括圧縮・目標サイズ指定・WebP変換に対応。',
 		href: '/image-compress/',
 		icon: 'Shrink',
 		categories: ['画像'],
@@ -1078,8 +1076,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'image-metadata',
 		title: '画像メタデータ削除',
-		description:
-			'複数画像のExif・GPS位置情報などを一括削除。画像はアップロードされません。',
+		description: '複数画像のExif・GPS位置情報などを一括削除。',
 		href: '/image-metadata/',
 		icon: 'Eraser',
 		categories: ['画像'],
@@ -1105,7 +1102,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'image-edit',
 		title: '画像トリミング・回転・反転',
 		description:
-			'画像のアスペクト比指定クロップ・任意角度回転・反転をブラウザ内で実行。PNG/JPEG/WebP書き出し・背景色合成・EXIF向き反映・最大30枚まで一括ZIP出力に対応。画像はアップロードされません。',
+			'画像のアスペクト比指定クロップ・任意角度回転・反転をブラウザ内で実行。PNG/JPEG/WebP書き出し・背景色合成・EXIF向き反映・最大30枚まで一括ZIP出力に対応。',
 		href: '/image-edit/',
 		icon: 'RotateCw',
 		categories: ['画像'],
@@ -1133,7 +1130,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'image-merge',
 		title: '画像連結・結合',
-		description: '複数画像を縦・横・グリッドで結合。データは外部送信なし',
+		description: '複数画像を縦・横・グリッドで結合。',
 		href: '/image-merge/',
 		icon: 'LayoutGrid',
 		categories: ['画像'],
@@ -1163,7 +1160,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'image-convert',
 		title: '画像形式変換',
-		description: 'HEIC・WebP・AVIFをJPEG等へ変換。データは外部送信なし。',
+		description: 'HEIC・WebP・AVIFをJPEG等へ変換。',
 		href: '/image-convert/',
 		icon: 'Image',
 		categories: ['画像'],
@@ -1191,8 +1188,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'zipcode',
 		title: '郵便番号↔住所変換',
-		description:
-			'郵便番号から住所を検索・一括変換。CSV出力対応。データは外部送信なし。',
+		description: '郵便番号から住所を検索・一括変換。CSV出力対応。',
 		href: '/zipcode/',
 		icon: 'MapPin',
 		categories: ['データ処理'],
@@ -1217,7 +1213,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'pdf-merge',
 		title: 'PDF結合',
-		description: '複数PDF・画像を1つに。データは外部送信なし。',
+		description: '複数PDF・画像を1つに。',
 		href: '/pdf-merge/',
 		icon: 'FileStack',
 		categories: ['PDF'],
@@ -1243,7 +1239,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'pdf-split',
 		title: 'PDF分割・ページ抽出',
-		description: '範囲指定で分割・抽出。データは外部送信なし。',
+		description: '範囲指定で分割・抽出。',
 		href: '/pdf-split/',
 		icon: 'Scissors',
 		categories: ['PDF'],
@@ -1269,7 +1265,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'pdf-rotate',
 		title: 'PDF回転',
 		description:
-			'PDFのページを90度単位で回転して保存。全ページ・指定ページに対応。外部送信なし。',
+			'PDFのページを90度単位で回転して保存。全ページ・指定ページに対応。',
 		href: '/pdf-rotate/',
 		icon: 'RotateCw',
 		categories: ['PDF'],
@@ -1297,7 +1293,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'image-to-pdf',
 		title: '画像→PDF変換',
 		description:
-			'JPG・PNG・WebPを並べ替えて1つのPDFに。A4などの用紙サイズ・余白を指定。外部送信なし。',
+			'JPG・PNG・WebPを並べ替えて1つのPDFに。A4などの用紙サイズ・余白を指定。',
 		href: '/image-to-pdf/',
 		icon: 'FileImage',
 		categories: ['PDF', '画像'],
@@ -1325,8 +1321,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'pdf-compress',
 		title: 'PDF圧縮',
-		description:
-			'文字を保ったまま最適化。スキャンPDFは画像化圧縮も選択可。外部送信なし。',
+		description: '文字を保ったまま最適化。スキャンPDFは画像化圧縮も選択可。',
 		href: '/pdf-compress/',
 		icon: 'Shrink',
 		categories: ['PDF'],
@@ -1354,7 +1349,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'pdf-to-image',
 		title: 'PDF→JPG/PNG変換',
-		description: 'PDFのページを画像に。範囲・解像度を指定。外部送信なし。',
+		description: 'PDFのページを画像に。範囲・解像度を指定。',
 		href: '/pdf-to-image/',
 		icon: 'Image',
 		categories: ['PDF', '画像'],
@@ -1382,7 +1377,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'pdf-to-text',
 		title: 'PDFテキスト抽出',
-		description: 'PDFの文字データを取り出してコピー・TXT保存。外部送信なし。',
+		description: 'PDFの文字データを取り出してコピー・TXT保存。',
 		href: '/pdf-to-text/',
 		icon: 'FileText',
 		categories: ['PDF', 'テキスト解析'],
@@ -1410,8 +1405,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'image-ocr',
 		title: '画像文字起こし（OCR）',
-		description:
-			'画像の日本語・英語の文字を読み取ってコピー・TXT保存。外部送信なし。',
+		description: '画像の日本語・英語の文字を読み取ってコピー・TXT保存。',
 		href: '/image-ocr/',
 		icon: 'ScanText',
 		categories: ['画像', 'テキスト解析'],
@@ -1487,7 +1481,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'markdown',
 		title: 'Markdownプレビュー',
 		description:
-			'GFM対応のリアルタイムプレビュー。HTMLコピー・ダウンロード可。データは外部送信なし。',
+			'GFM対応のリアルタイムプレビュー。HTMLコピー・ダウンロード可。',
 		href: '/markdown/',
 		icon: 'FileText',
 		categories: ['テキスト変換'],
@@ -1504,8 +1498,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'wordcloud',
 		title: 'ワードクラウド生成',
-		description:
-			'日本語テキストを形態素解析しワードクラウド化。データは外部送信なし。',
+		description: '日本語テキストを形態素解析しワードクラウド化。',
 		href: '/wordcloud/',
 		icon: 'Cloud',
 		categories: ['テキスト解析'],
@@ -1530,7 +1523,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 		id: 'ogp',
 		title: 'OGP画像ジェネレーター',
 		navTitle: 'OGP画像生成',
-		description: 'SNSシェアカードをブラウザで生成。データは外部送信なし',
+		description: 'SNSシェアカードをブラウザで生成。',
 		href: '/ogp/',
 		icon: 'ImagePlus',
 		categories: ['生成ツール'],
@@ -1556,7 +1549,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'favicon',
 		title: 'ファビコン作成',
-		description: '画像から favicon 一式を生成。データは外部送信なし。',
+		description: '画像から favicon 一式を生成。',
 		href: '/favicon/',
 		icon: 'Bookmark',
 		categories: ['開発ツール'],
@@ -1582,7 +1575,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'image-base64',
 		title: '画像Base64変換',
-		description: '画像をBase64/Data URIへ相互変換。データは外部送信なし。',
+		description: '画像をBase64/Data URIへ相互変換。',
 		href: '/image-base64/',
 		icon: 'FileCode',
 		categories: ['開発ツール'],
@@ -1641,8 +1634,7 @@ export const toolCatalog: readonly ToolCatalogItem[] = [
 	{
 		id: 'exif',
 		title: 'EXIF確認・削除',
-		description:
-			'写真の位置情報・撮影情報を1枚ずつ確認して削除。データは外部送信なし',
+		description: '写真の位置情報・撮影情報を1枚ずつ確認して削除。',
 		href: '/exif/',
 		icon: 'ScanSearch',
 		categories: ['画像'],

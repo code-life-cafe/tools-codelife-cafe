@@ -93,7 +93,7 @@ export function TextInput({
 					validationMessage="ファイルサイズが上限（2MB）を超えています。"
 					label="テキストファイルをドロップして読み込み"
 					description=".txt, .csv, .md ファイルに対応（UTF-8, 上限2MB）"
-					privacyNote="ファイル内容は外部に送信されません"
+					privacyNote="入力した文章やファイルは外部に送信されません"
 					disabled={disabled}
 				/>
 				{fileError && (

@@ -21,6 +21,36 @@ test.describe('Layout & Navigation', () => {
 		await expect(page).toHaveURL(/\/$/);
 	});
 
+	test('トップページ上部で同じ文言を繰り返さず、バッジがスマホ幅で1行に収まる', async ({
+		page,
+	}) => {
+		const hero = page
+			.locator('#home-tools-container > div')
+			.filter({ has: page.getByRole('heading', { level: 1 }) });
+		const heroText = await hero.innerText();
+		expect(heroText.match(/サーバーへ送信されません/g)).toHaveLength(1);
+
+		const badge = hero.getByText('登録不要・無料・広告なし', { exact: true });
+		for (const width of [320, 375]) {
+			await page.setViewportSize({ width, height: 800 });
+			await expect(badge).toBeVisible();
+			const layout = await badge.evaluate((el) => {
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				const rect = el.getBoundingClientRect();
+				return {
+					textHeight: range.getBoundingClientRect().height,
+					lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
+					left: rect.left,
+					right: rect.right,
+				};
+			});
+			expect(layout.textHeight).toBeLessThan(layout.lineHeight * 1.5);
+			expect(layout.left).toBeGreaterThanOrEqual(0);
+			expect(layout.right).toBeLessThanOrEqual(width);
+		}
+	});
+
 	test('Dark mode toggle works', async ({ page }) => {
 		// Wait for React hydration before interacting with the toggle
 		await page.waitForLoadState('networkidle');

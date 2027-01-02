@@ -2,7 +2,6 @@ import {
 	Download,
 	ImageUp,
 	Loader2,
-	Lock,
 	Sparkles,
 	TriangleAlert,
 } from 'lucide-react';
@@ -172,12 +171,6 @@ export function UpscalePage() {
 
 	return (
 		<div className="space-y-6">
-			{/* プライバシー注記 */}
-			<p className="flex items-center gap-1 text-sm text-muted-foreground">
-				<Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-				画像はサーバーに送信されません。すべてブラウザ内で処理されます。
-			</p>
-
 			{/* ファイル名の行も選択前から同じ高さを確保する */}
 			{!sourceFile ? (
 				<div className="flex h-[50px] items-center rounded-lg border border-border px-3 text-sm text-muted-foreground">
@@ -221,6 +214,7 @@ export function UpscalePage() {
 							validationMessage="ファイルサイズが20MBを超えています。"
 							label="画像をドラッグ＆ドロップ"
 							description="またはクリックして選択（PNG / JPEG / WebP・長辺2000pxまで）"
+							privacyNote="画像はサーバーに送信されません。すべてブラウザ内で処理されます。"
 							inputAriaLabel="画像を選択"
 							data-testid="upscale-file-input"
 						/>
