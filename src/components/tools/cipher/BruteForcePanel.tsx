@@ -16,12 +16,15 @@ interface BruteForcePanelProps {
 	input: string;
 	currentShift: number;
 	onSelectShift: (shift: number) => void;
+	/** 入力を引き継いで「まとめて解読」へ移る */
+	onSolveAll: () => void;
 }
 
 export function BruteForcePanel({
 	input,
 	currentShift,
 	onSelectShift,
+	onSolveAll,
 }: BruteForcePanelProps) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [order, setOrder] = useState<CaesarCandidateOrder>('shift');
@@ -76,9 +79,18 @@ export function BruteForcePanel({
 				</CollapsibleTrigger>
 			</div>
 
+			<Button
+				type="button"
+				variant="link"
+				className="mt-2 h-auto whitespace-normal p-0 text-left"
+				onClick={onSolveAll}
+			>
+				暗号の種類もわからないとき：まとめて解読
+			</Button>
+
 			<CollapsibleContent className="mt-4 animate-in slide-in-from-top-2 fade-in-0">
 				<p className="text-sm text-muted-foreground mb-3">
-					シーザー暗号の復号候補を表示します。対応するかなを含む入力は45候補、それ以外は25候補です。読める候補を選ぶと、シフト数と方向が「デコード（復号）」になり、結果欄に反映されます。方式の自動判別や正解の判定は行いません。
+					シーザー暗号の復号候補を表示します。対応するかなを含む入力は45候補、それ以外は25候補です。読める候補を選ぶと、シフト数と方向が「デコード（復号）」になり、結果欄に反映されます。正解の判定は行いません。
 				</p>
 				<p className="text-sm text-muted-foreground mb-3">
 					スコアは文字の頻度や短い頻出語による推測で、正解を保証しません。英字の英語らしさも評価します。

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
 	Tabs,
@@ -37,17 +37,19 @@ import {
 	convertCipherMcpTool,
 	crackCaesarMcpTool,
 } from '@/lib/tools/cipher.mcp';
+import { applySolveMethod, solveCipher } from '@/lib/tools/cipher-solve';
 import { provideToolsFromFactory } from '@/lib/webmcp';
 import { generateWebMcpDescriptor } from '@/lib/webmcp/descriptor-generator';
 import { AlgorithmInfo } from './AlgorithmInfo';
 import { BruteForcePanel } from './BruteForcePanel';
 import { DirectionToggle } from './DirectionToggle';
-import { InputPanel } from './InputPanel';
+import { type CipherTab, InputPanel } from './InputPanel';
 import { MappingTable } from './MappingTable';
 import { MorsePlayer } from './MorsePlayer';
 import { OutputPanel } from './OutputPanel';
 import { SegmentedToggle } from './SegmentedToggle';
 import { ShiftSlider } from './ShiftSlider';
+import { SolvePanel } from './SolvePanel';
 
 const WEBMCP_TOOLS = [
 	generateWebMcpDescriptor(convertCipherMcpTool),
@@ -96,7 +98,7 @@ export function CipherPage({
 	useEffect(() => {
 		return provideToolsFromFactory(WEBMCP_TOOLS);
 	}, []);
-	const [activeTab, setActiveTab] = useState<CipherAlgorithm>(initialTab);
+	const [activeTab, setActiveTab] = useState<CipherTab>(initialTab);
 	const [input, setInput] = useState('');
 
 	// Caesar specific state
@@ -117,8 +119,9 @@ export function CipherPage({
 	const [numberCharset, setNumberCharset] = useState<NumberCharset>('kana');
 
 	const handleTabChange = (value: string) => {
-		setActiveTab(value as CipherAlgorithm);
-		setInput('');
+		setActiveTab(value as CipherTab);
+		// 「まとめて解読」へは、ほかのタブに貼った暗号文をそのまま持っていく（#1184）
+		if (value !== 'solve') setInput('');
 		// Options are not reset per the prompt to keep things simple, or we can reset them:
 		setCaesarShift(3);
 		setCaesarDirection('encode');
@@ -134,7 +137,23 @@ export function CipherPage({
 	const maxShift = getMaxShift(input);
 	const effectiveShift = Math.min(caesarShift, maxShift);
 
-	const { output, notice } = useMemo((): {
+	// まとめて解読。入力の描画を優先し、遅延値で全方式を試す（#1184）
+	const solveInput = useDeferredValue(activeTab === 'solve' ? input : '');
+	const solved = useMemo(() => solveCipher(solveInput), [solveInput]);
+	const [solveChoice, setSolveChoice] = useState({ input: '', key: '' });
+	// 選んだ候補は、その入力の間だけ有効。未選択なら、有力な先頭の候補だけを自動で出す
+	const solveKey =
+		solveChoice.input === solveInput && solveChoice.key
+			? solveChoice.key
+			: solved.confident && !solved.inputLooksPlain
+				? solved.candidates[0].key
+				: null;
+	const solveOutput = useMemo(() => {
+		const candidate = solved.candidates.find((c) => c.key === solveKey);
+		return candidate ? applySolveMethod(solveInput, candidate.method) : '';
+	}, [solved, solveKey, solveInput]);
+
+	const { output: convertedOutput, notice } = useMemo((): {
 		output: string;
 		notice: string;
 	} => {
@@ -203,6 +222,8 @@ export function CipherPage({
 		numberCharset,
 	]);
 
+	const output = activeTab === 'solve' ? solveOutput : convertedOutput;
+
 	// 対応表は入力に関係なく、選んでいる方式と設定だけで決まる
 	const mapping = useMemo((): {
 		caption: string;
@@ -249,13 +270,22 @@ export function CipherPage({
 		}
 	}, [activeTab, effectiveShift, caesarDirection, numberCharset, morseMode]);
 
+	const hasResult =
+		activeTab === 'solve'
+			? solved.candidates.length > 0
+			: output !== '' && output !== 'エラーが発生しました';
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 結果が変わるたびに計測の待ち時間を数え直す
 	useEffect(() => {
-		if (input.trim() && output && output !== 'エラーが発生しました') {
-			trackRunDebounced();
-		}
-	}, [input, output, trackRunDebounced]);
+		if (input.trim() && hasResult) trackRunDebounced();
+	}, [input, output, hasResult, trackRunDebounced]);
 
 	const tabsId = useId();
+
+	const openSolveTab = () => {
+		handleTabChange('solve');
+		// 押したボタンは消えるので、フォーカスを移り先のタブへ渡す
+		document.getElementById(`${tabsId}-tab-solve`)?.focus();
+	};
 
 	return (
 		<div className="space-y-6">
@@ -280,6 +310,9 @@ export function CipherPage({
 					>
 						<TabsTrigger value="caesar" className="text-base px-6 py-2">
 							シーザー暗号
+						</TabsTrigger>
+						<TabsTrigger value="solve" className="text-base px-6 py-2">
+							まとめて解読
 						</TabsTrigger>
 						<TabsTrigger value="rot13" className="text-base px-6 py-2">
 							ROT13
@@ -391,6 +424,12 @@ export function CipherPage({
 						</div>
 					)}
 
+					{activeTab === 'solve' && (
+						<p className="mt-4 text-sm text-muted-foreground">
+							暗号の種類がわからないときに、シーザー暗号（全シフト）・ROT13・文字列反転・モールス信号（欧文・和文）・五十音座標・文字↔数字で一度に戻し、日本語か英語として読めそうな順に並べます。並び順は文字のつながりやすさによる推測で、正解を保証しません。2つの方式を重ねた暗号には対応しません。
+						</p>
+					)}
+
 					<div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
 						<InputPanel
 							algorithm={activeTab}
@@ -403,8 +442,25 @@ export function CipherPage({
 							onChange={setInput}
 							onClear={() => setInput('')}
 						/>
-						<OutputPanel value={output} />
+						<OutputPanel
+							value={output}
+							placeholder={
+								activeTab === 'solve'
+									? '下の候補を選ぶと、全文がここに表示されます'
+									: undefined
+							}
+						/>
 					</div>
+
+					{activeTab === 'solve' && solveInput.trim() && (
+						<div className="mt-4">
+							<SolvePanel
+								result={solved}
+								selectedKey={solveKey}
+								onSelect={(key) => setSolveChoice({ input: solveInput, key })}
+							/>
+						</div>
+					)}
 
 					{notice && (
 						<p
@@ -433,6 +489,7 @@ export function CipherPage({
 									setCaesarShift(shift);
 									setCaesarDirection('decode');
 								}}
+								onSolveAll={openSolveTab}
 							/>
 						</div>
 					)}
@@ -446,7 +503,7 @@ export function CipherPage({
 				</div>
 			</Tabs>
 
-			<AlgorithmInfo algorithm={activeTab} />
+			{activeTab !== 'solve' && <AlgorithmInfo algorithm={activeTab} />}
 		</div>
 	);
 }
